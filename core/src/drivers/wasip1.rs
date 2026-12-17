@@ -13,7 +13,8 @@
 
 use super::wire::{
     canonical_json_impl, compare_json_impl, fuse_impl, idempotency_key_hex_impl, merge_batch_impl,
-    merge_field_impl, resolve_impl, three_way_diff_impl, transform_from_cif_impl,
+    merge_field_impl, resolve_impl, three_way_diff_impl, three_way_diff_split_impl,
+    transform_from_cif_impl,
     transform_to_cif_impl,
 };
 
@@ -64,6 +65,31 @@ pub extern "C" fn df_three_way_diff(
 ) -> u64 {
     envelope((|| {
         three_way_diff_impl(arg(anc_ptr, anc_len)?, arg(a_ptr, a_len)?, arg(b_ptr, b_len)?)
+    })())
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn df_three_way_diff_split(
+    agreed_ptr: u32,
+    agreed_len: u32,
+    base_a_ptr: u32,
+    base_a_len: u32,
+    a_ptr: u32,
+    a_len: u32,
+    base_b_ptr: u32,
+    base_b_len: u32,
+    b_ptr: u32,
+    b_len: u32,
+) -> u64 {
+    envelope((|| {
+        three_way_diff_split_impl(
+            arg(agreed_ptr, agreed_len)?,
+            arg(base_a_ptr, base_a_len)?,
+            arg(a_ptr, a_len)?,
+            arg(base_b_ptr, base_b_len)?,
+            arg(b_ptr, b_len)?,
+        )
     })())
 }
 

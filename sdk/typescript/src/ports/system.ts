@@ -101,4 +101,21 @@ export interface SystemPort {
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ): Promise<ExternalRef>;
+
+  /**
+   * Whether an earlier upsert carrying `idempotencyKey` was applied.
+   *
+   * The orchestrator calls this for writes whose outcome it does not know
+   * (a failed push, a lost response). `true` / `false` is an exact answer.
+   * Omit the method, or resolve to `undefined`, when the system cannot
+   * tell; the orchestrator then falls back to comparing the side's current
+   * value with the pushed value, which is **best effort**: a user edit that
+   * happens to equal the pushed value is mistaken for the write (see
+   * `spec/tla/README.md`, `SyncCycle_EchoValue`).
+   */
+  wasApplied?(
+    entityType: string,
+    canonicalId: string,
+    idempotencyKey: Uint8Array,
+  ): Promise<boolean | undefined>;
 }

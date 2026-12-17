@@ -18,12 +18,21 @@
 //! "Both" does **not** mean conflict — it means both sides moved from the
 //! ancestor. The resolver decides whether the two values agree or conflict.
 //!
+//! # Per-side bases (plan § 1.2)
+//!
+//! [`three_way_diff_split`] takes a separate base per side: the last value
+//! of that side already reflected in `agreed`. A side changed a path when
+//! its value differs from **its own base**, not from `agreed`. This is what
+//! lets a retry after a partial push failure merge each change exactly
+//! once. [`three_way_diff`] is the special case where all three are equal.
+//!
 //! # Implementation
 //!
-//! Composes two two-way diffs (ancestor→a, ancestor→b) via
+//! Composes two two-way diffs (base_a→a, base_b→b) via
 //! [`crate::domain::compare::compare_json`]. No rewrite of the leaf comparison logic.
 
 use crate::domain::compare::compare_json;
+use crate::domain::json_path::get_at_path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -44,6 +53,12 @@ pub enum ChangeSource {
 /// `new_from_b`. When both are `Some`, resolvers may still decide the values
 /// happen to agree.
 ///
+/// `old_value` is the agreed value. `base_from_a` is A's base at this path
+/// when A changed it **and** that base differs from `old_value` (a push to
+/// A has not been confirmed yet); otherwise `None`. Same for `base_from_b`.
+/// Use [`FieldChange::base_a`] / [`FieldChange::base_b`] to read a side's
+/// base with the fallback applied.
+///
 /// Domain serde collapses `Some(Value::Null)` and `None` to the same wire
 /// `null` — that distinction only survives at the host boundary, where
 /// `drivers/wasm.rs`'s `WireFieldChange` re-encodes it as absent-key
@@ -56,6 +71,27 @@ pub struct FieldChange {
     pub new_from_a: Option<Value>,
     pub new_from_b: Option<Value>,
     pub source: ChangeSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_from_a: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_from_b: Option<Value>,
+}
+
+impl FieldChange {
+    /// A's base at this path: `base_from_a`, else the agreed value.
+    pub fn base_a(&self) -> &Value {
+        self.base_from_a.as_ref().unwrap_or(&self.old_value)
+    }
+
+    /// B's base at this path: `base_from_b`, else the agreed value.
+    pub fn base_b(&self) -> &Value {
+        self.base_from_b.as_ref().unwrap_or(&self.old_value)
+    }
+
+    /// True when either side's base differs from the agreed value.
+    pub fn has_diverged_base(&self) -> bool {
+        self.base_from_a.is_some() || self.base_from_b.is_some()
+    }
 }
 
 /// Output of a three-way diff.
@@ -79,8 +115,22 @@ impl Changelog {
 /// Returns an empty [`Changelog`] when neither side has moved from the
 /// ancestor — the orchestrator can skip the rest of the cycle in that case.
 pub fn three_way_diff(ancestor: &Value, a: &Value, b: &Value) -> Changelog {
-    let a_diffs: HashMap<String, (Value, Value)> = compare_json(ancestor, a).into_iter().collect();
-    let b_diffs: HashMap<String, (Value, Value)> = compare_json(ancestor, b).into_iter().collect();
+    three_way_diff_split(ancestor, ancestor, a, ancestor, b)
+}
+
+/// Three-way diff with a separate base per side (plan § 1.2).
+///
+/// A path is reported when `a` differs from `base_a` or `b` differs from
+/// `base_b` there. `old_value` is `agreed` at that path.
+pub fn three_way_diff_split(
+    agreed: &Value,
+    base_a: &Value,
+    a: &Value,
+    base_b: &Value,
+    b: &Value,
+) -> Changelog {
+    let a_diffs: HashMap<String, (Value, Value)> = compare_json(base_a, a).into_iter().collect();
+    let b_diffs: HashMap<String, (Value, Value)> = compare_json(base_b, b).into_iter().collect();
 
     // Sorted union of touched paths — deterministic iteration.
     let all_paths: BTreeSet<&String> = a_diffs.keys().chain(b_diffs.keys()).collect();
@@ -90,12 +140,16 @@ pub fn three_way_diff(ancestor: &Value, a: &Value, b: &Value) -> Changelog {
         let a_entry = a_diffs.get(path);
         let b_entry = b_diffs.get(path);
 
-        // Either side's record carries the ancestor-side value — they are
-        // identical because both were diffed against the same ancestor.
-        let old_value = a_entry
-            .map(|(old, _)| old.clone())
-            .or_else(|| b_entry.map(|(old, _)| old.clone()))
-            .expect("path appears in at least one diff");
+        let old_value = get_at_path(agreed, path);
+        // A side's base is recorded only where it differs from agreed.
+        let diverged = |entry: Option<&(Value, Value)>| {
+            entry
+                .map(|(base, _)| base)
+                .filter(|base| !same_value(base, &old_value))
+                .cloned()
+        };
+        let base_from_a = diverged(a_entry);
+        let base_from_b = diverged(b_entry);
 
         let new_from_a = a_entry.map(|(_, new)| new.clone());
         let new_from_b = b_entry.map(|(_, new)| new.clone());
@@ -113,10 +167,17 @@ pub fn three_way_diff(ancestor: &Value, a: &Value, b: &Value) -> Changelog {
             new_from_a,
             new_from_b,
             source,
+            base_from_a,
+            base_from_b,
         });
     }
 
     Changelog { changes }
+}
+
+/// Equality with the same numeric tolerance `compare_json` applies.
+fn same_value(x: &Value, y: &Value) -> bool {
+    compare_json(x, y).is_empty()
 }
 
 #[cfg(test)]

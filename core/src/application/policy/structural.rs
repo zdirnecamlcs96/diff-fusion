@@ -231,7 +231,26 @@ impl MergePolicy for SetByKey {
             Ok(arr) => arr,
             Err(o) => return o,
         };
-        match self.merge_arrays(anc, a, b) {
+        // Plan § 1.2: a side whose base differs from agreed is first
+        // rebased onto agreed (its own keyed changes, applied to agreed).
+        let rebase = |base: Option<&Value>, label: &str, side_is_a: bool, side: &[Value]| {
+            let Some(base) = base else { return Ok(side.to_vec()) };
+            let base = base.as_array().ok_or_else(|| non_array(label))?;
+            if side_is_a {
+                self.merge_arrays(base, side, anc)
+            } else {
+                self.merge_arrays(base, anc, side)
+            }
+        };
+        let a = match rebase(change.base_from_a.as_ref(), "base_a", true, a) {
+            Ok(arr) => arr,
+            Err(o) => return o,
+        };
+        let b = match rebase(change.base_from_b.as_ref(), "base_b", false, b) {
+            Ok(arr) => arr,
+            Err(o) => return o,
+        };
+        match self.merge_arrays(anc, &a, &b) {
             Ok(arr) => MergeOutcome::Resolved(Value::Array(arr)),
             Err(outcome) => outcome,
         }

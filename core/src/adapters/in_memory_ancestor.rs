@@ -4,13 +4,13 @@
 //! Not durable. Real deployments implement the trait against a filesystem
 //! or database backend.
 
-use crate::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStore, AncestorStoreError};
+use crate::ports::ancestor::{SyncState, AncestorKey, AncestorStore, AncestorStoreError};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 #[derive(Debug, Default)]
 pub struct InMemoryAncestorStore {
-    inner: Mutex<HashMap<AncestorKey, AncestorEntry>>,
+    inner: Mutex<HashMap<AncestorKey, SyncState>>,
 }
 
 impl InMemoryAncestorStore {
@@ -20,7 +20,7 @@ impl InMemoryAncestorStore {
 }
 
 impl AncestorStore for InMemoryAncestorStore {
-    fn get(&self, key: &AncestorKey) -> Result<Option<AncestorEntry>, AncestorStoreError> {
+    fn get(&self, key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError> {
         Ok(self
             .inner
             .lock()
@@ -29,7 +29,7 @@ impl AncestorStore for InMemoryAncestorStore {
             .cloned())
     }
 
-    fn put(&self, key: AncestorKey, entry: AncestorEntry) -> Result<(), AncestorStoreError> {
+    fn put(&self, key: AncestorKey, entry: SyncState) -> Result<(), AncestorStoreError> {
         self.inner
             .lock()
             .map_err(|e| AncestorStoreError::Backend(e.to_string()))?
@@ -48,7 +48,7 @@ mod tests {
     fn put_then_get_roundtrips() {
         let store = InMemoryAncestorStore::new();
         let key = AncestorKey::new("purchase_order", "PO-1");
-        let entry = AncestorEntry::new(json!({"total": 100}), 1_700_000_000_000);
+        let entry = SyncState::new(json!({"total": 100}), 1_700_000_000_000);
 
         store.put(key.clone(), entry.clone()).unwrap();
 
@@ -69,13 +69,13 @@ mod tests {
         let key = AncestorKey::new("item", "SKU-1");
 
         store
-            .put(key.clone(), AncestorEntry::new(json!({"v": 1}), 1))
+            .put(key.clone(), SyncState::new(json!({"v": 1}), 1))
             .unwrap();
         store
-            .put(key.clone(), AncestorEntry::new(json!({"v": 2}), 2))
+            .put(key.clone(), SyncState::new(json!({"v": 2}), 2))
             .unwrap();
 
-        assert_eq!(store.get(&key).unwrap().unwrap().canonical, json!({"v": 2}));
+        assert_eq!(store.get(&key).unwrap().unwrap().agreed, json!({"v": 2}));
     }
 
     #[test]
@@ -85,13 +85,13 @@ mod tests {
         let k2 = AncestorKey::new("invoice", "ID-1");
 
         store
-            .put(k1.clone(), AncestorEntry::new(json!({"kind": "po"}), 1))
+            .put(k1.clone(), SyncState::new(json!({"kind": "po"}), 1))
             .unwrap();
         store
-            .put(k2.clone(), AncestorEntry::new(json!({"kind": "inv"}), 2))
+            .put(k2.clone(), SyncState::new(json!({"kind": "inv"}), 2))
             .unwrap();
 
-        assert_eq!(store.get(&k1).unwrap().unwrap().canonical, json!({"kind": "po"}));
-        assert_eq!(store.get(&k2).unwrap().unwrap().canonical, json!({"kind": "inv"}));
+        assert_eq!(store.get(&k1).unwrap().unwrap().agreed, json!({"kind": "po"}));
+        assert_eq!(store.get(&k2).unwrap().unwrap().agreed, json!({"kind": "inv"}));
     }
 }

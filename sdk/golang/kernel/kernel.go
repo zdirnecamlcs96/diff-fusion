@@ -66,7 +66,7 @@ func New(ctx context.Context) (*Kernel, error) {
 	for _, name := range []string{
 		"df_three_way_diff", "df_merge_field", "df_canonical_json", "df_idempotency_key_hex",
 		"df_compare_json", "df_transform_to_cif", "df_merge_batch", "df_fuse",
-		"df_transform_from_cif", "df_resolve",
+		"df_transform_from_cif", "df_resolve", "df_three_way_diff_split",
 	} {
 		fn := mod.ExportedFunction(name)
 		if fn == nil {
@@ -84,6 +84,13 @@ func (k *Kernel) Close(ctx context.Context) error { return k.runtime.Close(ctx) 
 // 2: detect), returning the changelog Resolve expects.
 func (k *Kernel) ThreeWayDiff(ctx context.Context, ancestor, a, b []byte) ([]byte, error) {
 	return k.call(ctx, "df_three_way_diff", ancestor, a, b)
+}
+
+// ThreeWayDiffSplit is ThreeWayDiff with a separate base per side (plan
+// § 1.2): a side changed a path when it differs from its own base.
+// old_value in the changelog is agreed.
+func (k *Kernel) ThreeWayDiffSplit(ctx context.Context, agreed, baseA, a, baseB, b []byte) ([]byte, error) {
+	return k.call(ctx, "df_three_way_diff_split", agreed, baseA, a, baseB, b)
 }
 
 func (k *Kernel) mergeField(ctx context.Context, change, policyRef, mergeCtx []byte) ([]byte, error) {

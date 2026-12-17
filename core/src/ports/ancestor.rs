@@ -1,9 +1,12 @@
 //! `AncestorStore` port — trait + shared types.
 //!
-//! The ancestor is the last-synced canonical view of an entity. Every
-//! completed sync cycle advances it *after* all pushes confirm — never
-//! before. Without it, three-way diff cannot distinguish "A changed"
-//! from "both changed" and silent overwrites become possible.
+//! The store holds one [`SyncState`] per entity (plan § 1.2): the last
+//! merged decision (`agreed`), the last value of each side already
+//! reflected in it (`base_a`, `base_b`), and the writes decided but not yet
+//! confirmed on each side (`pending_a`, `pending_b`). A single shared
+//! ancestor cannot record that one side's change was merged while the push
+//! to the other side failed; that is what made a retry double-apply
+//! Additive and Append changes.
 //!
 //! This module defines the interface only. Concrete stores live in
 //! [`crate::adapters`] — an in-memory reference impl is available at
@@ -12,7 +15,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Composite key for an ancestor entry.
+/// Composite key for a sync state.
 ///
 /// `entity_type` keeps different canonical shapes in the same store from
 /// colliding (e.g. a `PurchaseOrder` with the same id as an `InventoryItem`).
@@ -31,24 +34,111 @@ impl AncestorKey {
     }
 }
 
-/// One stored ancestor — the canonical view last confirmed on both sides.
+/// A write decided by a cycle but not yet confirmed on its target side.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AncestorEntry {
-    /// The canonical JSON at last sync. This is what three-way diff compares
-    /// both current views against.
-    pub canonical: Value,
+pub struct Pending {
+    /// The canonical value pushed to the side.
+    pub value: Value,
+    /// Key the push carried. The next cycle asks the side whether it was
+    /// applied ([`crate::ports::system::SystemPort::was_applied`]).
+    #[serde(with = "hex32")]
+    pub idempotency_key: [u8; 32],
+    /// The version the push asserted. Once the side's version moves past
+    /// it without the key having been applied, the write can never land
+    /// (on an adapter that enforces versions) and is dropped.
+    pub expect_version: Option<String>,
+}
 
+/// Per-entity sync state (plan § 1.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncState {
+    /// The last merged decision.
+    pub agreed: Value,
+    /// The last A value already reflected in `agreed`.
+    pub base_a: Value,
+    /// The last B value already reflected in `agreed`.
+    pub base_b: Value,
+    /// Writes to A decided but not confirmed. More than one can be
+    /// outstanding when a write's outcome is unknown (lost response, or a
+    /// concurrent runner) — see `spec/tla/README.md`.
+    #[serde(default)]
+    pub pending_a: Vec<Pending>,
+    #[serde(default)]
+    pub pending_b: Vec<Pending>,
+    /// Versions of A and B observed when this state was written.
+    #[serde(default)]
+    pub version_a: Option<String>,
+    #[serde(default)]
+    pub version_b: Option<String>,
+    /// Incremented on every write. Used by compare-and-swap (plan § 1.3).
+    #[serde(default)]
+    pub seq: u64,
     /// Milliseconds since unix epoch. The caller supplies this so tests and
     /// deterministic replays can seed fixed timestamps.
     pub updated_at_ms: u64,
 }
 
-impl AncestorEntry {
-    pub fn new(canonical: Value, updated_at_ms: u64) -> Self {
+impl SyncState {
+    /// A state where both sides are known to hold `agreed`, nothing pending.
+    /// This is also how a pre-0.2 ancestor entry migrates.
+    pub fn new(agreed: Value, updated_at_ms: u64) -> Self {
         Self {
-            canonical,
+            base_a: agreed.clone(),
+            base_b: agreed.clone(),
+            agreed,
+            pending_a: Vec::new(),
+            pending_b: Vec::new(),
+            version_a: None,
+            version_b: None,
+            seq: 0,
             updated_at_ms,
         }
+    }
+
+    /// True when both sides are known to hold `agreed` and nothing is pending.
+    pub fn is_settled(&self) -> bool {
+        self.base_a == self.agreed
+            && self.base_b == self.agreed
+            && self.pending_a.is_empty()
+            && self.pending_b.is_empty()
+    }
+}
+
+/// The pre-0.2 ancestor shape, kept only so stores can read and migrate old
+/// data: it becomes `agreed = base_a = base_b = canonical`, no pending,
+/// `seq = 0`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LegacyAncestorEntry {
+    pub canonical: Value,
+    pub updated_at_ms: u64,
+}
+
+impl From<LegacyAncestorEntry> for SyncState {
+    fn from(old: LegacyAncestorEntry) -> Self {
+        SyncState::new(old.canonical, old.updated_at_ms)
+    }
+}
+
+/// Serde for `[u8; 32]` as 64 lowercase hex chars (readable on disk, and
+/// identical to what the TypeScript store writes).
+mod hex32 {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8; 32], s: S) -> Result<S::Ok, S::Error> {
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        s.serialize_str(&hex)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
+        let hex = String::deserialize(d)?;
+        if hex.len() != 64 || !hex.is_ascii() {
+            return Err(D::Error::custom("idempotency_key must be 64 hex chars"));
+        }
+        let mut out = [0u8; 32];
+        for (i, byte) in out.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(D::Error::custom)?;
+        }
+        Ok(out)
     }
 }
 
@@ -61,10 +151,10 @@ pub enum AncestorStoreError {
     Backend(String),
 }
 
-/// Read/write interface for ancestors. Synchronous — persistence adapters
+/// Read/write interface for sync states. Synchronous — persistence adapters
 /// that need I/O should either use blocking calls or wrap an async runtime.
 pub trait AncestorStore: Send + Sync {
-    fn get(&self, key: &AncestorKey) -> Result<Option<AncestorEntry>, AncestorStoreError>;
+    fn get(&self, key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError>;
 
-    fn put(&self, key: AncestorKey, entry: AncestorEntry) -> Result<(), AncestorStoreError>;
+    fn put(&self, key: AncestorKey, state: SyncState) -> Result<(), AncestorStoreError>;
 }

@@ -31,6 +31,26 @@ impl MergePolicy for Append {
         let Some(anc) = change.old_value.as_array() else {
             return non_array();
         };
+        // Plan § 1.2: each side contributes the items it added relative to
+        // its own base, skipping items agreed already holds.
+        if change.has_diverged_base() {
+            let mut out = anc.clone();
+            for (new, base) in [
+                (change.new_from_a.as_ref(), change.base_a()),
+                (change.new_from_b.as_ref(), change.base_b()),
+            ] {
+                let Some(new) = new else { continue };
+                let (Some(new), Some(base)) = (new.as_array(), base.as_array()) else {
+                    return non_array();
+                };
+                out.extend(
+                    new.iter()
+                        .filter(|v| !base.contains(v) && !anc.contains(v))
+                        .cloned(),
+                );
+            }
+            return MergeOutcome::Resolved(Value::Array(out));
+        }
         let a = match side_array(change.new_from_a.as_ref(), anc) {
             Ok(v) => v,
             Err(o) => return o,

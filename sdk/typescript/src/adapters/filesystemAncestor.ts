@@ -21,9 +21,16 @@
  *
  * Filename derivation — `sanitize(entityType)` + BLAKE3 hex truncation — is
  * byte-identical to the Rust implementation. On-disk JSON uses the Rust
- * serde field names (`entity_type`, `canonical_id`, `canonical`,
- * `updated_at_ms`) so an ancestor written by the Rust runtime is readable by
- * the TS runtime and vice versa. Verified by cross-language fixtures in
+ * serde field names (`entity_type`, `canonical_id`, `agreed`, `base_a`,
+ * `pending_a`, `idempotency_key` as 64 hex chars, `updated_at_ms`, ...) so a
+ * state written by the Rust runtime is readable by the TS runtime and vice
+ * versa.
+ *
+ * # Migration (plan § 1.2)
+ *
+ * Files in the pre-0.2 `{ key, entry: { canonical, updated_at_ms } }` shape
+ * are read as a settled state (`agreed = base_a = base_b = canonical`).
+ * {@link FilesystemAncestorStore.migrateLegacyFiles} rewrites them in place. Verified by cross-language fixtures in
  * `spec/vectors/filesystem-filenames.json`.
  *
  * # Atomicity
@@ -37,15 +44,16 @@
  */
 
 import { blake3 } from "@noble/hashes/blake3";
-import { mkdir, readFile, rename, rm, writeFile, open } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { jsonValueSchema } from "../domain/types.js";
 import {
-  AncestorEntry,
   type AncestorKey,
   AncestorStoreError,
   type AncestorStore,
+  type Pending,
+  SyncState,
 } from "../ports/ancestor.js";
 
 export class FilesystemAncestorStore implements AncestorStore {
@@ -75,7 +83,7 @@ export class FilesystemAncestorStore implements AncestorStore {
     return join(entityDir, file);
   }
 
-  async get(key: AncestorKey): Promise<AncestorEntry | undefined> {
+  async get(key: AncestorKey): Promise<SyncState | undefined> {
     const path = this.pathFor(key);
     let bytes: Buffer;
     try {
@@ -84,30 +92,50 @@ export class FilesystemAncestorStore implements AncestorStore {
       if (isNotFound(e)) return undefined;
       throw wrapIo(e);
     }
-    let onDisk: OnDisk;
-    try {
-      onDisk = onDiskSchema.parse(JSON.parse(bytes.toString("utf8")));
-    } catch (e) {
-      throw wrapSerde(e);
-    }
-    return new AncestorEntry(onDisk.entry.canonical, onDisk.entry.updated_at_ms);
+    return parseOnDisk(bytes).state;
   }
 
-  async put(key: AncestorKey, entry: AncestorEntry): Promise<void> {
+  async put(key: AncestorKey, state: SyncState): Promise<void> {
     const path = this.pathFor(key);
     await ensureParent(path);
+    await writeAtomic(path, toOnDisk(key.entityType, key.canonicalId, state));
+  }
 
-    const payload: OnDisk = {
-      key: {
-        entity_type: key.entityType,
-        canonical_id: key.canonicalId,
-      },
-      entry: {
-        canonical: entry.canonical,
-        updated_at_ms: entry.updatedAtMs,
-      },
-    };
+  /**
+   * One-shot converter: rewrite every pre-0.2 file under the store root in
+   * the current format. Returns how many files it rewrote. Reads already
+   * convert legacy files on the fly; run this so other tools see only the
+   * new shape.
+   */
+  async migrateLegacyFiles(): Promise<number> {
+    let migrated = 0;
+    try {
+      for (const dir of await readdir(this.root, { withFileTypes: true })) {
+        if (!dir.isDirectory()) continue;
+        const dirPath = join(this.root, dir.name);
+        for (const file of await readdir(dirPath)) {
+          if (!file.endsWith(".json")) continue;
+          const path = join(dirPath, file);
+          const parsed = parseOnDisk(await readFile(path));
+          if (!parsed.legacy) continue;
+          await writeAtomic(path, toOnDisk(parsed.entityType, parsed.canonicalId, parsed.state));
+          migrated++;
+        }
+      }
+    } catch (e) {
+      if (e instanceof AncestorStoreError) throw e;
+      throw wrapIo(e);
+    }
+    return migrated;
+  }
+}
 
+/**
+ * Atomic write: write to a sibling `.json.tmp`, fsync, then rename.
+ * `rename` is atomic on POSIX; on Windows this is best-effort within a
+ * single volume (see module doc).
+ */
+async function writeAtomic(path: string, payload: unknown): Promise<void> {
     let bytes: string;
     try {
       bytes = JSON.stringify(payload);
@@ -115,9 +143,6 @@ export class FilesystemAncestorStore implements AncestorStore {
       throw wrapSerde(e);
     }
 
-    // Atomic write: write to a sibling `.json.tmp`, fsync, then rename.
-    // `rename` is atomic on POSIX; on Windows this is best-effort within a
-    // single volume (see module doc).
     const tmp = `${path}.tmp`;
     try {
       await writeFile(tmp, bytes);
@@ -138,7 +163,6 @@ export class FilesystemAncestorStore implements AncestorStore {
       }
       throw wrapIo(e);
     }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -193,11 +217,107 @@ function isAsciiAlnumOrDashUnderscore(ch: string): boolean {
   );
 }
 
-const onDiskSchema = z.object({
-  key: z.object({ entity_type: z.string(), canonical_id: z.string() }),
+const keySchema = z.object({ entity_type: z.string(), canonical_id: z.string() });
+const versionSchema = z.string().nullable().optional();
+const pendingSchema = z.object({
+  value: jsonValueSchema,
+  idempotency_key: z.string().regex(/^[0-9a-f]{64}$/),
+  expect_version: versionSchema,
+});
+const currentSchema = z.object({
+  key: keySchema,
+  state: z.object({
+    agreed: jsonValueSchema,
+    base_a: jsonValueSchema,
+    base_b: jsonValueSchema,
+    pending_a: z.array(pendingSchema).default([]),
+    pending_b: z.array(pendingSchema).default([]),
+    version_a: versionSchema,
+    version_b: versionSchema,
+    seq: z.number().default(0),
+    updated_at_ms: z.number(),
+  }),
+});
+const legacySchema = z.object({
+  key: keySchema,
   entry: z.object({ canonical: jsonValueSchema, updated_at_ms: z.number() }),
 });
-type OnDisk = z.infer<typeof onDiskSchema>;
+
+type PendingOnDisk = z.infer<typeof pendingSchema>;
+
+interface Parsed {
+  entityType: string;
+  canonicalId: string;
+  state: SyncState;
+  legacy: boolean;
+}
+
+function parseOnDisk(bytes: Buffer): Parsed {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(bytes.toString("utf8"));
+  } catch (e) {
+    throw wrapSerde(e);
+  }
+  const current = currentSchema.safeParse(raw);
+  if (current.success) {
+    const { key, state: d } = current.data;
+    const state = new SyncState(d.agreed, d.updated_at_ms);
+    state.baseA = d.base_a;
+    state.baseB = d.base_b;
+    state.pendingA = d.pending_a.map(pendingFromDisk);
+    state.pendingB = d.pending_b.map(pendingFromDisk);
+    state.versionA = d.version_a ?? undefined;
+    state.versionB = d.version_b ?? undefined;
+    state.seq = d.seq;
+    return { entityType: key.entity_type, canonicalId: key.canonical_id, state, legacy: false };
+  }
+  const legacy = legacySchema.safeParse(raw);
+  if (legacy.success) {
+    const { key, entry } = legacy.data;
+    return {
+      entityType: key.entity_type,
+      canonicalId: key.canonical_id,
+      state: new SyncState(entry.canonical, entry.updated_at_ms),
+      legacy: true,
+    };
+  }
+  throw wrapSerde(current.error);
+}
+
+function pendingFromDisk(p: PendingOnDisk): Pending {
+  return {
+    value: p.value,
+    idempotencyKey: Uint8Array.from(Buffer.from(p.idempotency_key, "hex")),
+    expectVersion: p.expect_version ?? undefined,
+  };
+}
+
+function pendingToDisk(p: Pending) {
+  return {
+    value: p.value,
+    idempotency_key: Buffer.from(p.idempotencyKey).toString("hex"),
+    expect_version: p.expectVersion ?? null,
+  };
+}
+
+/** Same field order and `null`s as Rust serde, so files are byte-identical. */
+function toOnDisk(entityType: string, canonicalId: string, s: SyncState) {
+  return {
+    key: { entity_type: entityType, canonical_id: canonicalId },
+    state: {
+      agreed: s.agreed,
+      base_a: s.baseA,
+      base_b: s.baseB,
+      pending_a: s.pendingA.map(pendingToDisk),
+      pending_b: s.pendingB.map(pendingToDisk),
+      version_a: s.versionA ?? null,
+      version_b: s.versionB ?? null,
+      seq: s.seq,
+      updated_at_ms: s.updatedAtMs,
+    },
+  };
+}
 
 async function ensureParent(path: string): Promise<void> {
   const parent = dirname(path);

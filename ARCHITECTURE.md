@@ -119,7 +119,7 @@ src/
 │
 ├─ ports/               Abstract interfaces at the boundary
 │  ├─ system.rs         SystemPort, ExternalRef, Capabilities
-│  ├─ ancestor.rs       AncestorStore trait + key/entry types
+│  ├─ ancestor.rs       AncestorStore trait + SyncState / Pending types
 │  └─ escalation.rs     EscalationQueue trait + item type
 │
 ├─ adapters/            Concrete port implementations
@@ -227,9 +227,15 @@ App.md § 05.
 
 ```mermaid
 flowchart TB
-  Start([run_cycle_at]) --> S1
+  Start([run_cycle_at]) --> S0
 
-  subgraph S1["1 · Locate & pull"]
+  subgraph S0["1 · ReadState (FIRST)"]
+    L0[ancestor.get<br/>missing → bootstrap from side_a]
+  end
+
+  S0 --> S1
+
+  subgraph S1["2 · ReadA / ReadB"]
     direction TB
     L1A[side_a.find_by_canonical_id] --> L1F[side_a.fetch]
     L1B[side_b.find_by_canonical_id] --> L1G[side_b.fetch]
@@ -237,51 +243,37 @@ flowchart TB
 
   S1 --> S2
 
-  subgraph S2["2 · Load ancestor"]
-    direction TB
-    L2[ancestor.get]
-    L2 --> L2B{{"found?"}}
-    L2B -->|yes| L2C[use stored canonical]
-    L2B -->|no| L2D[bootstrap: use side_a's current view]
+  subgraph S2["3 · EchoCheck per pending write"]
+    L2[was_applied key?<br/>None → value compare, best effort<br/>landed → base = value · dead → drop]
   end
 
   S2 --> S3
 
-  subgraph S3["3 · Three-way diff"]
-    L3[diff::three_way_diff<br/>→ Changelog]
+  subgraph S3["4 · Split diff + resolve"]
+    L3[three_way_diff_split<br/>agreed, base_a, a, base_b, b]
+    L3 --> L4[policy::resolve + invariants]
   end
 
-  S3 --> C1{Changelog empty?}
-  C1 -->|yes| NoOp([NoOp])
-
-  C1 -->|no| S4
-
-  subgraph S4["4 · Resolve per policy"]
-    L4[policy::resolve<br/>→ Resolution]
-  end
-
-  S4 --> C2{Conflicts?}
+  S3 --> C2{Conflicts?}
   C2 -->|yes| ESC[escalation.push<br/>→ Escalated]
-  ESC --> StopNoWrite([return — ancestor UNCHANGED])
+  ESC --> StopNoWrite([return — state UNCHANGED])
 
-  C2 -->|no| S6
+  C2 -->|no| S5
 
-  subgraph S6["5 · Apply & push"]
-    direction TB
-    L6A[apply_resolution<br/>merged = overlay on ancestor]
-    L6A --> L6B{merged ≠ view_a?}
-    L6B -->|yes| L6C[side_a.upsert<br/>w/ expect_version + idempotency_key]
-    L6B -->|no| L6D[skip A]
-    L6C --> L6E{merged ≠ view_b?}
-    L6D --> L6E
-    L6E -->|yes| L6F[side_b.upsert<br/>w/ expect_version + idempotency_key]
-    L6E -->|no| L6G[skip B]
+  subgraph S5["5 · CommitDecision"]
+    L5[agreed = merged · bases = read<br/>pending_x for each side ≠ merged<br/>unchanged → NoOp]
+  end
+
+  S5 --> S6
+
+  subgraph S6["6 · PushA / PushB"]
+    L6[upsert pending value<br/>w/ expect_version + idempotency_key<br/>failure keeps pending_x]
   end
 
   S6 --> S7
 
-  subgraph S7["6 · Commit ancestor LAST"]
-    L7[ancestor.put<br/>w/ merged canonical + now_ms]
+  subgraph S7["7 · Confirm"]
+    L7[base_x = pushed value · clear pending_x<br/>skipped if seq moved]
   end
 
   S7 --> Synced([Synced { pushed_to }])
@@ -292,18 +284,27 @@ flowchart TB
   class Synced,NoOp ok
 ```
 
-**Non-negotiable ordering:**
+**Ordering (plan § 1.2):**
 
-1. Pull from BOTH sides before diffing.
-2. Diff before resolving (no guessing at values without provenance).
-3. Resolve before pushing (no pushing a partially-merged state).
-4. Push BOTH stale sides before touching the ancestor.
-5. Commit the ancestor *only* after every push confirmed.
+1. Read the sync state, **then** both sides (reading the state last lets
+   a concurrent commit slip in — `spec/tla`, `SyncCycle_StateLast`).
+2. **Echo check.** For each pending write, ask the side whether its
+   idempotency key was applied (`SystemPort::was_applied`). If the side
+   cannot tell, compare its current value with the pushed value — best
+   effort: a user edit equal to the pushed value is mistaken for the
+   write. A landed write moves that side's base to the pushed value; a
+   write whose asserted version is gone is dropped.
+3. Split diff (`three_way_diff_split`) and resolve.
+4. **Commit the decision** before pushing: `agreed` = result, bases = what
+   was read, and a pending write for every side that differs from it.
+5. Push each pending side. A failed push leaves its pending write.
+6. On a confirmed push: that side's base = the pushed value, its pending
+   write is cleared.
 
-If step 5 happens before step 4 completes, the next cycle will observe
-the "new" ancestor but fail to re-propagate a missed push — **silent
-drift.** This is the single most-load-bearing ordering constraint in
-the whole library.
+Each change is merged exactly once: a side's change is measured against
+its own base, and a base moves only when that side is known to hold the
+value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step
+in both orchestrators is tagged `// TLA+: <Action>`.
 
 ---
 
@@ -545,10 +546,11 @@ and the `TLA+` CI job must pass.
    Prefer `OwnedBy` (natural owner exists), `Additive` (counter),
    `StateMachine` (enum with transitions), or escalate. Reach for LWW
    only with explicit justification.
-4. **The ancestor update is the last step of a cycle.** Sequence:
-   (1) compute resolved state, (2) push to stale sides, (3) wait for
-   confirmations, (4) commit ancestor. Any reordering causes silent
-   drift — the next cycle believes state converged when it did not.
+4. **A side's base moves only when that side is known to hold the
+   value.** The decision is committed before pushing, with a pending
+   write per stale side; the base moves on a confirmed push or a later
+   echo check. Moving a base early makes the next cycle miss a change;
+   never moving it makes the next cycle merge a change twice.
 5. **Every push carries a deterministic idempotency key.**
    `hash(canonical_id + target_system + op + expect_version + payload)`.
    Non-deterministic keys (timestamps, random IDs) reintroduce the
@@ -576,26 +578,18 @@ internal types.
 
 [conflict]: application/policy/struct.UnresolvedConflict.html
 
-### Known caveat — partial failure under `Additive`
+### Partial failure
 
-Pushes are sequential (side A, then side B) without two-phase commit.
-If B's push fails after A has already accepted, A carries its write but
-the ancestor stays frozen (invariant 4 above) so the next cycle
-re-derives from current state. This is **self-healing** for idempotent
-policies like `OwnedBy` and `StateMachine`.
+Pushes are not two-phase. If B's push fails after A accepted, the
+decision is already committed with B's write pending and B's base
+unchanged, so the retry merges each change once — for `Additive` and
+`Append` too (`partial_push_failure_tests::*`, plan § 1.1). A lost
+response (write landed, error returned) is caught by the echo check.
 
-`Additive` has a subtlety under this scenario: A's view on replay
-already includes the prior merge's delta, so a naive Tier-1 Additive
-pass will double-count. For critical counter fields, pair `Additive`
-with either:
-
-- per-side confirmation tracking on the ancestor (not yet built), or
-- a Tier-2 invariant that caps the delta to a plausible range, or
-- reach for `OwnedBy` instead and let one system own the counter.
-
-Tests `partial_push_failure_tests::*` pin down the self-healing path
-using `OwnedBy`. If you add an `Additive` replay test, document that
-the correct recovery is idempotent only for idempotent policies.
+**Best-effort limit:** when a side cannot answer `was_applied`, the echo
+check compares values. A user edit that equals the pushed value is then
+taken for the write (`spec/tla`, `SyncCycle_EchoValue`). Adapters that can
+look up idempotency keys should implement `was_applied`.
 
 ---
 
@@ -610,12 +604,12 @@ writing code, prefer these over synonyms.
 | **Port** | The `SystemPort` trait (or `AncestorStore`, `EscalationQueue`) | "connector", "driver" |
 | **Adapter** | A per-system implementation of the port | |
 | **Canonical** | The library's internal representation — CIF | "normalized", "common", "unified" |
-| **Ancestor** | The last-synced canonical view, stored in the ancestor store | "baseline", "snapshot" |
+| **Sync state** | Per entity: `agreed`, `base_a`/`base_b`, pending writes per side (§ 04) | "ancestor" (pre-0.2), "baseline", "snapshot" |
 | **Changelog** | The list of per-field changes after a three-way diff | "delta", "diff" |
 | **Resolver** | `policy::resolve` — applies policies to a changelog | "merger" |
 | **Escalation** | Routing unresolved conflicts to human review | "manual intervention", "fallback" |
-| **Cycle** | One pass of pull → diff → resolve → push → commit-ancestor | |
-| **Shadow mode** | Running a cycle without pushing or advancing the ancestor | "dry run" |
+| **Cycle** | One pass of read state → pull → echo check → diff → resolve → commit decision → push → confirm | |
+| **Shadow mode** | Running a cycle without pushing or writing the sync state | "dry run" |
 
 ---
 

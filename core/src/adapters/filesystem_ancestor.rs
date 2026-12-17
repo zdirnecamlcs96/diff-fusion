@@ -21,7 +21,9 @@
 //! matches the "ancestor is load-bearing" invariant — the store must
 //! never observe partial state.
 
-use crate::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStore, AncestorStoreError};
+use crate::ports::ancestor::{
+    AncestorKey, AncestorStore, AncestorStoreError, LegacyAncestorEntry, SyncState,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
@@ -58,44 +60,85 @@ struct OnDisk {
     /// Original composite key — stored alongside the payload so callers
     /// can reconstruct it without parsing the path.
     key: AncestorKey,
-    entry: AncestorEntry,
+    state: SyncState,
+}
+
+/// Either the current file shape or the pre-0.2 `{ key, entry }` shape.
+/// Legacy files are converted on read (plan § 1.2 migration).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AnyOnDisk {
+    Current(OnDisk),
+    Legacy {
+        key: AncestorKey,
+        entry: LegacyAncestorEntry,
+    },
 }
 
 impl AncestorStore for FilesystemAncestorStore {
-    fn get(&self, key: &AncestorKey) -> Result<Option<AncestorEntry>, AncestorStoreError> {
+    fn get(&self, key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError> {
         let path = self.path_for(key);
         match fs::read(&path) {
-            Ok(bytes) => {
-                let on_disk: OnDisk = serde_json::from_slice(&bytes).map_err(serde)?;
-                Ok(Some(on_disk.entry))
-            }
+            Ok(bytes) => match serde_json::from_slice(&bytes).map_err(serde)? {
+                AnyOnDisk::Current(on_disk) => Ok(Some(on_disk.state)),
+                AnyOnDisk::Legacy { entry, .. } => Ok(Some(entry.into())),
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(io(e)),
         }
     }
 
-    fn put(&self, key: AncestorKey, entry: AncestorEntry) -> Result<(), AncestorStoreError> {
+    fn put(&self, key: AncestorKey, state: SyncState) -> Result<(), AncestorStoreError> {
         let path = self.path_for(&key);
         Self::ensure_parent(&path)?;
-
-        let payload = OnDisk { key, entry };
-        let bytes = serde_json::to_vec(&payload).map_err(serde)?;
-
-        // Atomic write: write to a temp in the same dir, then rename.
-        let tmp = path.with_extension("json.tmp");
-        {
-            let mut f = fs::File::create(&tmp).map_err(io)?;
-            f.write_all(&bytes).map_err(io)?;
-            f.sync_all().map_err(io)?;
-        }
-        fs::rename(&tmp, &path).map_err(io)?;
-        Ok(())
+        write_atomic(&path, &OnDisk { key, state })
     }
 }
 
-/// Allow only [A-Za-z0-9_-]; replace anything else with `_`. Entity types
-/// are normally short ASCII identifiers, but we don't want to trust the
-/// caller to stay that way.
+impl FilesystemAncestorStore {
+    /// One-shot converter: rewrite every pre-0.2 file under the store root
+    /// in the current format. Returns how many files it rewrote. Reads
+    /// already convert legacy files on the fly; run this so other tools
+    /// see only the new shape.
+    pub fn migrate_legacy_files(&self) -> Result<usize, AncestorStoreError> {
+        let mut migrated = 0;
+        for dir in fs::read_dir(&self.root).map_err(io)? {
+            let dir = dir.map_err(io)?.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            for file in fs::read_dir(&dir).map_err(io)? {
+                let path = file.map_err(io)?.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                    continue;
+                }
+                let bytes = fs::read(&path).map_err(io)?;
+                if let AnyOnDisk::Legacy { key, entry } =
+                    serde_json::from_slice(&bytes).map_err(serde)?
+                {
+                    write_atomic(&path, &OnDisk { key, state: entry.into() })?;
+                    migrated += 1;
+                }
+            }
+        }
+        Ok(migrated)
+    }
+}
+
+/// Atomic write: write to a temp file in the same dir, fsync, then rename.
+/// Readers never see a half-written file.
+fn write_atomic(path: &Path, payload: &OnDisk) -> Result<(), AncestorStoreError> {
+    let bytes = serde_json::to_vec(payload).map_err(serde)?;
+    let tmp = path.with_extension("json.tmp");
+    {
+        let mut f = fs::File::create(&tmp).map_err(io)?;
+        f.write_all(&bytes).map_err(io)?;
+        f.sync_all().map_err(io)?;
+    }
+    fs::rename(&tmp, path).map_err(io)?;
+    Ok(())
+}
+
 fn sanitize(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for c in raw.chars() {

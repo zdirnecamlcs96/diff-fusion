@@ -16,7 +16,7 @@ use diff_fusion::adapters::in_memory_escalation::InMemoryEscalationQueue;
 use diff_fusion::application::orchestrator::{CycleOutcome, Orchestrator};
 use diff_fusion::application::policy::{OwnedBy, PolicyMap};
 use diff_fusion::domain::error::SyncError;
-use diff_fusion::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStore};
+use diff_fusion::ports::ancestor::{SyncState, AncestorKey, AncestorStore};
 use diff_fusion::ports::escalation::EscalationQueue;
 use diff_fusion::ports::system::{ExternalRef, SystemPort};
 use serde_json::{Value, json};
@@ -90,16 +90,27 @@ impl SystemPort for FailingUpsertAdapter {
             .upsert(entity_type, canonical_id, canonical, expect_version, idempotency_key)
             .await
     }
+
+    async fn was_applied(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, SyncError> {
+        self.inner.was_applied(entity_type, canonical_id, idempotency_key).await
+    }
 }
 
 #[tokio::test]
-async fn partial_failure_leaves_ancestor_unchanged() {
+async fn partial_failure_commits_decision_and_keeps_b_pending() {
     // side_a is a normal in-memory adapter; side_b fails every upsert.
     // Setup: ancestor=10, a=15 (changed), b=10 (unchanged). OwnedBy A
     // resolves to 15. Cycle tries to push to B (stale side); B refuses.
     // The orchestrator must:
     //   (1) surface the StaleWrite error,
-    //   (2) leave the ancestor at its pre-cycle state.
+    //   (2) commit the decision as `agreed` with B's write pending, and
+    //       keep B's base at the value B still holds (plan § 1.2; before
+    //       0.2 the single ancestor stayed frozen instead).
     let inner_a = TestMemoryAdapter::new("sys_a");
     let inner_b = TestMemoryAdapter::new("sys_b");
     inner_a.seed(ENTITY, ID, json!({"price": 15}));
@@ -111,7 +122,7 @@ async fn partial_failure_leaves_ancestor_unchanged() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
     let escalation = Arc::new(InMemoryEscalationQueue::new());
@@ -133,14 +144,15 @@ async fn partial_failure_leaves_ancestor_unchanged() {
         other => panic!("expected StaleWrite, got {other:?}"),
     }
 
-    // (2) Ancestor is FROZEN — the single most important invariant.
-    let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(
-        anc.canonical,
-        json!({"price": 10}),
-        "ancestor must not advance when a push fails"
-    );
-    assert_eq!(anc.updated_at_ms, NOW - 1, "ancestor timestamp must not update");
+    // (2) The decision is committed; B's write is pending; B's base is
+    //     still what B holds.
+    let state = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
+    assert_eq!(state.agreed, json!({"price": 15}), "decision is committed");
+    assert_eq!(state.base_a, json!({"price": 15}));
+    assert_eq!(state.base_b, json!({"price": 10}), "B's base must not advance");
+    assert_eq!(state.pending_b.len(), 1, "B's write stays pending");
+    assert_eq!(state.pending_b[0].value, json!({"price": 15}));
+    assert!(state.pending_a.is_empty());
 }
 
 #[tokio::test]
@@ -163,7 +175,7 @@ async fn partial_failure_side_a_still_carries_its_write() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"qty": 10}), NOW - 1),
+            SyncState::new(json!({"qty": 10}), NOW - 1),
         )
         .unwrap();
     let escalation = Arc::new(InMemoryEscalationQueue::new());
@@ -231,7 +243,7 @@ async fn replay_after_partial_failure_converges_b() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
     let escalation = Arc::new(InMemoryEscalationQueue::new());
@@ -276,7 +288,7 @@ async fn replay_after_partial_failure_converges_b() {
     // Ancestor finally advanced — to the merged value, with the replay
     // timestamp.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
     assert_eq!(anc.updated_at_ms, NOW + 1);
 }
 
@@ -337,6 +349,15 @@ impl SystemPort for LostResponseAdapter {
         }
         Ok(r)
     }
+
+    async fn was_applied(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, SyncError> {
+        self.inner.was_applied(entity_type, canonical_id, idempotency_key).await
+    }
 }
 
 async fn view(side: &TestMemoryAdapter) -> Value {
@@ -351,7 +372,7 @@ fn qty(v: &Value) -> f64 {
 fn seeded_ancestor(canonical: Value) -> Arc<InMemoryAncestorStore> {
     let ancestor = Arc::new(InMemoryAncestorStore::new());
     ancestor
-        .put(AncestorKey::new(ENTITY, ID), AncestorEntry::new(canonical, NOW - 1))
+        .put(AncestorKey::new(ENTITY, ID), SyncState::new(canonical, NOW - 1))
         .unwrap();
     ancestor
 }

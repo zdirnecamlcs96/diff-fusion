@@ -16,7 +16,7 @@ import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
 import {
-  AncestorEntry,
+  SyncState,
   AncestorKey,
 } from "../../src/ports/ancestor.js";
 import {
@@ -78,6 +78,10 @@ class FailingUpsertAdapter implements SystemPort {
       idempotencyKey,
     );
   }
+
+  async wasApplied(entityType: string, canonicalId: string, idempotencyKey: Uint8Array) {
+    return this.inner.wasApplied(entityType, canonicalId, idempotencyKey);
+  }
 }
 
 async function viewOf(
@@ -90,8 +94,8 @@ async function viewOf(
   return canonical;
 }
 
-describe("partial_failure_leaves_ancestor_unchanged", () => {
-  it("StaleWrite surfaces; ancestor FROZEN — the most important invariant", async () => {
+describe("partial_failure_commits_decision_and_keeps_b_pending", () => {
+  it("StaleWrite surfaces; decision committed, B's write pending, B's base unchanged", async () => {
     const innerA = new TestMemoryAdapter("sys_a");
     const innerB = new TestMemoryAdapter("sys_b");
     innerA.seed(ENTITY, ID, { price: 15 });
@@ -102,7 +106,7 @@ describe("partial_failure_leaves_ancestor_unchanged", () => {
     const ancestor = new InMemoryAncestorStore();
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
     const escalation = new InMemoryEscalationQueue();
 
@@ -120,10 +124,13 @@ describe("partial_failure_leaves_ancestor_unchanged", () => {
       kind: "StaleWrite",
     });
 
-    // (2) Ancestor is FROZEN — the single most important invariant.
-    const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ price: 10 });
-    expect(anc?.updatedAtMs).toBe(NOW - 1);
+    // (2) plan § 1.2 (before 0.2 the single ancestor stayed frozen instead).
+    const state = await ancestor.get(new AncestorKey(ENTITY, ID));
+    expect(state?.agreed).toEqual({ price: 15 });
+    expect(state?.baseA).toEqual({ price: 15 });
+    expect(state?.baseB).toEqual({ price: 10 });
+    expect(state?.pendingB.map((p) => p.value)).toEqual([{ price: 15 }]);
+    expect(state?.pendingA).toEqual([]);
   });
 });
 
@@ -138,7 +145,7 @@ describe("partial_failure_side_a_still_carries_its_write", () => {
     const ancestor = new InMemoryAncestorStore();
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ qty: 10 }, NOW - 1),
+      new SyncState({ qty: 10 }, NOW - 1),
     );
     const escalation = new InMemoryEscalationQueue();
 
@@ -174,7 +181,7 @@ describe("replay_after_partial_failure_converges_b", () => {
     const ancestor = new InMemoryAncestorStore();
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
     const escalation = new InMemoryEscalationQueue();
 
@@ -205,7 +212,7 @@ describe("replay_after_partial_failure_converges_b", () => {
 
     // Ancestor finally advanced — to the merged value, with replay timestamp.
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ price: 15 });
+    expect(anc?.agreed).toEqual({ price: 15 });
     expect(anc?.updatedAtMs).toBe(NOW + 1);
   });
 });
@@ -252,11 +259,15 @@ class LostResponseAdapter implements SystemPort {
     }
     return ref;
   }
+
+  async wasApplied(entityType: string, canonicalId: string, idempotencyKey: Uint8Array) {
+    return this.inner.wasApplied(entityType, canonicalId, idempotencyKey);
+  }
 }
 
 async function seededAncestor(canonical: JsonValue): Promise<InMemoryAncestorStore> {
   const ancestor = new InMemoryAncestorStore();
-  await ancestor.put(new AncestorKey(ENTITY, ID), new AncestorEntry(canonical, NOW - 1));
+  await ancestor.put(new AncestorKey(ENTITY, ID), new SyncState(canonical, NOW - 1));
   return ancestor;
 }
 

@@ -194,7 +194,7 @@ You can also declare policies as JSON via `MergePolicyRef` and build them with `
 
 **Escalation queue.** Anything a policy can't decide (or that a policy explicitly rejects) routes to a queue with full provenance: the path, the reason, the change, and a `class` tag (`NoPolicy` / `PolicyConflict` / `InvariantViolation`) so your UI can branch disposition per category.
 
-**Ancestor store.** Durable record of "last known reconciled state", keyed by `(entityType, canonicalId)`. The cycle advances it **last**, after the push succeeds, so a crash between push and ancestor-commit means a retry re-does the same safe merge instead of losing history.
+**Sync state.** Durable record per `(entityType, canonicalId)`: `agreed` (last merged decision), `baseA`/`baseB` (each side's value already reflected in `agreed`) and the pending writes per side. The cycle commits the decision before pushing; a side's base moves only once that side is known to hold the value (confirmed push, or the next cycle's echo check via `SystemPort.wasApplied`, falling back to a best-effort value comparison). A failed or lost push is therefore retried without merging any change twice. Pre-0.2 ancestor files are read as settled states; `FilesystemAncestorStore.migrateLegacyFiles()` rewrites them.
 
 **Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, targetSystem, operation, expectVersion, canonical-JSON payload)`. Retries of one write produce the same key, and every new write gets a new key because the expected version moves (so an X → Y → X flip is never dropped as a duplicate), so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
 

@@ -41,7 +41,7 @@ use crate::adapters::in_memory_escalation::InMemoryEscalationQueue;
 use crate::application::orchestrator::{CycleOutcome, Orchestrator, ShadowReport, now_ms};
 use crate::application::policy::{Invariant, InvariantSet, MergePolicy, OwnedBy, PolicyMap};
 use crate::domain::error::SyncError;
-use crate::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStore};
+use crate::ports::ancestor::{SyncState, AncestorKey, AncestorStore};
 use crate::ports::escalation::EscalationQueue;
 use crate::ports::policy_store::PolicyStore;
 use crate::ports::system::SystemPort;
@@ -174,7 +174,7 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
         store
             .put(
                 AncestorKey::new(entity_type, canonical_id),
-                AncestorEntry::new(canonical, 0),
+                SyncState::new(canonical, 0),
             )
             .expect("in-memory store does not fail");
         self

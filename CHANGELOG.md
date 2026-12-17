@@ -20,3 +20,35 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   Keys stored by a vendor before the upgrade will not match new ones; a
   write in flight across the upgrade may be applied once more by vendors
   that dedupe only by key.
+
+- **Per-side sync state (plan 1.2).** `AncestorEntry` is replaced by
+  `SyncState { agreed, base_a, base_b, pending_a, pending_b, version_a,
+  version_b, seq, updated_at_ms }` (TS: `SyncState`, camelCase).
+  `AncestorStore::get/put` take and return `SyncState`. `FieldChange`
+  gains optional `base_from_a` / `base_from_b`; the wire changelog and
+  JSON schema gain the same keys. New kernel export
+  `three_way_diff_split` (Rust, wasm, wasip1, TS `threeWayDiffSplit`, Go
+  `ThreeWayDiffSplit`). New optional `SystemPort::was_applied` (TS
+  `wasApplied?`), default "cannot tell".
+
+  *Why:* one ancestor could not record that a side's change was merged
+  while the push to the other side failed, so the retry merged it again
+  (Additive 10 → 15 became 18; Append items appeared twice).
+
+  *Behaviour change:* the cycle now commits the decision **before**
+  pushing. When a push fails, the stored state already holds the new
+  `agreed` with that side's write pending and its base unchanged (it used
+  to stay frozen). The test `partial_failure_leaves_ancestor_unchanged`
+  (Rust + TS) is now `partial_failure_commits_decision_and_keeps_b_pending`.
+
+  *Migrate:*
+  - Replace `AncestorEntry::new(canonical, ts)` with
+    `SyncState::new(agreed, ts)` and `.canonical` with `.agreed`.
+  - Stored data needs no action: pre-0.2 entries read as
+    `agreed = base_a = base_b = canonical`, no pending, `seq = 0`.
+    `FilesystemAncestorStore::migrate_legacy_files()` (TS
+    `migrateLegacyFiles()`) rewrites old files in the new format.
+  - Custom `AncestorStore` implementations must persist every field.
+  - Adapters that can look up idempotency keys should implement
+    `was_applied`; without it, the echo check compares values (best
+    effort).

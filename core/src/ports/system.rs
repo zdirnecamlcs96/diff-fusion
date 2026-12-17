@@ -98,6 +98,24 @@ pub trait SystemPort: Send + Sync {
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<ExternalRef, SyncError>;
+
+    /// Whether an earlier upsert carrying `idempotency_key` was applied.
+    ///
+    /// The orchestrator calls this for writes whose outcome it does not
+    /// know (a failed push, a lost response). `Some(true)` / `Some(false)`
+    /// is an exact answer. `None` (the default) means the system cannot
+    /// tell; the orchestrator then falls back to comparing the side's
+    /// current value with the pushed value, which is **best effort**: a
+    /// user edit that happens to equal the pushed value is mistaken for
+    /// the write (see `spec/tla/README.md`, `SyncCycle_EchoValue`).
+    async fn was_applied(
+        &self,
+        _entity_type: &str,
+        _canonical_id: &str,
+        _idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, SyncError> {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]

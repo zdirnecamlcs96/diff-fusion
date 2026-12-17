@@ -58,6 +58,8 @@ mod tests {
                     new_from_a: Some(json!(1)),
                     new_from_b: Some(json!(2)),
                     source: ChangeSource::Both,
+                    base_from_a: None,
+                    base_from_b: None,
                 },
             }],
             created_at_ms: 1,

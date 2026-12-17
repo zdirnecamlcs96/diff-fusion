@@ -14,7 +14,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/domain/types.js";
 import {
-  AncestorEntry,
+  SyncState,
   AncestorKey,
 } from "../../src/ports/ancestor.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
@@ -64,7 +64,7 @@ describe("identical_views_are_noop", () => {
     sideB.seed(ENTITY, ID, { qty: 5 });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ qty: 5 }, NOW - 1),
+      new SyncState({ qty: 5 }, NOW - 1),
     );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
@@ -83,7 +83,7 @@ describe("owned_field_propagates_one_way", () => {
     sideB.seed(ENTITY, ID, { price: 10 });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
@@ -94,7 +94,7 @@ describe("owned_field_propagates_one_way", () => {
 
     // Ancestor advanced.
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ price: 15 });
+    expect(anc?.agreed).toEqual({ price: 15 });
     expect(anc?.updatedAtMs).toBe(NOW);
 
     // B now reflects A's value.
@@ -114,7 +114,7 @@ describe("additive_counters_accumulate_and_push_both_sides", () => {
     sideB.seed(ENTITY, ID, { qty: 12 }); // +2 on B
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ qty: 10 }, NOW - 1),
+      new SyncState({ qty: 10 }, NOW - 1),
     );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
@@ -126,7 +126,7 @@ describe("additive_counters_accumulate_and_push_both_sides", () => {
     }
 
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ qty: 15 });
+    expect(anc?.agreed).toEqual({ qty: 15 });
 
     expect(await escalation.len()).toBe(0);
   });
@@ -142,7 +142,7 @@ describe("unresolvable_conflict_routes_to_escalation_and_blocks_writes", () => {
     sideB.seed(ENTITY, ID, { price: 20 });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
@@ -154,7 +154,7 @@ describe("unresolvable_conflict_routes_to_escalation_and_blocks_writes", () => {
 
     // Ancestor unchanged.
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ price: 10 });
+    expect(anc?.agreed).toEqual({ price: 10 });
     expect(anc?.updatedAtMs).toBe(NOW - 1);
 
     // Escalation received the item.
@@ -197,7 +197,7 @@ describe("one_way_mode_propagates_source_and_reverts_target_drift", () => {
     sideB.seed(ENTITY, ID, { price: 99 }); // target drifted
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
 
     const orch = Orchestrator.oneWay(sideA, sideB, ancestor, escalation);
@@ -244,7 +244,7 @@ describe("invariant_reject_blocks_pushes_and_escalates", () => {
     sideB.seed(ENTITY, ID, { must_fail: false, other: "b-val" });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ must_fail: false, other: "anc-val" }, NOW - 1),
+      new SyncState({ must_fail: false, other: "anc-val" }, NOW - 1),
     );
 
     const policies = new PolicyMap().withDefault(new OwnedBy("sys_a"));
@@ -269,7 +269,7 @@ describe("invariant_reject_blocks_pushes_and_escalates", () => {
 
     // Ancestor did NOT advance.
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ must_fail: false, other: "anc-val" });
+    expect(anc?.agreed).toEqual({ must_fail: false, other: "anc-val" });
     expect(anc?.updatedAtMs).toBe(NOW - 1);
 
     // Side B did NOT receive the poisoned value.
@@ -314,7 +314,7 @@ describe("invariant_transform_rewrites_pushed_value", () => {
     sideB.seed(ENTITY, ID, { qty: 130 });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ qty: 100 }, NOW - 1),
+      new SyncState({ qty: 100 }, NOW - 1),
     );
 
     const policies = new PolicyMap().with("qty", new Additive());
@@ -335,7 +335,7 @@ describe("invariant_transform_rewrites_pushed_value", () => {
     expect(await viewOf(sideB, ENTITY, ID)).toEqual({ qty: 100 });
 
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ qty: 100 });
+    expect(anc?.agreed).toEqual({ qty: 100 });
 
     expect(await escalation.len()).toBe(0);
   });
@@ -361,7 +361,7 @@ describe("invariant_pass_is_a_noop", () => {
     sideB.seed(ENTITY, ID, { price: 10 });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
 
     const policies = new PolicyMap().with("price", new OwnedBy("sys_a"));
@@ -382,7 +382,7 @@ describe("invariant_pass_is_a_noop", () => {
     }
 
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ price: 15 });
+    expect(anc?.agreed).toEqual({ price: 15 });
     expect(anc?.updatedAtMs).toBe(NOW);
 
     expect(await viewOf(sideB, ENTITY, ID)).toEqual({ price: 15 });
@@ -401,7 +401,7 @@ describe("shadow_mode_reports_without_writing", () => {
     sideB.seed(ENTITY, ID, { price: 10 });
     await ancestor.put(
       new AncestorKey(ENTITY, ID),
-      new AncestorEntry({ price: 10 }, NOW - 1),
+      new SyncState({ price: 10 }, NOW - 1),
     );
 
     const report = await orch.runShadow(ENTITY, ID);
@@ -411,7 +411,7 @@ describe("shadow_mode_reports_without_writing", () => {
 
     // Nothing changed externally.
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc?.canonical).toEqual({ price: 10 });
+    expect(anc?.agreed).toEqual({ price: 10 });
     expect(anc?.updatedAtMs).toBe(NOW - 1);
     expect(await escalation.len()).toBe(0);
 

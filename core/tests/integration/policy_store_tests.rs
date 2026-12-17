@@ -11,7 +11,7 @@ use diff_fusion::adapters::test_memory::TestMemoryAdapter;
 use diff_fusion::application::orchestrator::{CycleOutcome, Orchestrator};
 use diff_fusion::application::policy::{ConflictClass, OwnedBy, PolicyMap};
 use diff_fusion::domain::error::SyncError;
-use diff_fusion::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStore};
+use diff_fusion::ports::ancestor::{SyncState, AncestorKey, AncestorStore};
 use diff_fusion::ports::escalation::EscalationQueue;
 use diff_fusion::ports::policy_store::{PolicyStore, PolicyStoreError};
 use serde_json::json;
@@ -79,7 +79,7 @@ async fn store_loaded_map_resolves_a_cycle_cleanly() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -90,7 +90,7 @@ async fn store_loaded_map_resolves_a_cycle_cleanly() {
     }
 
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
     assert_eq!(escalation.len(), 0);
 }
 
@@ -111,7 +111,7 @@ async fn changed_field_with_no_matching_policy_escalates_and_leaves_ancestor_unc
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -127,7 +127,7 @@ async fn changed_field_with_no_matching_policy_escalates_and_leaves_ancestor_unc
 
     // Ancestor did NOT advance.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(anc.updated_at_ms, NOW - 1);
     assert_eq!(escalation.len(), 1);
 }
@@ -142,7 +142,7 @@ async fn malformed_store_document_returns_transient_error_and_touches_nothing() 
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -151,7 +151,7 @@ async fn malformed_store_document_returns_transient_error_and_touches_nothing() 
 
     // Neither the ancestor nor the escalation queue was touched.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(anc.updated_at_ms, NOW - 1);
     assert_eq!(escalation.len(), 0);
 }
@@ -172,14 +172,14 @@ async fn policy_swapped_between_cycles_takes_effect_on_the_next_cycle_only() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
     let first = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
     assert!(matches!(first, CycleOutcome::Synced { .. }));
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
 
     // Swap the policy row: ownership now belongs to sys_b.
     store
@@ -195,7 +195,7 @@ async fn policy_swapped_between_cycles_takes_effect_on_the_next_cycle_only() {
 
     // sys_b's value won this time — proves the reload picked up the swap.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 50}));
+    assert_eq!(anc.agreed, json!({"price": 50}));
 }
 
 #[tokio::test]
@@ -214,7 +214,7 @@ async fn store_replaces_static_policies_entirely_rather_than_merging() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -229,6 +229,6 @@ async fn store_replaces_static_policies_entirely_rather_than_merging() {
     }
 
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(escalation.len(), 1);
 }

@@ -142,9 +142,9 @@ describe("custom store + queue wiring", () => {
     }
     async put(
       key: { entityType: string; canonicalId: string },
-      entry: { canonical: JsonValue },
+      state: { agreed: JsonValue },
     ): Promise<void> {
-      this.entries.set(`${key.entityType}/${key.canonicalId}`, entry.canonical);
+      this.entries.set(`${key.entityType}/${key.canonicalId}`, state.agreed);
     }
     async delete(): Promise<void> {}
   }

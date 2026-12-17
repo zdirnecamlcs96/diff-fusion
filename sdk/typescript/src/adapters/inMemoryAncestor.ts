@@ -14,7 +14,7 @@
  */
 
 import {
-  type AncestorEntry,
+  type SyncState,
   type AncestorKey,
   type AncestorStore,
 } from "../ports/ancestor.js";
@@ -23,14 +23,16 @@ export class InMemoryAncestorStore implements AncestorStore {
   // Keys are composed from (entityType, canonicalId). A NUL separator keeps
   // distinct `(a, "b\0c")` / `(a\0b, "c")` pairs from colliding — neither
   // entity types nor canonical ids are expected to contain control chars.
-  private readonly entries = new Map<string, AncestorEntry>();
+  private readonly entries = new Map<string, SyncState>();
 
-  async get(key: AncestorKey): Promise<AncestorEntry | undefined> {
-    return this.entries.get(composite(key));
+  // Copies in and out, like a real store: a caller mutating a state it got
+  // or put must not change what is stored.
+  async get(key: AncestorKey): Promise<SyncState | undefined> {
+    return this.entries.get(composite(key))?.clone();
   }
 
-  async put(key: AncestorKey, entry: AncestorEntry): Promise<void> {
-    this.entries.set(composite(key), entry);
+  async put(key: AncestorKey, state: SyncState): Promise<void> {
+    this.entries.set(composite(key), state.clone());
   }
 
 }

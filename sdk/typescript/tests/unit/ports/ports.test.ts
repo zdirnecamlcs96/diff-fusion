@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AncestorEntry,
+  SyncState,
   AncestorKey,
   AncestorStoreError,
   type AncestorStore,
@@ -27,10 +27,16 @@ describe("ports/ancestor", () => {
     expect(k.canonicalId).toBe("PO-42");
   });
 
-  it("AncestorEntry holds canonical + timestamp", () => {
-    const canonical: JsonValue = { x: 1 };
-    const e = new AncestorEntry(canonical, 12345);
-    expect(e.canonical).toBe(canonical);
+  it("new SyncState is settled on agreed (pre-0.2 migration shape)", () => {
+    const agreed: JsonValue = { x: 1 };
+    const e = new SyncState(agreed, 12345);
+    expect(e.agreed).toBe(agreed);
+    expect(e.baseA).toBe(agreed);
+    expect(e.baseB).toBe(agreed);
+    expect(e.pendingA).toEqual([]);
+    expect(e.pendingB).toEqual([]);
+    expect(e.seq).toBe(0);
+    expect(e.isSettled()).toBe(true);
     expect(e.updatedAtMs).toBe(12345);
   });
 

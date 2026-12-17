@@ -1,10 +1,12 @@
 /**
  * `AncestorStore` port — interface + shared types.
  *
- * The ancestor is the last-synced canonical view of an entity. Every completed
- * sync cycle advances it *after* all pushes confirm — never before. Without
- * it, three-way diff cannot distinguish "A changed" from "both changed" and
- * silent overwrites become possible.
+ * The store holds one {@link SyncState} per entity (plan § 1.2): the last
+ * merged decision (`agreed`), the last value of each side already reflected
+ * in it (`baseA`, `baseB`), and the writes decided but not yet confirmed on
+ * each side (`pendingA`, `pendingB`). A single shared ancestor cannot record
+ * that one side's change was merged while the push to the other side failed;
+ * that is what made a retry double-apply Additive and Append changes.
  *
  * This module defines the interface only. Concrete stores live in
  * `src/adapters` — an in-memory reference impl lives at
@@ -20,7 +22,7 @@
 import type { JsonValue } from "../domain/types.js";
 
 /**
- * Composite key for an ancestor entry.
+ * Composite key for a sync state.
  *
  * `entityType` keeps different canonical shapes in the same store from
  * colliding (e.g. a `PurchaseOrder` with the same id as an `InventoryItem`).
@@ -35,24 +37,93 @@ export class AncestorKey {
   }
 }
 
-/** One stored ancestor — the canonical view last confirmed on both sides. */
-export class AncestorEntry {
+/** A write decided by a cycle but not yet confirmed on its target side. */
+export interface Pending {
+  /** The canonical value pushed to the side. */
+  readonly value: JsonValue;
   /**
-   * The canonical JSON at last sync. This is what three-way diff compares
-   * both current views against.
+   * Key the push carried. The next cycle asks the side whether it was
+   * applied (`SystemPort.wasApplied`).
    */
-  readonly canonical: JsonValue;
+  readonly idempotencyKey: Uint8Array;
+  /**
+   * The version the push asserted. Once the side's version moves past it
+   * without the key having been applied, the write can never land and is
+   * dropped.
+   */
+  readonly expectVersion: string | undefined;
+}
 
+/** Per-entity sync state (plan § 1.2). Mirrors Rust `SyncState`. */
+export class SyncState {
+  /** The last merged decision. */
+  agreed: JsonValue;
+  /** The last A value already reflected in `agreed`. */
+  baseA: JsonValue;
+  /** The last B value already reflected in `agreed`. */
+  baseB: JsonValue;
+  /**
+   * Writes to A decided but not confirmed. More than one can be outstanding
+   * when a write's outcome is unknown (lost response, or a concurrent
+   * runner) — see `spec/tla/README.md`.
+   */
+  pendingA: Pending[] = [];
+  pendingB: Pending[] = [];
+  /** Versions of A and B observed when this state was written. */
+  versionA: string | undefined = undefined;
+  versionB: string | undefined = undefined;
+  /** Incremented on every write. Used by compare-and-swap (plan § 1.3). */
+  seq = 0;
   /**
    * Milliseconds since unix epoch. The caller supplies this so tests and
    * deterministic replays can seed fixed timestamps.
    */
-  readonly updatedAtMs: number;
+  updatedAtMs: number;
 
-  constructor(canonical: JsonValue, updatedAtMs: number) {
-    this.canonical = canonical;
+  /**
+   * A state where both sides are known to hold `agreed`, nothing pending.
+   * This is also how a pre-0.2 ancestor entry migrates.
+   */
+  constructor(agreed: JsonValue, updatedAtMs: number) {
+    this.agreed = agreed;
+    this.baseA = agreed;
+    this.baseB = agreed;
     this.updatedAtMs = updatedAtMs;
   }
+
+  /** Deep copy (values are JSON, keys are byte arrays). */
+  clone(): SyncState {
+    const out = new SyncState(this.agreed, this.updatedAtMs);
+    Object.assign(out, structuredClone({ ...this }));
+    return out;
+  }
+
+  /** True when both sides are known to hold `agreed` and nothing is pending. */
+  isSettled(): boolean {
+    return (
+      jsonEqual(this.baseA, this.agreed) &&
+      jsonEqual(this.baseB, this.agreed) &&
+      this.pendingA.length === 0 &&
+      this.pendingB.length === 0
+    );
+  }
+}
+
+/** Structural JSON equality (key order insensitive). */
+export function jsonEqual(x: JsonValue, y: JsonValue): boolean {
+  if (x === y) return true;
+  if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
+  if (Array.isArray(x) !== Array.isArray(y)) return false;
+  if (Array.isArray(x) && Array.isArray(y)) {
+    return x.length === y.length && x.every((v, i) => jsonEqual(v, y[i] as JsonValue));
+  }
+  const xo = x as Record<string, JsonValue>;
+  const yo = y as Record<string, JsonValue>;
+  const keys = Object.keys(xo);
+  return (
+    keys.length === Object.keys(yo).length &&
+    keys.every((k) => k in yo && jsonEqual(xo[k] as JsonValue, yo[k] as JsonValue))
+  );
 }
 
 /**
@@ -73,7 +144,7 @@ export class AncestorStoreError extends Error {
 }
 
 /**
- * Read/write interface for ancestors. All methods are async.
+ * Read/write interface for sync states. All methods are async.
  *
  * Implementations MUST:
  * - return `undefined` from `get` when the key isn't stored (not throw)
@@ -82,6 +153,6 @@ export class AncestorStoreError extends Error {
  *   concurrency guarantees required at this layer
  */
 export interface AncestorStore {
-  get(key: AncestorKey): Promise<AncestorEntry | undefined>;
-  put(key: AncestorKey, entry: AncestorEntry): Promise<void>;
+  get(key: AncestorKey): Promise<SyncState | undefined>;
+  put(key: AncestorKey, state: SyncState): Promise<void>;
 }

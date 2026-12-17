@@ -10,7 +10,7 @@ import {
   sanitize,
 } from "../../../src/adapters/filesystemAncestor.js";
 import {
-  AncestorEntry,
+  SyncState,
   AncestorKey,
   AncestorStoreError,
 } from "../../../src/ports/ancestor.js";
@@ -41,12 +41,12 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const store = await FilesystemAncestorStore.open(dir);
 
     const key = new AncestorKey("purchase_order", "PO-1");
-    const entry = new AncestorEntry({ total: 100 }, 1_700_000_000_000);
+    const entry = new SyncState({ total: 100 }, 1_700_000_000_000);
 
     await store.put(key, entry);
     const got = await store.get(key);
     expect(got).toBeDefined();
-    expect(got!.canonical).toEqual({ total: 100 });
+    expect(got!.agreed).toEqual({ total: 100 });
     expect(got!.updatedAtMs).toBe(1_700_000_000_000);
   });
 
@@ -61,7 +61,7 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
   it("state_survives_reopen", async () => {
     const dir = await freshDir("reopen");
     const key = new AncestorKey("purchase_order", "PO-42");
-    const entry = new AncestorEntry({ price: 50 }, 1_000);
+    const entry = new SyncState({ price: 50 }, 1_000);
 
     {
       const store = await FilesystemAncestorStore.open(dir);
@@ -72,7 +72,7 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const reopened = await FilesystemAncestorStore.open(dir);
     const got = await reopened.get(key);
     expect(got).toBeDefined();
-    expect(got!.canonical).toEqual({ price: 50 });
+    expect(got!.agreed).toEqual({ price: 50 });
     expect(got!.updatedAtMs).toBe(1_000);
   });
 
@@ -83,11 +83,11 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const k1 = new AncestorKey("purchase_order", "X");
     const k2 = new AncestorKey("invoice", "X");
 
-    await store.put(k1, new AncestorEntry({ kind: "po" }, 1));
-    await store.put(k2, new AncestorEntry({ kind: "inv" }, 2));
+    await store.put(k1, new SyncState({ kind: "po" }, 1));
+    await store.put(k2, new SyncState({ kind: "inv" }, 2));
 
-    expect((await store.get(k1))!.canonical).toEqual({ kind: "po" });
-    expect((await store.get(k2))!.canonical).toEqual({ kind: "inv" });
+    expect((await store.get(k1))!.agreed).toEqual({ kind: "po" });
+    expect((await store.get(k2))!.agreed).toEqual({ kind: "inv" });
   });
 
   it("put_overwrites_existing_entry", async () => {
@@ -95,10 +95,10 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const store = await FilesystemAncestorStore.open(dir);
 
     const key = new AncestorKey("item", "SKU-1");
-    await store.put(key, new AncestorEntry({ v: 1 }, 1));
-    await store.put(key, new AncestorEntry({ v: 2 }, 2));
+    await store.put(key, new SyncState({ v: 1 }, 1));
+    await store.put(key, new SyncState({ v: 2 }, 2));
 
-    expect((await store.get(key))!.canonical).toEqual({ v: 2 });
+    expect((await store.get(key))!.agreed).toEqual({ v: 2 });
   });
 
   it("ids_with_path_unsafe_chars_are_handled", async () => {
@@ -106,11 +106,11 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const store = await FilesystemAncestorStore.open(dir);
 
     const key = new AncestorKey("thing", "customer/42:abc");
-    const entry = new AncestorEntry({ ok: true }, 1);
+    const entry = new SyncState({ ok: true }, 1);
     await store.put(key, entry);
     const got = await store.get(key);
     expect(got).toBeDefined();
-    expect(got!.canonical).toEqual({ ok: true });
+    expect(got!.agreed).toEqual({ ok: true });
   });
 });
 
@@ -216,19 +216,40 @@ describe("on-disk JSON format", () => {
     const store = await FilesystemAncestorStore.open(dir);
 
     const key = new AncestorKey("purchase_order", "PO-9");
-    const entry = new AncestorEntry({ total: 42 }, 1_234_567);
+    const entry = new SyncState({ total: 42 }, 1_234_567);
     await store.put(key, entry);
 
     const path = store.pathFor(key);
     const parsed = JSON.parse(await readFile(path, "utf8")) as {
       key: { entity_type: string; canonical_id: string };
-      entry: { canonical: unknown; updated_at_ms: number };
+      state: Record<string, unknown>;
     };
 
     expect(parsed.key.entity_type).toBe("purchase_order");
     expect(parsed.key.canonical_id).toBe("PO-9");
-    expect(parsed.entry.canonical).toEqual({ total: 42 });
-    expect(parsed.entry.updated_at_ms).toBe(1_234_567);
+    // Same field order and nulls as Rust serde.
+    expect(parsed.state).toStrictEqual({
+      agreed: { total: 42 },
+      base_a: { total: 42 },
+      base_b: { total: 42 },
+      pending_a: [],
+      pending_b: [],
+      version_a: null,
+      version_b: null,
+      seq: 0,
+      updated_at_ms: 1_234_567,
+    });
+    expect(Object.keys(parsed.state)).toEqual([
+      "agreed",
+      "base_a",
+      "base_b",
+      "pending_a",
+      "pending_b",
+      "version_a",
+      "version_b",
+      "seq",
+      "updated_at_ms",
+    ]);
   });
 
   it("rejects a malformed on-disk payload as AncestorStoreError", async () => {
@@ -238,7 +259,7 @@ describe("on-disk JSON format", () => {
     const key = new AncestorKey("purchase_order", "PO-bad");
     const path = store.pathFor(key);
 
-    // Missing `entry.canonical` — structurally invalid on-disk payload.
+    // Missing `entry.agreed` — structurally invalid on-disk payload.
     await mkdir(dirname(path), { recursive: true });
     await writeFile(
       path,
@@ -270,7 +291,7 @@ describe("on-disk JSON format", () => {
 
     const got = await store.get(key);
     expect(got).toBeDefined();
-    expect(got!.canonical).toEqual({ shape: "rust" });
+    expect(got!.agreed).toEqual({ shape: "rust" });
     expect(got!.updatedAtMs).toBe(99);
   });
 });
@@ -284,7 +305,7 @@ describe("atomic write", () => {
     const dir = await freshDir("stale-tmp");
     const store = await FilesystemAncestorStore.open(dir);
     const key = new AncestorKey("item", "SKU-stale");
-    await store.put(key, new AncestorEntry({ v: 1 }, 1));
+    await store.put(key, new SyncState({ v: 1 }, 1));
 
     // Simulate a crash mid-write: drop a bogus `.json.tmp` next to the real file.
     const path = store.pathFor(key);
@@ -292,14 +313,14 @@ describe("atomic write", () => {
 
     const got = await store.get(key);
     expect(got).toBeDefined();
-    expect(got!.canonical).toEqual({ v: 1 });
+    expect(got!.agreed).toEqual({ v: 1 });
   });
 
   it("cleans the tmp file up on successful put (no .tmp siblings linger)", async () => {
     const dir = await freshDir("no-leftover");
     const store = await FilesystemAncestorStore.open(dir);
     const key = new AncestorKey("item", "SKU-clean");
-    await store.put(key, new AncestorEntry({ v: 1 }, 1));
+    await store.put(key, new SyncState({ v: 1 }, 1));
 
     const path = store.pathFor(key);
     const files = await readdir(dirname(path));
@@ -326,7 +347,40 @@ describe("error wrapping", () => {
 
     const key = new AncestorKey("item", "SKU-err");
     await expect(
-      store.put(key, new AncestorEntry({}, 1)),
+      store.put(key, new SyncState({}, 1)),
     ).rejects.toBeInstanceOf(AncestorStoreError);
+  });
+});
+
+describe("plan § 1.2 migration of pre-0.2 files", () => {
+  async function legacyStore(suffix: string) {
+    const dir = await freshDir(suffix);
+    const store = await FilesystemAncestorStore.open(dir);
+    const key = new AncestorKey("po", "PO-1");
+    const path = store.pathFor(key);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+      path,
+      JSON.stringify({
+        key: { entity_type: "po", canonical_id: "PO-1" },
+        entry: { canonical: { qty: 7 }, updated_at_ms: 42 },
+      }),
+    );
+    return { store, key, path };
+  }
+
+  it("reads a legacy entry as a settled state", async () => {
+    const { store, key } = await legacyStore("legacy-read");
+    const state = await store.get(key);
+    expect(state).toEqual(new SyncState({ qty: 7 }, 42));
+    expect(state?.isSettled()).toBe(true);
+  });
+
+  it("migrateLegacyFiles rewrites once, in the current format", async () => {
+    const { store, key, path } = await legacyStore("legacy-migrate");
+    expect(await store.migrateLegacyFiles()).toBe(1);
+    expect(await store.migrateLegacyFiles()).toBe(0);
+    expect(JSON.parse(await readFile(path, "utf8")).state.agreed).toEqual({ qty: 7 });
+    expect(await store.get(key)).toEqual(new SyncState({ qty: 7 }, 42));
   });
 });

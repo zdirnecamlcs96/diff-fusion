@@ -20,12 +20,12 @@ them over synonyms when talking about the library.
 | **Port** | The `SystemPort` trait (or `AncestorStore`, `EscalationQueue`) | "connector", "driver" |
 | **Adapter** | A per-system implementation of the port | |
 | **Canonical** | The library's internal representation — CIF | "normalized", "common", "unified" |
-| **Ancestor** | The last-synced canonical view, stored in the ancestor store | "baseline", "snapshot" |
+| **Sync state** | Per entity: `agreed` (last decision), `base_a`/`base_b` (each side's value already in `agreed`), pending writes per side | "ancestor" (pre-0.2), "baseline", "snapshot" |
 | **Changelog** | The list of per-field changes after a three-way diff | "delta", "diff" |
 | **Resolver** | `policy::resolve` — applies policies to a changelog | "merger" |
 | **Escalation** | Routing unresolved conflicts to human review | "manual intervention", "fallback" |
-| **Cycle** | One pass of pull → diff → resolve → push → commit-ancestor | |
-| **Shadow mode** | Running a cycle without pushing or advancing the ancestor | "dry run" |
+| **Cycle** | One pass of read state → pull → echo check → diff → resolve → commit decision → push → confirm | |
+| **Shadow mode** | Running a cycle without pushing or writing the sync state | "dry run" |
 
 ## CIF
 
@@ -51,14 +51,34 @@ new values happen to agree or actually need a policy to reconcile. Without
 the ancestor, there is no way to tell "A changed" from "both changed", and
 reconciliation degrades to timestamp tie-breaking.
 
-## Ancestor store
+The orchestrator calls `three_way_diff_split(agreed, base_a, a, base_b,
+b)`: each side is diffed against **its own base** (the last value of that
+side already reflected in `agreed`). `old_value` is `agreed`; a
+`FieldChange` also carries `base_from_a` / `base_from_b` when that side's
+base differs from `agreed`, and every policy measures the side's change
+from it (`Additive`: `agreed + (a − base_a) + (b − base_b)`). The classic
+`three_way_diff(anc, a, b)` is `three_way_diff_split(anc, anc, a, anc, b)`.
 
-The `AncestorStore` port (`core/src/ports/ancestor.rs`) holds the last
-known reconciled canonical state per `(entity_type, canonical_id)`. A
-cycle advances it only *after* every push confirms — never before. Two
-shipped implementations: `InMemoryAncestorStore` (tests, ephemeral) and
-`FilesystemAncestorStore` (durable, atomic JSON-file writes,
-`adapters::filesystem_ancestor`).
+## Sync state
+
+The `AncestorStore` port (`core/src/ports/ancestor.rs`) holds one
+`SyncState` per `(entity_type, canonical_id)`:
+
+| Field | Meaning |
+|---|---|
+| `agreed` | The last merged decision |
+| `base_a`, `base_b` | The last value of each side already reflected in `agreed` |
+| `pending_a`, `pending_b` | Writes decided but not yet confirmed (value, idempotency key, expected version) |
+| `version_a`, `version_b` | Side versions seen when the state was written |
+| `seq` | Incremented on every write |
+
+A single ancestor could not record that one side's change was merged while
+the push to the other side failed, so a retry merged it again (an
+`Additive` 10 → 15 became 18). Pre-0.2 entries read as a settled state
+(`agreed = base_a = base_b = canonical`); `FilesystemAncestorStore::
+migrate_legacy_files` rewrites old files. Two shipped implementations:
+`InMemoryAncestorStore` (tests, ephemeral) and `FilesystemAncestorStore`
+(durable, atomic JSON-file writes, `adapters::filesystem_ancestor`).
 
 ## Merge policies
 
@@ -146,16 +166,25 @@ From `core/src/domain/error.rs`:
 
 ## Cycle ordering
 
-The non-negotiable sequence for one pass of `Orchestrator::run_cycle_at`:
+The sequence for one pass of `Orchestrator::run_cycle_at` (plan § 1.2):
 
-1. Pull from **both** sides before diffing.
-2. Diff before resolving — no guessing at values without provenance.
-3. Resolve before pushing — no pushing a partially-merged state.
-4. Push both stale sides before touching the ancestor.
-5. Commit the ancestor *only* after every push confirmed.
+1. Read the sync state, **then** both sides (reading the state last lets
+   a concurrent commit slip in — `spec/tla`, `SyncCycle_StateLast`).
+2. **Echo check.** For each pending write, ask the side whether its
+   idempotency key was applied (`SystemPort::was_applied`). If the side
+   cannot tell, compare its current value with the pushed value — best
+   effort: a user edit equal to the pushed value is mistaken for the
+   write. A landed write moves that side's base to the pushed value; a
+   write whose asserted version is gone is dropped.
+3. Split diff (`three_way_diff_split`) and resolve.
+4. **Commit the decision** before pushing: `agreed` = result, bases = what
+   was read, and a pending write for every side that differs from it.
+5. Push each pending side. A failed push leaves its pending write.
+6. On a confirmed push: that side's base = the pushed value, its pending
+   write is cleared.
 
-If step 5 happens before step 4 completes, the next cycle observes the
-"new" ancestor but has no record that a push was missed — **silent
-drift**. The next cycle believes state converged when it did not. This is
-the single most load-bearing ordering constraint in the whole library.
+Each change is merged exactly once: a side's change is measured against
+its own base, and a base moves only when that side is known to hold the
+value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step
+in both orchestrators is tagged `// TLA+: <Action>`.
 {: .warning }

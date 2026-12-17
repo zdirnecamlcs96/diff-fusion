@@ -25,6 +25,7 @@ var wantExports = []string{
 	"df_fuse",
 	"df_transform_from_cif",
 	"df_resolve",
+	"df_three_way_diff_split",
 }
 
 // TestKernelExportParity fails the moment the Rust kernel's df_* export

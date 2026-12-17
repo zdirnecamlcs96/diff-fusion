@@ -1,0 +1,77 @@
+// Generates cross-language vectors for plan § 1.2: each policy resolved
+// against diverged per-side bases (the 1.1 retry scenarios).
+//
+// Run:
+//   cargo run --example gen_policy_vectors > ../spec/vectors/policy-vectors.json
+//
+// Each vector runs two wire calls, the same ones every runtime makes:
+//   changelog = three_way_diff_split_impl(agreed, baseA, a, baseB, b)
+//   expected  = resolve_impl(agreed, changelog, policyDoc, ctx)
+// Both outputs are stored, so a runtime can tell which step diverged.
+// Inputs and outputs are JSON-encoded strings (see gen_kernel_vectors.rs).
+
+use diff_fusion::drivers::wire::{resolve_impl, three_way_diff_split_impl};
+use serde_json::{Value, json};
+
+const CTX: &str = r#"{"system_a":"x","system_b":"y"}"#;
+
+fn entry(name: &str, agreed: &str, base_a: &str, a: &str, base_b: &str, b: &str, policy_doc: &str) -> Value {
+    let changelog = three_way_diff_split_impl(agreed, base_a, a, base_b, b).expect("valid inputs");
+    let (expected, is_err) = match resolve_impl(agreed, &changelog, policy_doc, CTX) {
+        Ok(s) => (s, false),
+        Err(e) => (e, true),
+    };
+    json!({
+        "name": name,
+        "agreed": agreed,
+        "baseA": base_a,
+        "a": a,
+        "baseB": base_b,
+        "b": b,
+        "policyDoc": policy_doc,
+        "ctx": CTX,
+        "changelog": changelog,
+        "expected": expected,
+        "isErr": is_err,
+    })
+}
+
+fn main() {
+    let additive = r#"{"fields":{"qty":{"kind":"additive"}}}"#;
+    let append = r#"{"fields":{"tags":{"kind":"append"}}}"#;
+    let owned = r#"{"fields":{"price":{"kind":"owned_by","system":"x"}}}"#;
+    let state = r#"{"fields":{"status":{"kind":"state_machine","transitions":[{"from":"open","to":"approved"},{"from":"approved","to":"shipped"}]}}}"#;
+    let set_by_key =
+        r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku"}}}"#;
+
+    let vectors = vec![
+        // ─── Additive ──────────────────────────────────────────────────────
+        // 1.1 retry: agreed 15 (A's +2 merged), B still 13 with base 13 -> no change.
+        entry("additive-retry-no-double-apply", r#"{"qty":15}"#, r#"{"qty":15}"#, r#"{"qty":15}"#, r#"{"qty":13}"#, r#"{"qty":13}"#, additive),
+        // User edit on B (+2) between the failed push and the retry.
+        entry("additive-retry-with-user-edit", r#"{"qty":15}"#, r#"{"qty":15}"#, r#"{"qty":15}"#, r#"{"qty":13}"#, r#"{"qty":15}"#, additive),
+        entry("additive-both-bases-diverged", r#"{"qty":20}"#, r#"{"qty":18}"#, r#"{"qty":19}"#, r#"{"qty":17}"#, r#"{"qty":20}"#, additive),
+        entry("additive-equal-bases-classic", r#"{"qty":10}"#, r#"{"qty":10}"#, r#"{"qty":12}"#, r#"{"qty":10}"#, r#"{"qty":13}"#, additive),
+        // ─── Append ────────────────────────────────────────────────────────
+        entry("append-retry-no-duplicate", r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","b1"]}"#, r#"{"tags":["x","b1"]}"#, append),
+        entry("append-diverged-base-new-item", r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","b1"]}"#, r#"{"tags":["x","b1","b2"]}"#, append),
+        // ─── OwnedBy (unchanged by § 1.2) ──────────────────────────────────
+        entry("owned-by-owner-diverged-base", r#"{"price":15}"#, r#"{"price":12}"#, r#"{"price":20}"#, r#"{"price":15}"#, r#"{"price":15}"#, owned),
+        // ─── StateMachine: transition checked from the side's own base ─────
+        entry("state-machine-from-side-base", r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"open"}"#, r#"{"status":"approved"}"#, state),
+        entry("state-machine-illegal-from-side-base", r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"open"}"#, r#"{"status":"shipped"}"#, state),
+        // ─── SetByKey: diverged side rebased onto agreed first ─────────────
+        entry(
+            "set-by-key-diverged-base",
+            r#"{"items":[{"sku":"x","q":1},{"sku":"y","q":2}]}"#,
+            r#"{"items":[{"sku":"x","q":1},{"sku":"y","q":2}]}"#,
+            r#"{"items":[{"sku":"x","q":1},{"sku":"y","q":2}]}"#,
+            r#"{"items":[{"sku":"x","q":1}]}"#,
+            r#"{"items":[{"sku":"x","q":5}]}"#,
+            set_by_key,
+        ),
+    ];
+
+    let out = json!({ "policy": Value::Array(vectors) });
+    println!("{}", serde_json::to_string_pretty(&out).unwrap());
+}

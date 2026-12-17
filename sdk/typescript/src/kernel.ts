@@ -53,6 +53,8 @@ function fieldChangeFromWire(w: WireFieldChange): FieldChange {
     newFromA: "new_from_a" in w ? w.new_from_a : undefined,
     newFromB: "new_from_b" in w ? w.new_from_b : undefined,
     source: w.source,
+    ...(w.base_from_a !== undefined ? { baseFromA: w.base_from_a } : {}),
+    ...(w.base_from_b !== undefined ? { baseFromB: w.base_from_b } : {}),
   };
 }
 
@@ -64,6 +66,8 @@ function fieldChangeToWire(c: FieldChange): WireFieldChange {
   };
   if (c.newFromA !== undefined) wire.new_from_a = c.newFromA;
   if (c.newFromB !== undefined) wire.new_from_b = c.newFromB;
+  if (c.baseFromA !== undefined) wire.base_from_a = c.baseFromA;
+  if (c.baseFromB !== undefined) wire.base_from_b = c.baseFromB;
   return wire;
 }
 
@@ -81,6 +85,40 @@ export function kernelThreeWayDiff(
       ),
     ),
   );
+  return { changes: raw.changes.map(fieldChangeFromWire) };
+}
+
+export function kernelThreeWayDiffSplit(
+  agreed: JsonValue,
+  baseA: JsonValue,
+  a: JsonValue,
+  baseB: JsonValue,
+  b: JsonValue,
+): Changelog {
+  return parseChangelog(
+    kernelThreeWayDiffSplitRaw(
+      JSON.stringify(agreed),
+      JSON.stringify(baseA),
+      JSON.stringify(a),
+      JSON.stringify(baseB),
+      JSON.stringify(b),
+    ),
+  );
+}
+
+/** Raw string passthrough for `three_way_diff_split` (see the Raw helpers below). */
+export function kernelThreeWayDiffSplitRaw(
+  agreed: string,
+  baseA: string,
+  a: string,
+  baseB: string,
+  b: string,
+): string {
+  return wasm.three_way_diff_split(agreed, baseA, a, baseB, b);
+}
+
+function parseChangelog(json: string): Changelog {
+  const raw: WireChangelog = wireChangelogSchema.parse(JSON.parse(json));
   return { changes: raw.changes.map(fieldChangeFromWire) };
 }
 

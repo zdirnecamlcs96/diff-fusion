@@ -42,6 +42,20 @@ struct WireFieldChange {
     )]
     new_from_b: Option<Option<Value>>,
     source: ChangeSource,
+    // A's base where it differs from `old_value` (plan § 1.2). Absent =
+    // equals `old_value`; present (possibly `null`) = that base value.
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    base_from_a: Option<Option<Value>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    base_from_b: Option<Option<Value>>,
 }
 
 fn double_option<'de, D>(d: D) -> Result<Option<Option<Value>>, D::Error>
@@ -75,6 +89,8 @@ impl From<FieldChange> for WireFieldChange {
             new_from_a: c.new_from_a.map(Some),
             new_from_b: c.new_from_b.map(Some),
             source: c.source,
+            base_from_a: c.base_from_a.map(Some),
+            base_from_b: c.base_from_b.map(Some),
         }
     }
 }
@@ -97,6 +113,8 @@ impl From<WireFieldChange> for FieldChange {
             new_from_a: unwrap_presence(w.new_from_a),
             new_from_b: unwrap_presence(w.new_from_b),
             source: w.source,
+            base_from_a: unwrap_presence(w.base_from_a),
+            base_from_b: unwrap_presence(w.base_from_b),
         }
     }
 }
@@ -111,6 +129,25 @@ impl From<Changelog> for WireChangelog {
 
 pub fn three_way_diff_impl(anc: &str, a: &str, b: &str) -> Result<String, String> {
     let log = diff3(&parse("ancestor", anc)?, &parse("a", a)?, &parse("b", b)?);
+    let wire: WireChangelog = log.into();
+    serde_json::to_string(&wire).map_err(|e| e.to_string())
+}
+
+/// Plan § 1.2 split diff: each side is diffed against its own base.
+pub fn three_way_diff_split_impl(
+    agreed: &str,
+    base_a: &str,
+    a: &str,
+    base_b: &str,
+    b: &str,
+) -> Result<String, String> {
+    let log = crate::domain::diff::three_way_diff_split(
+        &parse("agreed", agreed)?,
+        &parse("base_a", base_a)?,
+        &parse("a", a)?,
+        &parse("base_b", base_b)?,
+        &parse("b", b)?,
+    );
     let wire: WireChangelog = log.into();
     serde_json::to_string(&wire).map_err(|e| e.to_string())
 }

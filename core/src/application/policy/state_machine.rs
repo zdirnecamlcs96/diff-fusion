@@ -67,24 +67,36 @@ impl MergePolicy for StateMachine {
             Err(o) => return o,
         };
 
-        let resolve_to = |to: &str, suffix: &str| -> MergeOutcome {
-            if self.is_allowed(anc, to) {
+        // Plan § 1.2: a transition is checked from the side's own base.
+        let Some(base_a) = change.base_a().as_str() else {
+            return non_string("base_a");
+        };
+        let Some(base_b) = change.base_b().as_str() else {
+            return non_string("base_b");
+        };
+
+        let resolve_to = |from: &str, to: &str, suffix: &str| -> MergeOutcome {
+            if self.is_allowed(from, to) {
                 MergeOutcome::Resolved(Value::String(to.into()))
             } else {
                 MergeOutcome::Conflict {
-                    reason: format!("illegal transition '{anc}' -> '{to}'{suffix}"),
+                    reason: format!("illegal transition '{from}' -> '{to}'{suffix}"),
                 }
             }
         };
 
         match change.source {
-            ChangeSource::A => resolve_to(new_a.expect("source=A implies new_from_a is Some"), ""),
-            ChangeSource::B => resolve_to(new_b.expect("source=B implies new_from_b is Some"), ""),
+            ChangeSource::A => {
+                resolve_to(base_a, new_a.expect("source=A implies new_from_a is Some"), "")
+            }
+            ChangeSource::B => {
+                resolve_to(base_b, new_b.expect("source=B implies new_from_b is Some"), "")
+            }
             ChangeSource::Both => {
                 let a = new_a.expect("source=Both implies new_from_a is Some");
                 let b = new_b.expect("source=Both implies new_from_b is Some");
                 if a == b {
-                    resolve_to(a, " (both sides)")
+                    resolve_to(base_a, a, " (both sides)")
                 } else {
                     MergeOutcome::Conflict {
                         reason: format!(

@@ -61,7 +61,7 @@ async fn identical_views_are_noop() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"qty": 5}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 5}), NOW - 1),
         )
         .unwrap();
 
@@ -81,7 +81,7 @@ async fn owned_field_propagates_one_way() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -95,7 +95,7 @@ async fn owned_field_propagates_one_way() {
 
     // Ancestor advanced to the new value.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
     assert_eq!(anc.updated_at_ms, NOW);
 
     // sys_b now reflects sys_a's value.
@@ -122,7 +122,7 @@ async fn additive_counters_accumulate_and_push_both_sides() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"qty": 10}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -138,7 +138,7 @@ async fn additive_counters_accumulate_and_push_both_sides() {
     }
 
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"qty": 15.0}));
+    assert_eq!(anc.agreed, json!({"qty": 15.0}));
 
     assert_eq!(escalation.len(), 0);
 }
@@ -155,7 +155,7 @@ async fn unresolvable_conflict_routes_to_escalation_and_blocks_writes() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -170,7 +170,7 @@ async fn unresolvable_conflict_routes_to_escalation_and_blocks_writes() {
 
     // Ancestor unchanged — did NOT advance.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(anc.updated_at_ms, NOW - 1);
 
     // Escalation received the item.
@@ -227,7 +227,7 @@ async fn one_way_mode_propagates_source_and_reverts_target_drift() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -313,7 +313,7 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(
+            diff_fusion::ports::ancestor::SyncState::new(
                 json!({"must_fail": false, "other": "anc-val"}),
                 NOW - 1,
             ),
@@ -354,7 +354,7 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
     // (3) Ancestor did NOT advance.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
     assert_eq!(
-        anc.canonical,
+        anc.agreed,
         json!({"must_fail": false, "other": "anc-val"}),
         "ancestor must stay frozen when an invariant rejects"
     );
@@ -411,7 +411,7 @@ async fn invariant_transform_rewrites_pushed_value() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"qty": 100}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 100}), NOW - 1),
         )
         .unwrap();
 
@@ -445,7 +445,7 @@ async fn invariant_transform_rewrites_pushed_value() {
     // Ancestor stored the transformed value — the next cycle must see
     // the clamped qty as the new baseline, not the pre-transform 150.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"qty": 100.0}));
+    assert_eq!(anc.agreed, json!({"qty": 100.0}));
 
     assert_eq!(escalation.len(), 0);
 }
@@ -478,7 +478,7 @@ async fn invariant_pass_is_a_noop() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -502,7 +502,7 @@ async fn invariant_pass_is_a_noop() {
 
     // Ancestor advanced to A's value.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
     assert_eq!(anc.updated_at_ms, NOW);
 
     // B got the push.
@@ -528,7 +528,7 @@ async fn shadow_mode_reports_without_writing() {
     ancestor
         .put(
             AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -539,7 +539,7 @@ async fn shadow_mode_reports_without_writing() {
 
     // Nothing actually changed.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(anc.updated_at_ms, NOW - 1);
     assert_eq!(escalation.len(), 0);
 

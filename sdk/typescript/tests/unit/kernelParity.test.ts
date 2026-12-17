@@ -25,6 +25,7 @@ const EXPECTED_WASM_EXPORTS = [
   "merge_field",
   "resolve",
   "three_way_diff",
+  "three_way_diff_split",
   "transform_from_cif",
   "transform_to_cif",
 ] as const;
@@ -53,6 +54,7 @@ describe("kernel wasm export parity", () => {
       merge_field: kernel.kernelMergeField,
       resolve: kernel.kernelResolve,
       three_way_diff: kernel.kernelThreeWayDiff,
+      three_way_diff_split: kernel.kernelThreeWayDiffSplit,
       transform_from_cif: kernel.kernelTransformFromCif,
       transform_to_cif: kernel.kernelTransformToCif,
     };

@@ -11,7 +11,8 @@
 //! - OCC is enforced: an upsert with a stale `expect_version` returns
 //!   [`SyncError::StaleWrite`].
 //! - Idempotency keys are tracked per entity: a repeat upsert with the same
-//!   key is a no-op, returning the existing ref unchanged.
+//!   key is a no-op, returning the existing ref unchanged. Every applied key
+//!   is also remembered, so `was_applied` gives an exact answer.
 //! - `upsert` shallow-merges the pushed CIF's top-level fields onto any
 //!   existing stored record — it never replaces the record wholesale, so
 //!   fields the CIF mapping doesn't carry (native-only state) survive a
@@ -41,6 +42,8 @@ struct Inner {
     canonical_index: HashMap<(String, String), String>,
     next_external_id: u64,
     next_version: u64,
+    /// Every idempotency key an upsert was applied with.
+    applied_keys: std::collections::HashSet<[u8; 32]>,
 }
 
 /// In-memory adapter. Clone is cheap — the inner store is `Arc<Mutex<_>>`.
@@ -207,8 +210,19 @@ impl SystemPort for TestMemoryAdapter {
         inner
             .entities
             .insert((entity_type.to_string(), external_id.clone()), stored);
+        inner.applied_keys.insert(*idempotency_key);
 
         Ok(self.make_ref(&external_id, version))
+    }
+
+    async fn was_applied(
+        &self,
+        _entity_type: &str,
+        _canonical_id: &str,
+        idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, SyncError> {
+        let inner = self.inner.lock().expect("poisoned");
+        Ok(Some(inner.applied_keys.contains(idempotency_key)))
     }
 }
 

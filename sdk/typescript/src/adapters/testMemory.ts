@@ -70,6 +70,8 @@ export class TestMemoryAdapter implements SystemPort {
   private readonly canonicalIndex: Map<string, Map<string, string>> = new Map();
   private nextExternalId = 0;
   private nextVersion = 0;
+  /** Hex of every idempotency key an upsert was applied with. */
+  private readonly appliedKeys = new Set<string>();
 
   constructor(systemType: string) {
     this._systemType = systemType;
@@ -191,6 +193,15 @@ export class TestMemoryAdapter implements SystemPort {
     };
     setNested(this.entities, entityType, externalId, stored);
 
+    this.appliedKeys.add(Buffer.from(idempotencyKey).toString("hex"));
     return this.makeRef(externalId, version);
+  }
+
+  async wasApplied(
+    _entityType: string,
+    _canonicalId: string,
+    idempotencyKey: Uint8Array,
+  ): Promise<boolean | undefined> {
+    return this.appliedKeys.has(Buffer.from(idempotencyKey).toString("hex"));
   }
 }

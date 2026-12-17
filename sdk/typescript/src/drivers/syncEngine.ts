@@ -18,7 +18,7 @@ import {
 } from "../adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../adapters/inMemoryEscalation.js";
 import {
-  AncestorEntry,
+  SyncState,
   AncestorKey,
   type AncestorStore,
 } from "../ports/ancestor.js";
@@ -214,7 +214,7 @@ export class SyncEngineBuilder {
     // because the backing Map is mutated before the promise resolves.
     void store.put(
       new AncestorKey(entityType, canonicalId),
-      new AncestorEntry(canonical, 0),
+      new SyncState(canonical, 0),
     );
     return this;
   }
