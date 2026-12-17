@@ -1,3 +1,4 @@
+import type { EscalationItem } from "../../../src/ports/escalation.js";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../../../src/domain/types.js";
 import { TestMemoryAdapter } from "../../../src/adapters/testMemory.js";
@@ -145,9 +146,14 @@ describe("custom store + queue wiring", () => {
 
   class RecordingQueue {
     readonly items: unknown[] = [];
-    async push(item: unknown): Promise<void> {
+    async upsert(item: EscalationItem): Promise<void> {
       this.items.push(item);
     }
+    async openFor(): Promise<EscalationItem[]> {
+      return [];
+    }
+    async resolve(): Promise<void> {}
+    async remove(): Promise<void> {}
     async len(): Promise<number> {
       return this.items.length;
     }

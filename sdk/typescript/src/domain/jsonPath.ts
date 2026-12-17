@@ -105,3 +105,18 @@ function setOwn(target: { [k: string]: JsonValue }, key: string, value: JsonValu
 function isMutableObject(v: JsonValue | undefined): v is { [k: string]: JsonValue } {
   return v !== undefined && v !== null && typeof v === "object" && !Array.isArray(v);
 }
+
+/**
+ * Value at the dotted `path` inside `value`, or `null` when any segment is
+ * missing (own keys only). An empty path returns `value`. Mirrors Rust
+ * `get_at_path`.
+ */
+export function getAtPath(value: JsonValue, path: string): JsonValue {
+  if (path === "") return value;
+  let cur: JsonValue = value;
+  for (const seg of splitPath(path)) {
+    if (!isMutableObject(cur) || !Object.hasOwn(cur, seg)) return null;
+    cur = cur[seg] as JsonValue;
+  }
+  return cur;
+}

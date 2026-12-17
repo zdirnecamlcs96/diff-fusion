@@ -22,7 +22,7 @@
 use crate::ports::ancestor::{AncestorKey, AncestorStore, AncestorStoreError, Pending, SyncState};
 use crate::domain::diff::{Changelog, three_way_diff_split};
 use crate::domain::error::SyncError;
-use crate::ports::escalation::{EscalationItem, EscalationQueue};
+use crate::ports::escalation::{EscalationItem, EscalationKey, EscalationQueue};
 use crate::ports::policy_store::PolicyStore;
 use crate::domain::idempotency::idempotency_key;
 use crate::application::policy::{
@@ -30,6 +30,7 @@ use crate::application::policy::{
     UnresolvedConflict, resolve,
 };
 use crate::domain::compare::compare_json;
+use crate::domain::json_path::{get_at_path, set_at_path};
 use crate::ports::system::{ExternalRef, SystemPort, UpsertPayload};
 use serde_json::Value;
 use std::sync::Arc;
@@ -59,6 +60,18 @@ pub struct ShadowReport {
     pub would_write: Option<Value>,
 }
 
+/// What a cycle does with a conflict it cannot resolve (plan § 1.8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ConflictMode {
+    /// Nothing is committed or pushed for the entity until the conflict is
+    /// resolved.
+    #[default]
+    BlockEntity,
+    /// Clean paths sync. A conflicted path keeps `agreed`, and each side
+    /// keeps its own value there.
+    BlockField,
+}
+
 /// Holds the two sides, the ancestor store, the policy map, and the
 /// escalation queue. A single [`Orchestrator`] runs many cycles over time.
 pub struct Orchestrator<A: SystemPort, B: SystemPort> {
@@ -73,6 +86,8 @@ pub struct Orchestrator<A: SystemPort, B: SystemPort> {
     /// Host-backed policy source. When set, loaded fresh once per cycle
     /// and used in place of `policies` — see [`Orchestrator::with_policy_store`].
     pub policy_store: Option<Arc<dyn PolicyStore>>,
+    /// Default [`ConflictMode::BlockEntity`].
+    pub conflict_mode: ConflictMode,
 }
 
 impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
@@ -91,6 +106,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             escalation,
             invariants: InvariantSet::default(),
             policy_store: None,
+            conflict_mode: ConflictMode::default(),
         }
     }
 
@@ -108,6 +124,19 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
     pub fn with_policy_store(mut self, store: Arc<dyn PolicyStore>) -> Self {
         self.policy_store = Some(store);
         self
+    }
+
+    /// Set what a cycle does with an unresolved conflict (plan § 1.8).
+    pub fn with_conflict_mode(mut self, mode: ConflictMode) -> Self {
+        self.conflict_mode = mode;
+        self
+    }
+
+    /// Record a reviewer's choice for an escalated path. The next cycle for
+    /// the entity uses `chosen` at that path (in place of its policy),
+    /// writes it to both sides, and removes the item.
+    pub fn resolve_escalation(&self, key: &EscalationKey, chosen: Value) -> Result<(), SyncError> {
+        self.escalation.resolve(key, chosen).map_err(|e| SyncError::transient(e.to_string()))
     }
 
     /// Construct a one-way orchestrator: `side_a` is the source of truth,
@@ -160,37 +189,44 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let changelog = three_way_diff_split(
             &state.agreed, &state.base_a, &views.a, &state.base_b, &views.b,
         );
-        let merged = if changelog.is_empty() {
-            state.agreed.clone()
+        let (merged, blocked, chosen) = if changelog.is_empty() {
+            (state.agreed.clone(), Vec::new(), Vec::new())
         } else {
             match self.decide(entity_type, canonical_id, &state.agreed, &changelog, now_ms)? {
-                Decision::Merged(v) => v,
+                Decision::Merged { value, blocked, chosen } => (value, blocked, chosen),
                 Decision::Escalated(conflicts) => return Ok(CycleOutcome::Escalated { conflicts }),
             }
         };
+        // Plan § 1.8 BlockField: at a blocked path each side keeps its own
+        // value (it is not pushed), and its base keeps the old value there,
+        // so the next cycle sees the same conflict again.
+        let target_a = keep_blocked(&merged, &views.a, &blocked);
+        let target_b = keep_blocked(&merged, &views.b, &blocked);
+        let base_a = keep_blocked(&views.a, &state.base_a, &blocked);
+        let base_b = keep_blocked(&views.b, &state.base_b, &blocked);
 
         // TLA+: CommitDecision (plan § 1.2 step 4). Bases become what we
         // read; every side that does not hold the decision gets a pending
         // write. A side holds it when it equals the decision, or when it is
         // unchanged, the decision is unchanged and it already held `agreed`
         // in its own (possibly reformatted) form (plan § 1.4).
-        let holds = |view: &Value, base: &Value, held: bool| {
-            same(view, &merged) || (same(&merged, &state.agreed) && same(view, base) && held)
+        let holds = |view: &Value, target: &Value, base: &Value, held: bool| {
+            same(view, target) || (same(&merged, &state.agreed) && same(view, base) && held)
         };
-        let holds_a = holds(&views.a, &state.base_a, state.holds_agreed_a);
-        let holds_b = holds(&views.b, &state.base_b, state.holds_agreed_b);
+        let holds_a = holds(&views.a, &target_a, &state.base_a, state.holds_agreed_a);
+        let holds_b = holds(&views.b, &target_b, &state.base_b, state.holds_agreed_b);
         let mut next = state.clone();
         next.holds_agreed_a = holds_a;
         next.holds_agreed_b = holds_b;
         next.agreed = merged.clone();
-        next.base_a = views.a.clone();
-        next.base_b = views.b.clone();
+        next.base_a = base_a;
+        next.base_b = base_b;
         next.version_a = views.ref_a.version.clone();
         next.version_b = views.ref_b.version.clone();
         let push_a =
-            (!holds_a).then(|| new_pending(&self.side_a, canonical_id, &merged, &views.ref_a));
+            (!holds_a).then(|| new_pending(&self.side_a, canonical_id, &target_a, &views.ref_a));
         let push_b =
-            (!holds_b).then(|| new_pending(&self.side_b, canonical_id, &merged, &views.ref_b));
+            (!holds_b).then(|| new_pending(&self.side_b, canonical_id, &target_b, &views.ref_b));
         next.pending_a.extend(push_a.clone());
         next.pending_b.extend(push_b.clone());
 
@@ -210,6 +246,15 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         self.ancestor
             .compare_and_put(key.clone(), expected_seq, next.clone())
             .map_err(store_err)?;
+        // The reviewer's choices are now in `agreed`: their items are done.
+        for path in chosen {
+            let done = EscalationKey {
+                entity_type: entity_type.into(),
+                canonical_id: canonical_id.into(),
+                path,
+            };
+            self.escalation.remove(&done).map_err(|e| SyncError::transient(e.to_string()))?;
+        }
 
         // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted;
         // a failed side keeps its pending write for the next cycle.
@@ -246,7 +291,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
                     Side::A => (&mut done.base_a, &mut done.holds_agreed_a, &mut done.pending_a),
                     Side::B => (&mut done.base_b, &mut done.holds_agreed_b, &mut done.pending_b),
                 };
-                *base = saved;
+                *base = keep_blocked(&saved, base, &blocked);
                 *held = true;
                 list.retain(|p| p.idempotency_key != pending.idempotency_key);
             }
@@ -296,12 +341,31 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
     ) -> Result<Decision, SyncError> {
         let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
         let loaded = self.load_policy_override(entity_type)?;
-        let resolution = resolve(changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
+        let mut resolution = resolve(changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
+
+        // Plan § 1.8: a reviewer's choice replaces the policy for its path.
+        let chosen: Vec<(String, Value)> = self
+            .escalation
+            .open_for(entity_type, canonical_id)
+            .map_err(|e| SyncError::transient(e.to_string()))?
+            .into_iter()
+            .filter_map(|i| i.resolution.map(|v| (i.conflict.path, v)))
+            .collect();
+        let is_chosen = |path: &str| chosen.iter().any(|(p, _)| p == path);
+        resolution.conflicts.retain(|c| !is_chosen(&c.path));
+        resolution.resolved.retain(|(p, _)| !is_chosen(p));
+        resolution.resolved.extend(chosen.iter().cloned());
+        let chosen: Vec<String> = chosen.into_iter().map(|(p, _)| p).collect();
 
         if !resolution.is_clean() {
             self.enqueue_escalation(entity_type, canonical_id, resolution.conflicts.clone(), now_ms)?;
-            return Ok(Decision::Escalated(resolution.conflicts));
+            if self.conflict_mode == ConflictMode::BlockEntity {
+                return Ok(Decision::Escalated(resolution.conflicts));
+            }
         }
+        // BlockField: conflicted paths are not in `resolved`, so they keep
+        // `agreed`.
+        let blocked: Vec<String> = resolution.conflicts.iter().map(|c| c.path.clone()).collect();
 
         let candidate = apply_resolution(agreed, &resolution);
 
@@ -309,8 +373,8 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         // a Reject blocks the cycle — the Tier-1 result was structurally
         // valid but violated a rule about entity state.
         match self.invariants.apply(agreed, &candidate) {
-            InvariantOutcome::Pass => Ok(Decision::Merged(candidate)),
-            InvariantOutcome::Transform(v) => Ok(Decision::Merged(v)),
+            InvariantOutcome::Pass => Ok(Decision::Merged { value: candidate, blocked, chosen }),
+            InvariantOutcome::Transform(v) => Ok(Decision::Merged { value: v, blocked, chosen }),
             InvariantOutcome::Reject { reason } => {
                 let conflicts = vec![invariant_conflict(reason, agreed, &candidate)];
                 self.enqueue_escalation(entity_type, canonical_id, conflicts.clone(), now_ms)?;
@@ -341,14 +405,13 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         conflicts: Vec<UnresolvedConflict>,
         now_ms: u64,
     ) -> Result<(), SyncError> {
-        self.escalation
-            .push(EscalationItem {
-                entity_type: entity_type.into(),
-                canonical_id: canonical_id.into(),
-                conflicts,
-                created_at_ms: now_ms,
-            })
-            .map_err(|e| SyncError::transient(e.to_string()))
+        // One item per path; the same conflict seen again is not added twice.
+        for conflict in conflicts {
+            self.escalation
+                .upsert(EscalationItem::new(entity_type, canonical_id, conflict, now_ms))
+                .map_err(|e| SyncError::transient(e.to_string()))?;
+        }
+        Ok(())
     }
 
     /// Shadow mode — reports what a cycle would do without writing anywhere.
@@ -430,8 +493,19 @@ enum Side {
 }
 
 enum Decision {
-    Merged(Value),
+    /// `blocked`: conflicted paths left at `agreed` (BlockField).
+    /// `chosen`: paths set from a reviewer's choice.
+    Merged { value: Value, blocked: Vec<String>, chosen: Vec<String> },
     Escalated(Vec<UnresolvedConflict>),
+}
+
+/// `into` with the value of `from` at each blocked path (plan § 1.8).
+fn keep_blocked(into: &Value, from: &Value, blocked: &[String]) -> Value {
+    let mut out = into.clone();
+    for path in blocked {
+        set_at_path(&mut out, path, get_at_path(from, path));
+    }
+    out
 }
 
 struct SideViews {
@@ -658,7 +732,6 @@ mod tests {
     // Minimal stubs (never invoked) so an Orchestrator can be constructed
     // without depending on the adapters layer.
 
-    use crate::ports::escalation::{EscalationError, EscalationItem};
     use crate::ports::policy_store::PolicyStoreError;
 
     struct StubSystem;
@@ -708,16 +781,6 @@ mod tests {
         }
     }
 
-    struct StubEscalation;
-    impl EscalationQueue for StubEscalation {
-        fn push(&self, _item: EscalationItem) -> Result<(), EscalationError> {
-            unimplemented!()
-        }
-        fn len(&self) -> usize {
-            0
-        }
-    }
-
     struct StubPolicyStore;
     impl PolicyStore for StubPolicyStore {
         fn load(&self, entity_type: &str) -> Result<PolicyMap, PolicyStoreError> {
@@ -731,7 +794,7 @@ mod tests {
             StubSystem,
             Arc::new(StubAncestor),
             PolicyMap::new(),
-            Arc::new(StubEscalation),
+            Arc::new(crate::adapters::in_memory_escalation::InMemoryEscalationQueue::new()),
         )
     }
 

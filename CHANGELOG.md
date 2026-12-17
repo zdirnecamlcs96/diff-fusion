@@ -102,3 +102,21 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   update if the API supports it. An adapter that can only write whole
   documents overrides `wants_full_document` to return `true`. Direct
   callers wrap the document: `&UpsertPayload::Full(doc)`.
+
+- **Escalation queue: one item per conflicted path (plan 1.8).**
+  `EscalationQueue::push` is replaced by `upsert`, plus `open_for`,
+  `resolve` and `remove` (TS: `upsert`, `openFor`, `resolve`, `remove`).
+  `EscalationItem` now holds one `conflict` (was `conflicts: Vec`), a
+  `values_hash` and an optional `resolution`. Build it with
+  `EscalationItem::new` and get its key with `.key()`. New:
+  `ConflictMode::{BlockEntity, BlockField}` via `with_conflict_mode`
+  (default `BlockEntity`, the old behaviour), and
+  `Orchestrator::resolve_escalation(key, value)`.
+
+  *Why:* every cycle enqueued the same conflict again, and one conflict
+  blocked every field of the entity.
+
+  *Migrate:* a custom queue implements the new methods. `upsert` keeps an
+  existing item with the same key and the same `values_hash`, and replaces
+  it when the hash differs. Readers of `item.conflicts[0]` read
+  `item.conflict`.

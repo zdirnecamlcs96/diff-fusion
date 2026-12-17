@@ -23,7 +23,7 @@ import type { JsonValue } from "../domain/types.js";
 import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
-import { setAtPath } from "../domain/jsonPath.js";
+import { getAtPath, setAtPath } from "../domain/jsonPath.js";
 import {
   AncestorKey,
   AncestorStoreConflict,
@@ -33,7 +33,12 @@ import {
   type Pending,
   SyncState,
 } from "../ports/ancestor.js";
-import { EscalationError, EscalationItem, type EscalationQueue } from "../ports/escalation.js";
+import {
+  EscalationError,
+  EscalationItem,
+  type EscalationKey,
+  type EscalationQueue,
+} from "../ports/escalation.js";
 import type { ExternalRef, SystemPort, UpsertPayload } from "../ports/system.js";
 import { kernelCompareJson } from "../kernel.js";
 import {
@@ -67,9 +72,22 @@ interface SideViews {
   freshRefB: ExternalRef;
 }
 
+/**
+ * `blocked`: conflicted paths left at `agreed` (BlockField).
+ * `chosen`: paths set from a reviewer's choice.
+ */
 type Decision =
-  | { kind: "Merged"; value: JsonValue }
+  | { kind: "Merged"; value: JsonValue; blocked: string[]; chosen: string[] }
   | { kind: "Escalated"; conflicts: UnresolvedConflict[] };
+
+/**
+ * What a cycle does with a conflict it cannot resolve (plan § 1.8).
+ * - `BlockEntity` (default): nothing is committed or pushed for the entity
+ *   until the conflict is resolved.
+ * - `BlockField`: clean paths sync. A conflicted path keeps `agreed`, and
+ *   each side keeps its own value there.
+ */
+export type ConflictMode = "BlockEntity" | "BlockField";
 
 /**
  * Holds the two sides, the ancestor store, the policy map, and the
@@ -83,6 +101,8 @@ export class Orchestrator {
   readonly escalation: EscalationQueue;
   /** Tier-2 post-merge invariants. Default empty; attach via `withInvariants`. */
   invariants: InvariantSet;
+  /** Default `BlockEntity`; set via `withConflictMode`. */
+  conflictMode: ConflictMode = "BlockEntity";
 
   constructor(
     sideA: SystemPort,
@@ -107,6 +127,21 @@ export class Orchestrator {
   withInvariants(invariants: InvariantSet): this {
     this.invariants = invariants;
     return this;
+  }
+
+  /** Set what a cycle does with an unresolved conflict (plan § 1.8). */
+  withConflictMode(mode: ConflictMode): this {
+    this.conflictMode = mode;
+    return this;
+  }
+
+  /**
+   * Record a reviewer's choice for an escalated path. The next cycle for the
+   * entity uses `chosen` at that path (in place of its policy), writes it to
+   * both sides, and removes the item.
+   */
+  async resolveEscalation(key: EscalationKey, chosen: JsonValue): Promise<void> {
+    await this.escalationCall(() => this.escalation.resolve(key, chosen));
   }
 
   /**
@@ -154,33 +189,40 @@ export class Orchestrator {
       views.viewB,
     );
     let merged = state.agreed;
+    let blocked: string[] = [];
+    let chosen: string[] = [];
     if (changelog.changes.length > 0) {
       const decision = await this.decide(entityType, canonicalId, state.agreed, changelog, nowMs);
       if (decision.kind === "Escalated") {
         return { kind: "Escalated", conflicts: decision.conflicts };
       }
-      merged = decision.value;
+      ({ value: merged, blocked, chosen } = decision);
     }
+    // Plan § 1.8 BlockField: at a blocked path each side keeps its own value
+    // (it is not pushed), and its base keeps the old value there, so the
+    // next cycle sees the same conflict again.
+    const targetA = keepBlocked(merged, views.viewA, blocked);
+    const targetB = keepBlocked(merged, views.viewB, blocked);
 
     // TLA+: CommitDecision (plan § 1.2 step 4). Bases become what we read;
     // every side that does not hold the decision gets a pending write. A
     // side holds it when it equals the decision, or when it is unchanged,
     // the decision is unchanged and it already held `agreed` in its own
     // (possibly reformatted) form (plan § 1.4).
-    const holds = (view: JsonValue, base: JsonValue, held: boolean) =>
-      same(view, merged) || (same(merged, state.agreed) && same(view, base) && held);
-    const holdsA = holds(views.viewA, state.baseA, state.holdsAgreedA);
-    const holdsB = holds(views.viewB, state.baseB, state.holdsAgreedB);
+    const holds = (view: JsonValue, target: JsonValue, base: JsonValue, held: boolean) =>
+      same(view, target) || (same(merged, state.agreed) && same(view, base) && held);
+    const holdsA = holds(views.viewA, targetA, state.baseA, state.holdsAgreedA);
+    const holdsB = holds(views.viewB, targetB, state.baseB, state.holdsAgreedB);
     const next = state.clone();
     next.holdsAgreedA = holdsA;
     next.holdsAgreedB = holdsB;
     next.agreed = merged;
-    next.baseA = views.viewA;
-    next.baseB = views.viewB;
+    next.baseA = keepBlocked(views.viewA, state.baseA, blocked);
+    next.baseB = keepBlocked(views.viewB, state.baseB, blocked);
     next.versionA = views.freshRefA.version;
     next.versionB = views.freshRefB.version;
-    const pushA = holdsA ? undefined : newPending(this.sideA, canonicalId, merged, views.freshRefA);
-    const pushB = holdsB ? undefined : newPending(this.sideB, canonicalId, merged, views.freshRefB);
+    const pushA = holdsA ? undefined : newPending(this.sideA, canonicalId, targetA, views.freshRefA);
+    const pushB = holdsB ? undefined : newPending(this.sideB, canonicalId, targetB, views.freshRefB);
     if (pushA !== undefined) next.pendingA.push(pushA);
     if (pushB !== undefined) next.pendingB.push(pushB);
 
@@ -195,6 +237,10 @@ export class Orchestrator {
     // Compare-and-swap (plan § 1.3): if another cycle committed since
     // ReadState, this one lost; it pushes nothing and reports StaleWrite.
     await this.putState(key, stored?.seq, next);
+    // The reviewer's choices are now in `agreed`: their items are done.
+    for (const path of chosen) {
+      await this.escalationCall(() => this.escalation.remove({ entityType, canonicalId, path }));
+    }
 
     // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted; a
     // failed side keeps its pending write for the next cycle.
@@ -233,11 +279,11 @@ export class Orchestrator {
         const keep = (p: Pending) =>
           !Buffer.from(p.idempotencyKey).equals(Buffer.from(pending.idempotencyKey));
         if (side === "a") {
-          done.baseA = saved;
+          done.baseA = keepBlocked(saved, done.baseA, blocked);
           done.holdsAgreedA = true;
           done.pendingA = done.pendingA.filter(keep);
         } else {
-          done.baseB = saved;
+          done.baseB = keepBlocked(saved, done.baseB, blocked);
           done.holdsAgreedB = true;
           done.pendingB = done.pendingB.filter(keep);
         }
@@ -302,10 +348,25 @@ export class Orchestrator {
     const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
     const resolution = resolve(changelog, this.policies, ctx);
 
+    // Plan § 1.8: a reviewer's choice replaces the policy for its path.
+    const items = await this.escalationCall(() => this.escalation.openFor(entityType, canonicalId));
+    const chosen = items.filter((i) => i.resolution !== undefined);
+    for (const item of chosen) {
+      const path = item.conflict.path;
+      const i = resolution.conflicts.findIndex((c) => c.path === path);
+      if (i >= 0) resolution.conflicts.splice(i, 1);
+      resolution.resolved.set(path, item.resolution as JsonValue);
+    }
+    const chosenPaths = chosen.map((i) => i.conflict.path);
+
     if (!resolution.isClean()) {
       await this.enqueueEscalation(entityType, canonicalId, resolution.conflicts, nowMs);
-      return { kind: "Escalated", conflicts: resolution.conflicts };
+      if (this.conflictMode === "BlockEntity") {
+        return { kind: "Escalated", conflicts: resolution.conflicts };
+      }
     }
+    // BlockField: conflicted paths are not in `resolved`, so they keep `agreed`.
+    const blocked = resolution.conflicts.map((c) => c.path);
 
     const candidate = applyResolution(agreed, resolution);
 
@@ -315,9 +376,9 @@ export class Orchestrator {
     const outcome = this.invariants.apply(agreed, candidate);
     switch (outcome.kind) {
       case "Pass":
-        return { kind: "Merged", value: candidate };
+        return { kind: "Merged", value: candidate, blocked, chosen: chosenPaths };
       case "Transform":
-        return { kind: "Merged", value: outcome.value };
+        return { kind: "Merged", value: outcome.value, blocked, chosen: chosenPaths };
       case "Reject": {
         const conflicts: UnresolvedConflict[] = [
           invariantConflict(outcome.reason, agreed, candidate),
@@ -390,8 +451,18 @@ export class Orchestrator {
     conflicts: UnresolvedConflict[],
     nowMs: number,
   ): Promise<void> {
+    // One item per path; the same conflict seen again is not added twice.
+    for (const conflict of conflicts) {
+      await this.escalationCall(() =>
+        this.escalation.upsert(new EscalationItem(entityType, canonicalId, conflict, nowMs)),
+      );
+    }
+  }
+
+  /** Run an escalation-queue call; its errors become transient `SyncError`s. */
+  private async escalationCall<T>(call: () => Promise<T>): Promise<T> {
     try {
-      await this.escalation.push(new EscalationItem(entityType, canonicalId, conflicts, nowMs));
+      return await call();
     } catch (e) {
       if (e instanceof EscalationError) {
         throw SyncError.transient(e.message);
@@ -473,6 +544,14 @@ async function echoCheck(
     }
   }
   return { base, holdsAgreed, pending: kept };
+}
+
+/** `into` with the value of `from` at each blocked path (plan § 1.8). */
+function keepBlocked(into: JsonValue, from: JsonValue, blocked: readonly string[]): JsonValue {
+  if (blocked.length === 0) return into;
+  const out = structuredClone(into);
+  for (const path of blocked) setAtPath(out, path, getAtPath(from, path));
+  return out;
 }
 
 /**

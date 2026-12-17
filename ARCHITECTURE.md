@@ -305,6 +305,13 @@ flowchart TB
 A push sends only the changed paths (`UpsertPayload::Patch`, plan § 1.6),
 unless the adapter sets `wants_full_document`.
 
+Unresolved conflicts go to the escalation queue, one item per path,
+deduplicated by a hash of the conflicting values (plan § 1.8).
+`ConflictMode::BlockEntity` (default) blocks the entity;
+`ConflictMode::BlockField` syncs the clean paths and leaves conflicted
+paths at `agreed`. `resolve_escalation` applies a reviewer's choice on the
+next cycle.
+
 Each change is merged exactly once: a side's change is measured against
 its own base, and a base moves only when that side is known to hold the
 value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step

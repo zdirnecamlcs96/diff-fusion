@@ -204,6 +204,17 @@ survives even on a system without conditional writes. An adapter that can
 only write whole documents returns `true` from `wants_full_document` and
 gets `UpsertPayload::Full`; so does a side that differs at the root.
 
+**Escalation (plan § 1.8).** The queue holds one item per
+`(entity_type, canonical_id, path)`. Each item has a hash of the
+conflicting values, so the same conflict seen on every cycle stays one
+item; new values replace it. `ConflictMode::BlockEntity` (the default)
+commits nothing for the entity while a conflict is open.
+`ConflictMode::BlockField` syncs the clean paths: a conflicted path keeps
+`agreed`, each side keeps its own value there, and that side's base keeps
+the old value, so the conflict stays visible. `resolve_escalation(key,
+value)` records a reviewer's choice. The next cycle uses that choice in
+place of the path's policy, writes it to both sides and removes the item.
+
 Each change is merged exactly once: a side's change is measured against
 its own base, and a base moves only when that side is known to hold the
 value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step

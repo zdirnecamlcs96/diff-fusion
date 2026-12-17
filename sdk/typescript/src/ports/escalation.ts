@@ -15,31 +15,63 @@
  */
 
 import type { UnresolvedConflict } from "../application/policy/index.js";
+import { idempotencyKeyHex } from "../domain/idempotency.js";
+import type { JsonValue } from "../domain/types.js";
+
+/** Identifies one escalation: one conflicted path of one entity (plan § 1.8). */
+export interface EscalationKey {
+  readonly entityType: string;
+  readonly canonicalId: string;
+  readonly path: string;
+}
+
+export function sameEscalationKey(x: EscalationKey, y: EscalationKey): boolean {
+  return x.entityType === y.entityType && x.canonicalId === y.canonicalId && x.path === y.path;
+}
 
 /**
- * One pending escalation. Carries the full list of unresolved conflicts so
- * the reviewer has provenance for every disputed field.
+ * One pending escalation: one conflicted path, with the full
+ * `UnresolvedConflict` so the reviewer can see what each side claimed.
+ * Mirrors Rust `EscalationItem`.
  */
 export class EscalationItem {
   readonly entityType: string;
   readonly canonicalId: string;
-  readonly conflicts: readonly UnresolvedConflict[];
+  readonly conflict: UnresolvedConflict;
+  /**
+   * Hex hash of the conflicting values (base, A, B); equal to the Rust
+   * `values_hash`. The same conflict seen again has the same hash, so
+   * `EscalationQueue.upsert` keeps one item.
+   */
+  readonly valuesHash: string;
+  /** The value a reviewer chose (`EscalationQueue.resolve`). */
+  resolution: JsonValue | undefined;
   readonly createdAtMs: number;
 
   constructor(
     entityType: string,
     canonicalId: string,
-    conflicts: readonly UnresolvedConflict[],
+    conflict: UnresolvedConflict,
     createdAtMs: number,
   ) {
     this.entityType = entityType;
     this.canonicalId = canonicalId;
-    this.conflicts = conflicts;
+    this.conflict = conflict;
+    const c = conflict.change;
+    this.valuesHash = idempotencyKeyHex(conflict.path, "escalation", "conflict", undefined, [
+      c.oldValue,
+      c.newFromA ?? null,
+      c.newFromB ?? null,
+    ]);
+    this.resolution = undefined;
     this.createdAtMs = createdAtMs;
+  }
+
+  key(): EscalationKey {
+    return { entityType: this.entityType, canonicalId: this.canonicalId, path: this.conflict.path };
   }
 }
 
-/** Thrown by queues on backend failure (disk full, network, etc.). */
 export class EscalationError extends Error {
   override readonly name = "EscalationError";
 
@@ -48,14 +80,20 @@ export class EscalationError extends Error {
   }
 }
 
-/**
- * Read/write interface for the escalation queue.
- *
- * `len()` and `isEmpty()` are async so adapters backed by remote stores don't
- * need to maintain a local cache just to answer them.
- */
+/** Unresolved conflicts, at most one item per `EscalationKey`. */
 export interface EscalationQueue {
-  push(item: EscalationItem): Promise<void>;
+  /**
+   * Insert `item`. If an item with the same key exists: keep it when its
+   * `valuesHash` is the same (the same conflict, seen again), else replace
+   * it (the conflicting values changed).
+   */
+  upsert(item: EscalationItem): Promise<void>;
   len(): Promise<number>;
   isEmpty(): Promise<boolean>;
+  /** The items of one entity. */
+  openFor(entityType: string, canonicalId: string): Promise<EscalationItem[]>;
+  /** Record the value a reviewer chose for `key`. Throws if there is no item. */
+  resolve(key: EscalationKey, chosen: JsonValue): Promise<void>;
+  /** Remove the item for `key`, if any. */
+  remove(key: EscalationKey): Promise<void>;
 }

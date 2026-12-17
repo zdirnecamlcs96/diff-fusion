@@ -59,12 +59,19 @@ describe("ports/ancestor", () => {
 });
 
 describe("ports/escalation", () => {
-  it("EscalationItem retains conflicts + metadata", () => {
-    const conflicts: UnresolvedConflict[] = [];
-    const item = new EscalationItem("Order", "ORD-1", conflicts, 42);
+  it("EscalationItem retains the conflict + metadata", () => {
+    const conflict: UnresolvedConflict = {
+      path: "qty",
+      reason: "divergent",
+      class: "PolicyConflict",
+      change: { path: "qty", oldValue: 1, newFromA: 2, newFromB: 3, source: "both" },
+    };
+    const item = new EscalationItem("Order", "ORD-1", conflict, 42);
     expect(item.entityType).toBe("Order");
     expect(item.canonicalId).toBe("ORD-1");
-    expect(item.conflicts).toBe(conflicts);
+    expect(item.conflict).toBe(conflict);
+    expect(item.key()).toEqual({ entityType: "Order", canonicalId: "ORD-1", path: "qty" });
+    expect(item.resolution).toBeUndefined();
     expect(item.createdAtMs).toBe(42);
   });
 
@@ -77,7 +84,7 @@ describe("ports/escalation", () => {
   it("EscalationQueue interface is implementable with async methods", async () => {
     const items: EscalationItem[] = [];
     const queue: EscalationQueue = {
-      async push(i) {
+      async upsert(i) {
         items.push(i);
       },
       async len() {
@@ -86,12 +93,24 @@ describe("ports/escalation", () => {
       async isEmpty() {
         return items.length === 0;
       },
+      async openFor() {
+        return items;
+      },
+      async resolve() {},
+      async remove() {},
     };
     expect(await queue.isEmpty()).toBe(true);
-    await queue.push(new EscalationItem("T", "id", [], 0));
+    const conflict: UnresolvedConflict = {
+      path: "x",
+      reason: "r",
+      class: "NoPolicy",
+      change: { path: "x", oldValue: null, newFromA: 1, newFromB: 2, source: "both" },
+    };
+    await queue.upsert(new EscalationItem("T", "id", conflict, 0));
     expect(await queue.len()).toBe(1);
     expect(await queue.isEmpty()).toBe(false);
   });
+
 });
 
 describe("ports/system", () => {
