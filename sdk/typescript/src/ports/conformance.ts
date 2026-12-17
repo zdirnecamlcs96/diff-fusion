@@ -22,6 +22,12 @@
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
 import type { JsonValue } from "../domain/types.js";
+import {
+  AncestorKey,
+  type AncestorStore,
+  AncestorStoreConflict,
+  SyncState,
+} from "./ancestor.js";
 import type { ExternalRef, SystemPort } from "./system.js";
 
 /**
@@ -140,4 +146,61 @@ async function assertC3Idempotency(port: SystemPort): Promise<void> {
       "C3 idempotency violated: a repeat upsert with the same idempotency key must be a no-op, not create a new write",
     );
   }
+}
+
+/**
+ * Assert an {@link AncestorStore} honors the compare-and-swap contract
+ * (plan § 1.3). Throws naming the violated rule. `store` must be empty for
+ * the key `("conformance", "e1")`. Mirrors Rust
+ * `assert_ancestor_store_contract`.
+ */
+export async function assertAncestorStoreContract(store: AncestorStore): Promise<void> {
+  const key = new AncestorKey("conformance", "e1");
+  const state = (v: number, seq: number) => {
+    const s = new SyncState({ v }, 1);
+    s.seq = seq;
+    return s;
+  };
+  const isConflict = async (p: Promise<void>) => {
+    try {
+      await p;
+      return false;
+    } catch (e) {
+      return e instanceof AncestorStoreConflict;
+    }
+  };
+  const check = (ok: boolean, rule: string) => {
+    if (!ok) throw new Error(`AncestorStore contract violated: ${rule}`);
+  };
+  const seqOf = async () => (await store.get(key))?.seq;
+
+  check((await store.get(key)) === undefined, "S0: missing key reads as undefined");
+  check(
+    await isConflict(store.compareAndPut(key, 0, state(0, 1))),
+    "S1: expecting a seq on a missing key is a Conflict",
+  );
+  await store.compareAndPut(key, undefined, state(1, 1));
+  check((await store.get(key))?.agreed !== undefined && (await seqOf()) === 1, "S2: expected undefined creates a missing key");
+  check(
+    await isConflict(store.compareAndPut(key, undefined, state(2, 1))),
+    "S3: expected undefined on an existing key is a Conflict",
+  );
+  check(
+    await isConflict(store.compareAndPut(key, 7, state(2, 8))),
+    "S4: a wrong expected seq is a Conflict",
+  );
+  check((await seqOf()) === 1, "S4: a Conflict writes nothing");
+  await store.compareAndPut(key, 1, state(2, 2));
+  check((await seqOf()) === 2, "S5: the current seq replaces the state");
+
+  const results = await Promise.allSettled(
+    Array.from({ length: 8 }, (_, i) => store.compareAndPut(key, 2, state(100 + i, 3))),
+  );
+  const wins = results.filter((r) => r.status === "fulfilled").length;
+  check(wins === 1, `S6: exactly one of 8 racing writers wins (got ${wins})`);
+  check(
+    results.every((r) => r.status === "fulfilled" || r.reason instanceof AncestorStoreConflict),
+    "S6: losers fail with a Conflict",
+  );
+  check((await seqOf()) === 3, "S6: the winner's state is stored");
 }

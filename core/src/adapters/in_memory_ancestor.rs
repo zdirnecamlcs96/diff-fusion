@@ -94,4 +94,9 @@ mod tests {
         assert_eq!(store.get(&k1).unwrap().unwrap().agreed, json!({"kind": "po"}));
         assert_eq!(store.get(&k2).unwrap().unwrap().agreed, json!({"kind": "inv"}));
     }
+
+    #[test]
+    fn meets_the_cas_contract() {
+        crate::ports::conformance::assert_ancestor_store_contract(&InMemoryAncestorStore::new());
+    }
 }

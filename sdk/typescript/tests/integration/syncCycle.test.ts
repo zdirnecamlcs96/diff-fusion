@@ -29,6 +29,8 @@ import {
   InvariantSet,
 } from "../../src/application/policy/invariants.js";
 import { Orchestrator } from "../../src/application/orchestrator.js";
+import { SyncError } from "../../src/domain/error.js";
+import type { ExternalRef, SystemPort } from "../../src/ports/system.js";
 
 const ENTITY = "purchase_order";
 const ID = "PO-1";
@@ -435,5 +437,78 @@ describe("bootstrap: missing ancestor uses side-A view as baseline", () => {
     // diff purposes — NoOp short-circuits before commit).
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
     expect(anc).toBeUndefined();
+  });
+});
+
+// -- plan § 1.3: compare-and-swap on the sync state ----------------------
+
+/**
+ * Holds the first two `findByCanonicalId` calls until both arrive, so two
+ * cycles both read the sync state before either commits.
+ */
+class GatedAdapter implements SystemPort {
+  private waiting: Array<() => void> = [];
+  private remaining = 2;
+
+  constructor(private readonly inner: TestMemoryAdapter) {}
+
+  systemType(): string {
+    return this.inner.systemType();
+  }
+  async fetch(entityType: string, ext: ExternalRef) {
+    return this.inner.fetch(entityType, ext);
+  }
+  async findByCanonicalId(entityType: string, canonicalId: string) {
+    if (this.remaining > 0) {
+      this.remaining--;
+      await new Promise<void>((release) => {
+        this.waiting.push(release);
+        if (this.remaining === 0) for (const r of this.waiting) r();
+      });
+    }
+    return this.inner.findByCanonicalId(entityType, canonicalId);
+  }
+  async upsert(
+    entityType: string,
+    canonicalId: string,
+    canonical: JsonValue,
+    expectVersion: string | undefined,
+    idempotencyKey: Uint8Array,
+  ) {
+    return this.inner.upsert(entityType, canonicalId, canonical, expectVersion, idempotencyKey);
+  }
+  async wasApplied(entityType: string, canonicalId: string, idempotencyKey: Uint8Array) {
+    return this.inner.wasApplied(entityType, canonicalId, idempotencyKey);
+  }
+}
+
+describe("concurrent_cycles_exactly_one_commit_wins", () => {
+  it("one commit wins, the loser reports StaleWrite, a retry converges once", async () => {
+    const innerA = new TestMemoryAdapter("sys_a");
+    const sideB = new TestMemoryAdapter("sys_b");
+    innerA.seed(ENTITY, ID, { qty: 12 });
+    sideB.seed(ENTITY, ID, { qty: 13 });
+    const ancestor = new InMemoryAncestorStore();
+    await ancestor.compareAndPut(new AncestorKey(ENTITY, ID), undefined, new SyncState({ qty: 10 }, NOW - 1));
+    const orch = new Orchestrator(
+      new GatedAdapter(innerA),
+      sideB,
+      ancestor,
+      new PolicyMap().with("qty", new Additive()),
+      new InMemoryEscalationQueue(),
+    );
+
+    const results = await Promise.allSettled([
+      orch.runCycleAt(ENTITY, ID, NOW),
+      orch.runCycleAt(ENTITY, ID, NOW),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const loser = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(loser.reason).toBeInstanceOf(SyncError);
+    expect(loser.reason).toMatchObject({ kind: "StaleWrite" });
+
+    expect(await orch.runCycleAt(ENTITY, ID, NOW + 1)).toEqual({ kind: "NoOp" });
+    expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 15 });
+    expect(await viewOf(sideB, ENTITY, ID)).toEqual({ qty: 15 });
   });
 });

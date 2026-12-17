@@ -160,3 +160,10 @@ fn migrate_legacy_files_rewrites_once() {
     assert_eq!(store.migrate_legacy_files().unwrap(), 0, "already migrated");
     assert_eq!(store.get(&key).unwrap().unwrap(), SyncState::new(json!({"qty": 7}), 42));
 }
+
+#[test]
+fn filesystem_store_meets_the_cas_contract() {
+    let dir = fresh_dir("cas-contract");
+    let store = FilesystemAncestorStore::open(&dir).unwrap();
+    diff_fusion::ports::conformance::assert_ancestor_store_contract(&store);
+}

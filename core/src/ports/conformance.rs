@@ -136,3 +136,54 @@ async fn assert_c3_idempotency<P: SystemPort>(port: &P) {
          must be a no-op, not create a new write"
     );
 }
+
+/// Assert an [`AncestorStore`](crate::ports::ancestor::AncestorStore)
+/// honors the compare-and-swap contract (plan § 1.3). Panics with the
+/// violated rule. `store` must be empty for the key `("conformance", "e1")`.
+pub fn assert_ancestor_store_contract(store: &dyn crate::ports::ancestor::AncestorStore) {
+    use crate::ports::ancestor::{AncestorKey, AncestorStoreError, SyncState};
+
+    let key = AncestorKey::new("conformance", "e1");
+    let state = |v: i64, seq: u64| {
+        let mut s = SyncState::new(json!({ "v": v }), 1);
+        s.seq = seq;
+        s
+    };
+    let is_conflict = |r: Result<(), AncestorStoreError>| matches!(r, Err(AncestorStoreError::Conflict { .. }));
+
+    assert!(store.get(&key).unwrap().is_none(), "S0: missing key reads as None");
+    assert!(
+        is_conflict(store.compare_and_put(key.clone(), Some(0), state(0, 1))),
+        "S1: expecting a seq on a missing key is a Conflict"
+    );
+    store
+        .compare_and_put(key.clone(), None, state(1, 1))
+        .expect("S2: expected None creates a missing key");
+    assert_eq!(store.get(&key).unwrap(), Some(state(1, 1)), "S2: created state reads back");
+    assert!(
+        is_conflict(store.compare_and_put(key.clone(), None, state(2, 1))),
+        "S3: expected None on an existing key is a Conflict"
+    );
+    assert!(
+        is_conflict(store.compare_and_put(key.clone(), Some(7), state(2, 8))),
+        "S4: a wrong expected seq is a Conflict"
+    );
+    assert_eq!(store.get(&key).unwrap(), Some(state(1, 1)), "S4: a Conflict writes nothing");
+    store
+        .compare_and_put(key.clone(), Some(1), state(2, 2))
+        .expect("S5: the current seq replaces the state");
+    assert_eq!(store.get(&key).unwrap(), Some(state(2, 2)), "S5: replaced state reads back");
+
+    // S6: racing writers that all expect the same seq — exactly one wins.
+    let wins = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let key = key.clone();
+                scope.spawn(move || store.compare_and_put(key, Some(2), state(100 + i, 3)).is_ok())
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count()
+    });
+    assert_eq!(wins, 1, "S6: exactly one of 8 racing writers wins");
+    assert_eq!(store.get(&key).unwrap().unwrap().seq, 3, "S6: the winner's state is stored");
+}

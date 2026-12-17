@@ -550,3 +550,119 @@ async fn shadow_mode_reports_without_writing() {
         .unwrap();
     assert_eq!(b_view, json!({"price": 10}));
 }
+
+// -- plan § 1.3: compare-and-swap on the sync state ---------------------
+
+/// Holds the first two `find_by_canonical_id` calls at a barrier, so two
+/// cycles both read the sync state before either commits.
+#[derive(Clone)]
+struct GatedAdapter {
+    inner: TestMemoryAdapter,
+    gate: Arc<tokio::sync::Barrier>,
+    remaining: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl SystemPort for GatedAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &diff_fusion::ports::system::ExternalRef,
+    ) -> Result<(Value, diff_fusion::ports::system::ExternalRef), diff_fusion::domain::error::SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<diff_fusion::ports::system::ExternalRef>, diff_fusion::domain::error::SyncError> {
+        use std::sync::atomic::Ordering;
+        if self
+            .remaining
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            self.gate.wait().await;
+        }
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        canonical: &Value,
+        expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<diff_fusion::ports::system::ExternalRef, diff_fusion::domain::error::SyncError> {
+        self.inner
+            .upsert(entity_type, canonical_id, canonical, expect_version, idempotency_key)
+            .await
+    }
+
+    async fn was_applied(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, diff_fusion::domain::error::SyncError> {
+        self.inner.was_applied(entity_type, canonical_id, idempotency_key).await
+    }
+}
+
+#[tokio::test]
+async fn concurrent_cycles_exactly_one_commit_wins() {
+    // ancestor 10, A 12, B 13 (Additive). Two cycles read the same state;
+    // only one may commit. The loser fails before pushing, and a retry
+    // converges without applying any delta twice.
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let side_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"qty": 12}));
+    side_b.seed(ENTITY, ID, json!({"qty": 13}));
+    let side_a = GatedAdapter {
+        inner: inner_a.clone(),
+        gate: Arc::new(tokio::sync::Barrier::new(2)),
+        remaining: Arc::new(std::sync::atomic::AtomicUsize::new(2)),
+    };
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 10}), NOW - 1),
+        )
+        .unwrap();
+    let orch = Orchestrator::new(
+        side_a,
+        side_b.clone(),
+        ancestor.clone() as Arc<dyn AncestorStore>,
+        PolicyMap::new().with("qty", Box::new(Additive)),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    let (r1, r2) = tokio::join!(
+        orch.run_cycle_at(ENTITY, ID, NOW),
+        orch.run_cycle_at(ENTITY, ID, NOW)
+    );
+    let wins = [&r1, &r2].iter().filter(|r| r.is_ok()).count();
+    assert_eq!(wins, 1, "exactly one cycle commits: {r1:?} / {r2:?}");
+    let loser = if r1.is_err() { r1 } else { r2 };
+    assert!(
+        matches!(loser, Err(diff_fusion::domain::error::SyncError::StaleWrite { .. })),
+        "the loser reports a stale write: {loser:?}"
+    );
+
+    // Retry converges: nothing left to do, nothing applied twice.
+    let retry = orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+    assert_eq!(retry, CycleOutcome::NoOp);
+    for side in [&inner_a, &side_b] {
+        let r = side.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+        let qty = side.fetch(ENTITY, &r).await.unwrap().0["qty"].as_f64().unwrap();
+        assert_eq!(qty, 15.0);
+    }
+}
