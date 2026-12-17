@@ -27,7 +27,7 @@ import {
 } from "../../src/application/policy/invariants.js";
 import { Orchestrator } from "../../src/application/orchestrator.js";
 import { SyncError } from "../../src/domain/error.js";
-import type { ExternalRef, SystemPort } from "../../src/ports/system.js";
+import type { ExternalRef, SystemPort, UpsertPayload } from "../../src/ports/system.js";
 
 const ENTITY = "purchase_order";
 const ID = "PO-1";
@@ -569,4 +569,61 @@ describe("plan § 1.4: a reformatting side converges", () => {
       expect(await orch.runCycleAt(ENTITY, ID, NOW + 1)).toEqual({ kind: "NoOp" });
     });
   }
+});
+
+// -- plan § 1.6: push field-level patches --------------------------------
+
+/**
+ * No conditional writes (ignores expectVersion). The owner edits `x` on this
+ * side just before the orchestrator's first push lands.
+ */
+class RacingOwnerAdapter implements SystemPort {
+  private raced = false;
+  constructor(private readonly inner: TestMemoryAdapter) {}
+
+  systemType(): string {
+    return this.inner.systemType();
+  }
+  async fetch(entityType: string, ext: ExternalRef) {
+    return this.inner.fetch(entityType, ext);
+  }
+  async findByCanonicalId(entityType: string, canonicalId: string) {
+    return this.inner.findByCanonicalId(entityType, canonicalId);
+  }
+  async upsert(
+    entityType: string,
+    canonicalId: string,
+    payload: UpsertPayload,
+    _expectVersion: string | undefined,
+    idempotencyKey: Uint8Array,
+  ) {
+    if (!this.raced) {
+      this.raced = true;
+      const ownerEdit: UpsertPayload = { kind: "Patch", changes: [["x", 5]] };
+      await this.inner.upsert(entityType, canonicalId, ownerEdit, undefined, new Uint8Array(32).fill(9));
+    }
+    return this.inner.upsert(entityType, canonicalId, payload, undefined, idempotencyKey);
+  }
+}
+
+describe("push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives", () => {
+  it("A's concurrent x edit survives; y arrives", async () => {
+    const innerA = new TestMemoryAdapter("sys_a");
+    const sideB = new TestMemoryAdapter("sys_b");
+    innerA.seed(ENTITY, ID, { x: 1, y: 1 });
+    sideB.seed(ENTITY, ID, { x: 1, y: 2 });
+    const ancestor = new InMemoryAncestorStore();
+    await ancestor.compareAndPut(new AncestorKey(ENTITY, ID), undefined, new SyncState({ x: 1, y: 1 }, NOW - 1));
+    const orch = new Orchestrator(
+      new RacingOwnerAdapter(innerA),
+      sideB,
+      ancestor,
+      new PolicyMap().with("x", new OwnedBy("sys_a")).with("y", new OwnedBy("sys_b")),
+      new InMemoryEscalationQueue(),
+    );
+
+    await orch.runCycleAt(ENTITY, ID, NOW);
+
+    expect(await viewOf(innerA, ENTITY, ID)).toEqual({ x: 5, y: 2 });
+  });
 });

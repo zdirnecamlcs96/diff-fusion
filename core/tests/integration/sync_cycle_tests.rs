@@ -782,3 +782,82 @@ async fn confirmed_value_from_upsert_is_the_new_base() {
 async fn normalize_predicts_the_saved_value_when_upsert_returns_none() {
     reformatting_side_converges(Reports::Normalize).await;
 }
+
+// -- plan § 1.6: push field-level patches --------------------------------
+
+/// No conditional writes (ignores expect_version). The owner edits `x` on
+/// this side just before the orchestrator's first push lands.
+struct RacingOwnerAdapter {
+    inner: TestMemoryAdapter,
+    raced: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl SystemPort for RacingOwnerAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &diff_fusion::ports::system::ExternalRef,
+    ) -> Result<(Value, diff_fusion::ports::system::ExternalRef), diff_fusion::domain::error::SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<diff_fusion::ports::system::ExternalRef>, diff_fusion::domain::error::SyncError> {
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        payload: &diff_fusion::ports::system::UpsertPayload,
+        _expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
+        use diff_fusion::ports::system::UpsertPayload;
+        if !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let owner_edit = UpsertPayload::Patch(vec![("x".into(), json!(5))]);
+            self.inner.upsert(entity_type, canonical_id, &owner_edit, None, &[9; 32]).await?;
+        }
+        self.inner.upsert(entity_type, canonical_id, payload, None, idempotency_key).await
+    }
+}
+
+#[tokio::test]
+async fn push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives() {
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let side_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"x": 1, "y": 1}));
+    side_b.seed(ENTITY, ID, json!({"x": 1, "y": 2}));
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"x": 1, "y": 1}), NOW - 1),
+        )
+        .unwrap();
+    let orch = Orchestrator::new(
+        RacingOwnerAdapter { inner: inner_a.clone(), raced: Default::default() },
+        side_b,
+        ancestor as Arc<dyn AncestorStore>,
+        PolicyMap::new()
+            .with("x", Box::new(OwnedBy::new("sys_a")))
+            .with("y", Box::new(OwnedBy::new("sys_b"))),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
+
+    let r = inner_a.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+    let a = inner_a.fetch(ENTITY, &r).await.unwrap().0;
+    assert_eq!(a, json!({"x": 5, "y": 2}), "A's concurrent x edit survives; y arrives");
+}
