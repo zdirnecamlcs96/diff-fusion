@@ -1,0 +1,45 @@
+name: TLA+
+
+on:
+  pull_request:
+    paths:
+      - "spec/tla/**"
+      - "core/src/application/**"
+      - "sdk/typescript/src/application/**"
+      - "scripts/tlc.sh"
+      - ".github/workflows/tla.yml"
+
+jobs:
+  tlc:
+    runs-on: ubuntu-latest
+    # One job per config keeps each run inside the 10-minute budget
+    # (plan § 0.4); the two largest take about 3 and 6 minutes.
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+          - SyncCycle
+          - SyncCycle_Deep
+          - SyncCycle_NoneOwner
+          - SyncCycle_EchoValue
+          - SyncCycle_None
+          - SyncCycle_StateLast
+          - SyncCycleLegacy
+          - BatchLease
+          - BatchLease_HighestSeen
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Model-check ${{ matrix.cfg }} (TLC in a container)
+        env:
+          CONTAINER: docker
+          TLC_OUT: ${{ runner.temp }}/tlc-out
+        run: ./scripts/tlc.sh spec/tla/${{ matrix.cfg }}.cfg
+
+      - name: Upload TLC output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tlc-${{ matrix.cfg }}
+          path: ${{ runner.temp }}/tlc-out/*.log

@@ -528,6 +528,11 @@ See `examples/observe_demo.rs` for a full end-to-end run.
 
 These are load-bearing. If a PR breaks any of them, flag it.
 
+The sync cycle and the batch lease are also model-checked with TLA+ in
+[`spec/tla/`](spec/tla/README.md). Any change to the cycle, the
+compare-and-swap commit or the lease updates those models in the same PR,
+and the `TLA+` CI job must pass.
+
 1. **The canonical core never imports from an adapter.** `orchestrator`,
    `policy`, `diff`, `idempotency`, `port`, `ancestor`, `escalation` do
    not contain the substring `crate::adapters` anywhere.

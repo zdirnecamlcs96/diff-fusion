@@ -32,3 +32,6 @@ sample_data/
 
 # detached ts repo internals (history merged into this repo; bundle backup in scratchpad)
 sdk/typescript/.git-detached/
+
+# TLC trace files (scripts/tlc.sh writes its output outside the repo)
+spec/tla/*_TTrace_*
