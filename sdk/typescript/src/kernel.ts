@@ -8,6 +8,7 @@
  * values). This file is where that translation happens — every other
  * caller only ever sees the TS shape.
  */
+import { type DecideOutput, decideOutputSchema } from "./generated/decideBatchOutput.js";
 import { createRequire } from "node:module";
 import { z } from "zod";
 import { jsonValueSchema, type JsonValue } from "./domain/types.js";
@@ -373,6 +374,40 @@ export function kernelResolveRaw(
   ctx: string,
 ): string {
   return wasm.resolve(ancestor, changelog, policyDoc, ctx);
+}
+
+/** One record of `kernelDecideBatch` (plan § 4.1). */
+export interface DecideBatchItem {
+  canonical_id: string;
+  agreed: JsonValue;
+  base_a: JsonValue;
+  a: JsonValue;
+  base_b: JsonValue;
+  b: JsonValue;
+}
+
+/**
+ * Split diff + resolve + apply for many records in one wasm call (plan § 4).
+ * Outputs are positional; a malformed record gets its own `error`. The wire
+ * format is an array of `spec/schema/decide-batch-{input,output}.schema.json`.
+ */
+export function kernelDecideBatch(
+  items: readonly DecideBatchItem[],
+  policyDoc: JsonValue,
+  ctx: { system_a: string; system_b: string },
+): DecideOutput[] {
+  return z
+    .array(decideOutputSchema)
+    .parse(
+      JSON.parse(
+        wasm.decide_batch(JSON.stringify(items), JSON.stringify(policyDoc), JSON.stringify(ctx)),
+      ),
+    );
+}
+
+/** Raw string passthrough for `decide_batch`, for byte-identical vectors. */
+export function kernelDecideBatchRaw(items: string, policyDoc: string, ctx: string): string {
+  return wasm.decide_batch(items, policyDoc, ctx);
 }
 
 export function kernelCanonicalJson(doc: JsonValue): string {

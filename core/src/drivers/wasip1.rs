@@ -12,7 +12,7 @@
 //! `df_dealloc(ptr, 0)` on it is a no-op).
 
 use super::wire::{
-    canonical_json_impl, compare_json_impl, fuse_impl, idempotency_key_hex_impl, merge_batch_impl,
+    canonical_json_impl, compare_json_impl, decide_batch_impl, fuse_impl, idempotency_key_hex_impl, merge_batch_impl,
     merge_field_impl, resolve_impl, three_way_diff_impl, three_way_diff_split_impl,
     transform_from_cif_impl,
     transform_to_cif_impl,
@@ -147,6 +147,24 @@ pub extern "C" fn df_fuse(
             arg(ancestor_ptr, ancestor_len)?,
             arg(a_ptr, a_len)?,
             arg(b_ptr, b_len)?,
+            arg(policy_doc_ptr, policy_doc_len)?,
+            arg(ctx_ptr, ctx_len)?,
+        )
+    })())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn df_decide_batch(
+    items_ptr: u32,
+    items_len: u32,
+    policy_doc_ptr: u32,
+    policy_doc_len: u32,
+    ctx_ptr: u32,
+    ctx_len: u32,
+) -> u64 {
+    envelope((|| {
+        decide_batch_impl(
+            arg(items_ptr, items_len)?,
             arg(policy_doc_ptr, policy_doc_len)?,
             arg(ctx_ptr, ctx_len)?,
         )

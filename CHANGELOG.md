@@ -15,6 +15,16 @@ Plan PRs 10–16 (batch sync).
 
 ### Added
 
+- **`decide_batch` (plan 4.1–4.3).** New pure
+  `application::decide::{decide, decide_batch}` (in `application`, not
+  `domain` as the plan says, because it uses the policy resolver). Wire
+  entry `decide_batch` / wasip1 `df_decide_batch`, TS `kernelDecideBatch`
+  / `kernelDecideBatchRaw`, Go `Kernel.DecideBatch`. Schemas are
+  `spec/schema/decide-batch-{input,output}.schema.json` (one record
+  each; the wire format is an array), with generated TS zod types.
+  Vectors: `spec/vectors/decide-batch-vectors.json`
+  (`core/examples/gen_decide_batch_vectors.rs`).
+
 - **`BatchSystemPort` (plan 2.1–2.3).** New `ports::batch_system`
   (TS `ports/batchSystem`): `list_changed_since`, `fetch_many`,
   `find_many_by_canonical_id`, `upsert_many`, `max_batch_size`, with

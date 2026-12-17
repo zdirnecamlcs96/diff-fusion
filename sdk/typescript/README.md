@@ -200,6 +200,8 @@ Declare `capabilities(): { conditionalWrites: "Strong" | "Weak" | "None" }` on e
 
 Bulk-capable adapters implement `BatchSystemPort` (`listChangedSince`, `fetchMany`, `findManyByCanonicalId`, `upsertMany`, `maxBatchSize`). Per-item results are `{ ok: true, value } | { ok: false, error }`, in input order. `new Batched(port)` adds one-call-per-record defaults to any `SystemPort`. Check an implementation with `assertBatchPortContract`.
 
+`kernelDecideBatch(items, policyDoc, ctx)` decides many records in one wasm call (plan § 4): positional outputs with `agreed_new`, `push_a`, `push_b`, and a per-record `error` for malformed input.
+
 Unresolved conflicts go to the `EscalationQueue`, one item per path, deduplicated by `valuesHash`. `orchestrator.withConflictMode("BlockField")` syncs clean fields while a conflict is open (default `"BlockEntity"`). `orchestrator.resolveEscalation(item.key(), value)` applies a reviewer's choice on the next cycle.
 
 **Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, targetSystem, operation, expectVersion, canonical-JSON payload)`. Retries of one write produce the same key, and every new write gets a new key because the expected version moves (so an X → Y → X flip is never dropped as a duplicate), so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.

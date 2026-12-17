@@ -66,7 +66,7 @@ func New(ctx context.Context) (*Kernel, error) {
 	for _, name := range []string{
 		"df_three_way_diff", "df_merge_field", "df_canonical_json", "df_idempotency_key_hex",
 		"df_compare_json", "df_transform_to_cif", "df_merge_batch", "df_fuse",
-		"df_transform_from_cif", "df_resolve", "df_three_way_diff_split",
+		"df_transform_from_cif", "df_resolve", "df_three_way_diff_split", "df_decide_batch",
 	} {
 		fn := mod.ExportedFunction(name)
 		if fn == nil {
@@ -136,6 +136,14 @@ func (k *Kernel) mergeBatch(ctx context.Context, changelog, policyDoc, mergeCtx 
 // onto ancestor (step 3), returning {"value":...,"conflicts":[...]}.
 func (k *Kernel) Resolve(ctx context.Context, ancestor, changelog, policyDoc, mergeCtx []byte) ([]byte, error) {
 	return k.call(ctx, "df_resolve", ancestor, changelog, policyDoc, mergeCtx)
+}
+
+// DecideBatch runs split diff + resolve + apply for many records in one
+// call (plan § 4). items is a JSON array of {canonical_id, agreed, base_a,
+// a, base_b, b}; the result is a positional JSON array where a malformed
+// record carries its own "error".
+func (k *Kernel) DecideBatch(ctx context.Context, items, policyDoc, mergeCtx []byte) ([]byte, error) {
+	return k.call(ctx, "df_decide_batch", items, policyDoc, mergeCtx)
 }
 
 func (k *Kernel) fuse(ctx context.Context, ancestor, a, b, policyDoc, mergeCtx []byte) ([]byte, error) {

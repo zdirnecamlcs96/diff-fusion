@@ -312,6 +312,11 @@ adapter one-call-per-record defaults. `TestMemoryAdapter` simulates batch
 limits, latency and a rate limit on a virtual clock and counts API calls
 for the benchmarks.
 
+`decide_batch` (plan § 4) is the kernel's batch entry point: one JSON
+array in, one out, positional, with per-record errors. It equals the
+single-record path (split diff → resolve → apply), checked by a proptest
+and by `spec/vectors/decide-batch-vectors.json` in Rust, TS and Go.
+
 Unresolved conflicts go to the escalation queue, one item per path,
 deduplicated by a hash of the conflicting values (plan § 1.8).
 `ConflictMode::BlockEntity` (default) blocks the entity;

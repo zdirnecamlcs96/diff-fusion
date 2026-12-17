@@ -263,6 +263,133 @@ pub fn merge_batch_impl(changelog: &str, policy_doc: &str, ctx: &str) -> Result<
     Ok(out.to_string())
 }
 
+/// One record of [`decide_batch_impl`]'s input array.
+#[derive(serde::Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub struct WireDecideInput {
+    canonical_id: String,
+    agreed: Value,
+    base_a: Value,
+    a: Value,
+    base_b: Value,
+    b: Value,
+}
+
+/// A path and its value.
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub struct WirePathValue {
+    path: String,
+    value: Value,
+}
+
+/// One record of [`decide_batch_impl`]'s output array (plan § 4.1). On a
+/// per-record input error only `canonical_id` (when readable) and `error`
+/// are set.
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub struct WireDecideOutput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "String"))]
+    canonical_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "WireChangelog"))]
+    changelog: Option<WireChangelog>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<WirePathValue>"))]
+    resolved: Option<Vec<WirePathValue>>,
+    // Same shape as `resolve`'s conflicts: {path, class, reason, change}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<Value>"))]
+    conflicts: Option<Vec<Value>>,
+    // New agreed value; absent when a conflict is unresolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Value"))]
+    agreed_new: Option<Value>,
+    // Paths where A must change to match `agreed_new`; absent = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<WirePathValue>"))]
+    push_a: Option<Vec<WirePathValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<WirePathValue>"))]
+    push_b: Option<Vec<WirePathValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "String"))]
+    error: Option<String>,
+}
+
+#[cfg(feature = "schema-gen")]
+pub fn decide_batch_schemas() -> (schemars::schema::RootSchema, schemars::schema::RootSchema) {
+    // One record each; the wire format is a JSON array of them.
+    (schemars::schema_for!(WireDecideInput), schemars::schema_for!(WireDecideOutput))
+}
+
+/// `decide_batch` wire boundary (plan § 4.2): one JSON array in, one JSON
+/// array out, positional. A malformed record gets its own `error` and never
+/// fails the batch; only a malformed array, policy document or ctx does.
+pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<String, String> {
+    use crate::application::decide::{DecideInput, decide};
+    let items: Vec<Value> =
+        serde_json::from_str(items).map_err(|e| format!("invalid items JSON array: {e}"))?;
+    let doc: PolicyDocument =
+        serde_json::from_str(policy_doc).map_err(|e| format!("invalid policy_doc JSON: {e}"))?;
+    #[derive(serde::Deserialize)]
+    struct Ctx {
+        system_a: String,
+        system_b: String,
+    }
+    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    let policies = doc.build();
+    let merge_ctx = MergeContext::new(c.system_a, c.system_b);
+    let path_values = |p: Vec<(String, Value)>| {
+        p.into_iter().map(|(path, value)| WirePathValue { path, value }).collect::<Vec<_>>()
+    };
+
+    let out: Vec<WireDecideOutput> = items
+        .into_iter()
+        .map(|raw| {
+            let id = raw.get("canonical_id").and_then(Value::as_str).map(str::to_string);
+            match serde_json::from_value::<WireDecideInput>(raw) {
+                Err(e) => WireDecideOutput {
+                    canonical_id: id,
+                    changelog: None,
+                    resolved: None,
+                    conflicts: None,
+                    agreed_new: None,
+                    push_a: None,
+                    push_b: None,
+                    error: Some(format!("invalid record: {e}")),
+                },
+                Ok(w) => {
+                    let d = decide(
+                        &DecideInput {
+                            canonical_id: w.canonical_id,
+                            agreed: w.agreed,
+                            base_a: w.base_a,
+                            a: w.a,
+                            base_b: w.base_b,
+                            b: w.b,
+                        },
+                        &policies,
+                        &merge_ctx,
+                    );
+                    WireDecideOutput {
+                        canonical_id: Some(d.canonical_id),
+                        changelog: Some(d.changelog.into()),
+                        resolved: Some(path_values(d.resolution.resolved)),
+                        conflicts: Some(conflicts_to_wire(d.resolution.conflicts)),
+                        agreed_new: d.agreed_new,
+                        push_a: d.push_a.map(path_values),
+                        push_b: d.push_b.map(path_values),
+                        error: None,
+                    }
+                }
+            }
+        })
+        .collect();
+    serde_json::to_string(&out).map_err(|e| e.to_string())
+}
+
 /// `resolve` wire boundary — runs the existing application-layer [`resolve`]
 /// over an already-computed `changelog` (the same `{"changes": [...]}` shape
 /// [`three_way_diff_impl`] emits) against a [`PolicyDocument`], applies the

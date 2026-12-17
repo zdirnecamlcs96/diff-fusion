@@ -227,6 +227,16 @@ resume point to store for the next run. Wrap any `SystemPort` in
 `list_changed_since` returns `Unsupported`, and callers then pass an
 explicit id list.
 
+**Batch decisions (plan § 4).** `application::decide::decide_batch`
+runs the per-record decision (split diff, resolve, apply) over many
+records in one pure call. Each output holds the changelog, the
+resolution, `agreed_new` (absent while a conflict is unresolved) and
+`push_a` / `push_b`: the paths where each side must change. The wire
+entry `decide_batch` (TS `kernelDecideBatch`, Go `DecideBatch`) takes
+one JSON array and returns one, positionally; a malformed record gets
+its own `error` and never fails the batch. The TS and Go SDKs therefore
+cross the WebAssembly boundary once per batch.
+
 **Exact comparison (plan § 1.9).** The diff reports a missing key and a
 key set to `null` as different (`{}` vs `{"x": null}` is a change).
 Numbers are equal only when they have the same value: `5` equals `5.0`,
