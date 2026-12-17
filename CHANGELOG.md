@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.2.0)
+## 0.2.0
 
 Breaking release: plan PRs 1–9 (correctness fixes). See
 `diff-fusion correctness and batch sync implementation plan.md`.

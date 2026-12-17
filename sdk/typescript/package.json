@@ -1,6 +1,6 @@
 {
   "name": "diff-fusion-ts",
-  "version": "0.1.0-alpha.0",
+  "version": "0.2.0",
   "description": "TypeScript SDK for diff-fusion: Rust WASM kernel with native TS orchestration and adapters.",
   "license": "MIT",
   "type": "module",
