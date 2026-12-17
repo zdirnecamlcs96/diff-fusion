@@ -217,6 +217,12 @@ produce the same report counts. Differences in the Rust version:
 - A stale fence fails the whole `compare_and_put_many` call with
   `LeaseLost`. TypeScript returns `LeaseLost` for each entry.
 
+The headline cost of a run is API calls per record per side. The plan § 5
+benchmarks (`.github/workflows/bench.yml`) measure it on 10,000 records
+with 200 ms simulated latency and 10 requests per second, and fail a PR
+that raises it, creates a duplicate, or leaves a record unconverged after
+two runs.
+
 Limits in this version:
 - Unresolved conflicts block the record and are counted in `escalated`.
   They are not written to the escalation queue.

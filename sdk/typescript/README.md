@@ -173,6 +173,17 @@ benchmark gates passed (git history preserves them). A handful of modules
 are deliberately *not* kernel-backed — see [`CLAUDE.md`](./CLAUDE.md) for
 the current list and why.
 
+## Benchmarks
+
+`npm run bench:kernel` and `npm run bench:e2e` write
+`bench-results/typescript/<scenario>.json` (plan § 5.1: kernel-small,
+kernel-wide, kernel-lines, decide-batch, e2e-steady, e2e-burst, e2e-flaky).
+The Rust runner (`cargo run --release --example bench_batch`) writes
+`bench-results/rust/`. The latest numbers are the `bench-results` artifact
+of the newest [Bench workflow run](../../actions/workflows/bench.yml), not
+this file. The workflow fails a PR when API calls per record rise,
+duplicates are created, or records do not converge after run 2.
+
 ## Core concepts
 
 **CIF (Common Intermediate Format).** The canonical JSON shape both sides are transformed into. Integrating *n* systems needs *n* transformers (one per system to CIF), not *n(n-1)/2* pairwise ones. CIF also cleanly decouples the merge engine from source-system quirks.

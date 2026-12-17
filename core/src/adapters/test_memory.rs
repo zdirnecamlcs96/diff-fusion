@@ -152,6 +152,35 @@ impl TestMemoryAdapter {
         delete_locked(&mut inner, entity_type, canonical_id).expect("record exists");
     }
 
+    /// A user edits top-level fields (no API call).
+    pub fn user_edit(&self, entity_type: &str, canonical_id: &str, changes: &[(String, Value)]) {
+        let mut inner = self.inner.lock().expect("poisoned");
+        let ext = inner.canonical_index[&(entity_type.to_string(), canonical_id.to_string())].clone();
+        inner.next_version += 1;
+        inner.write_seq += 1;
+        let (version, seq) = (inner.next_version, inner.write_seq);
+        let e = inner.entities.get_mut(&(entity_type.to_string(), ext)).expect("record exists");
+        for (k, v) in changes {
+            e.canonical[k.as_str()] = v.clone();
+        }
+        e.version = version;
+        e.modified_seq = seq;
+    }
+
+    /// Every live record as `(canonical id, value)` (no API call).
+    pub fn records(&self, entity_type: &str) -> Vec<(String, Value)> {
+        let inner = self.inner.lock().expect("poisoned");
+        inner
+            .entities
+            .iter()
+            .filter(|((et, _), e)| et == entity_type && !e.deleted)
+            .map(|((et, ext), e)| {
+                let cid = inner.canonical_of.get(&(et.clone(), ext.clone())).cloned().unwrap_or_else(|| ext.clone());
+                (cid, e.canonical.clone())
+            })
+            .collect()
+    }
+
     /// Simulated API calls so far (shared by clones).
     pub fn api_calls(&self) -> u64 {
         self.inner.lock().expect("poisoned").api_calls

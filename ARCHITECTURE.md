@@ -353,6 +353,21 @@ return `Unsupported`) and are checked by `assert_batch_store_contract` and
 `assert_link_store_contract`. `spec/scenarios/*.json` runs in both
 runtimes.
 
+
+### Benchmarks (plan § 5)
+
+- `core/benches/kernel.rs` (criterion) and `sdk/golang/kernel/kernel_bench_test.go`
+  time the kernel. `core/benches/data.rs` and `sdk/typescript/tests/bench/data.ts`
+  generate the same seeded data.
+- `core/examples/bench_batch.rs` and `sdk/typescript/tests/bench/e2e.ts` run
+  e2e-steady, e2e-burst and e2e-flaky on `TestMemoryAdapter`'s virtual clock;
+  `tests/bench/kernel.ts` runs the kernel scenarios and the decide-batch gate.
+  Each writes `bench-results/<runtime>/<scenario>.json` with the commit and
+  the machine.
+- `.github/workflows/bench.yml` runs them on the PR and its base and
+  applies `scripts/bench-gate.mjs`. Numbers live in the artifact, not in
+  code comments.
+
 ## § 05 — Data flow · three-way diff
 
 `diff::three_way_diff(ancestor, a, b)` produces a `Changelog` where every

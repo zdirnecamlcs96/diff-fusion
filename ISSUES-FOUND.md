@@ -18,6 +18,19 @@ Each entry names the PR or plan item expected to fix it.
   `replayed_cycle_is_idempotent`. **Resolved in PR 9 (plan 1.9):**
   `compare_json` now compares numbers exactly (`5` = `5.0`, no epsilon).
 
+## Rust e2e benchmark peaks at 3–4 GB of memory
+
+- **Found in:** PR 15 (plan 5.2).
+- **Where:** `cargo run --release --example bench_batch` (10,000 records of
+  50 fields). `/usr/bin/time -l` confirms a 3.4 GB peak RSS for e2e-steady.
+  The TS runner peaks at 0.5–1 GB on the same data.
+- **Problem:** something in the Rust batch path or the in-memory adapters
+  holds or copies far more than the records need (likely full clones per
+  page in `TestMemoryAdapter::list_changed_since`, or per-run copies of
+  every sync state). Not yet profiled.
+- **Not fixed here:** PR 15 adds the measurement only. A memory task
+  should profile it and add a memory gate.
+
 ## TS package root does not export the adapter-author API
 
 - **Found in:** PR 10 (plan 2.1).

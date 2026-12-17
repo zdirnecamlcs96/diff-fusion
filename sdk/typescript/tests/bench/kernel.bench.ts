@@ -3,7 +3,8 @@
  *
  * Decides whether Task 15 (delete the native TS kernel source) may proceed.
  * Gate criterion: kernel `threeWayDiff` p50 < 500µs on a 50-field doc.
- * Verdict: measured mean ~114µs — PASS (2026-07-24). Not a `.test.ts` file —
+ * Results: the `bench-results` artifact of .github/workflows/bench.yml.
+ * Not a `.test.ts` file —
  * excluded from normal `vitest run` by `vitest.config.ts`'s `include` glob.
  */
 import { bench, describe } from "vitest";

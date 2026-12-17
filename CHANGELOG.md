@@ -9,6 +9,17 @@
 - `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
   `deleted: false` (a listing sets `true` for a deleted record).
 
+### Added (PR 15)
+
+- **Benchmarks (plan 5.1–5.4).** Criterion kernel benches
+  (`core/benches/kernel.rs`), Go `testing.B` benches, and end-to-end
+  runners in Rust (`examples/bench_batch.rs`) and TS (`npm run
+  bench:e2e`, `npm run bench:kernel`) writing
+  `bench-results/<runtime>/<scenario>.json`. `.github/workflows/bench.yml`
+  uploads them and gates PRs with `scripts/bench-gate.mjs`.
+- `TestMemoryAdapter.userEdit` / `user_edit` (a user edit with no API
+  call) and `records` (live records, for duplicate counts).
+
 ### Changed
 
 - **TS batch runs keep the single-record decision (plan 4.3 gate).** The
