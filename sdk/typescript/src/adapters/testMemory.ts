@@ -22,6 +22,15 @@
 import { SyncError } from "../domain/error.js";
 import type { JsonValue } from "../domain/types.js";
 import {
+  type BatchSystemPort,
+  type Cursor,
+  type FetchedRecord,
+  type ItemResult,
+  itemResult,
+  type Page,
+  type UpsertItem,
+} from "../ports/batchSystem.js";
+import {
   applyUpsertPayload,
   type Capabilities,
   type ConditionalWrites,
@@ -36,6 +45,8 @@ interface StoredEntity {
   canonical: JsonValue;
   version: number;
   lastIdempotencyKey: Uint8Array | undefined;
+  /** `writeSeq` at the last write; drives `listChangedSince`. */
+  modifiedSeq: number;
 }
 
 function keyEquals(a: Uint8Array, b: Uint8Array): boolean {
@@ -72,7 +83,15 @@ function shallowMerge(base: JsonValue, patch: JsonValue): JsonValue {
   return { ...base, ...patch };
 }
 
-export class TestMemoryAdapter implements SystemPort {
+/**
+ * In-memory reference adapter. Also a native `BatchSystemPort` (plan § 2.3)
+ * with a configurable `maxBatchSize`, injectable per-item upsert failures, a
+ * simulated latency and a requests-per-second limit. Latency and the limit
+ * run on a virtual clock (`clockMs`, `advanceClock`), so a benchmark of
+ * 10,000 records at 200 ms per call takes no real time. Every simulated API
+ * call is counted (`apiCalls`). Mirrors Rust `TestMemoryAdapter`.
+ */
+export class TestMemoryAdapter implements BatchSystemPort {
   private readonly _systemType: string;
   private readonly entities: Map<string, Map<string, StoredEntity>> = new Map();
   private readonly canonicalIndex: Map<string, Map<string, string>> = new Map();
@@ -82,6 +101,18 @@ export class TestMemoryAdapter implements SystemPort {
   private readonly appliedKeys = new Set<string>();
   /** The version check and the write run in one synchronous step. */
   private conditionalWrites: ConditionalWrites = "Strong";
+  /** entityType -> externalId -> canonical id. */
+  private readonly canonicalOf: Map<string, Map<string, string>> = new Map();
+  /** Bumped on every write. */
+  private writeSeq = 0;
+  private clock = 0;
+  /** Virtual start times of the calls in the last second. */
+  private recentCalls: number[] = [];
+  private calls = 0;
+  private readonly failingUpserts = new Set<string>();
+  private batchSize = 1;
+  private latencyMs = 0;
+  private rateLimit: number | undefined;
 
   constructor(systemType: string) {
     this._systemType = systemType;
@@ -96,14 +127,16 @@ export class TestMemoryAdapter implements SystemPort {
     this.nextVersion += 1;
     const externalId = `EXT-${this.nextExternalId}`;
     const version = this.nextVersion;
+    this.writeSeq += 1;
     const stored: StoredEntity = {
       externalId,
       canonical,
       version,
       lastIdempotencyKey: undefined,
+      modifiedSeq: this.writeSeq,
     };
     setNested(this.entities, entityType, externalId, stored);
-    setNested(this.canonicalIndex, entityType, canonicalId, externalId);
+    this.index(entityType, canonicalId, externalId);
     return new ExternalRef(this._systemType, externalId, String(version));
   }
 
@@ -124,6 +157,66 @@ export class TestMemoryAdapter implements SystemPort {
     return this;
   }
 
+  /** Records per batch call (plan § 2.3). Default 1. */
+  withMaxBatchSize(n: number): this {
+    this.batchSize = Math.max(1, n);
+    return this;
+  }
+
+  /** Virtual latency added to the clock per API call. */
+  withLatencyMs(ms: number): this {
+    this.latencyMs = ms;
+    return this;
+  }
+
+  /** At most `perSecond` API calls per virtual second; more are RateLimited. */
+  withRateLimit(perSecond: number): this {
+    this.rateLimit = perSecond;
+    return this;
+  }
+
+  /** Make `upsert` fail (transient) for these canonical ids. */
+  failUpsertsFor(canonicalIds: readonly string[]): void {
+    for (const id of canonicalIds) this.failingUpserts.add(id);
+  }
+
+  /** Simulated API calls so far. */
+  apiCalls(): number {
+    return this.calls;
+  }
+
+  /** The virtual clock, in ms. */
+  clockMs(): number {
+    return this.clock;
+  }
+
+  /** Move the virtual clock forward, e.g. to wait out a rate limit. */
+  advanceClock(ms: number): void {
+    this.clock += ms;
+  }
+
+  maxBatchSize(): number {
+    return this.batchSize;
+  }
+
+  /** One simulated API call: rate limit, then count and add latency. */
+  private call(): void {
+    const now = this.clock;
+    this.recentCalls = this.recentCalls.filter((t) => t + 1000 > now);
+    if (this.rateLimit !== undefined && this.recentCalls.length >= this.rateLimit) {
+      const oldest = this.recentCalls[0] ?? now;
+      throw SyncError.rateLimited(oldest + 1000 - now);
+    }
+    this.recentCalls.push(now);
+    this.calls += 1;
+    this.clock += this.latencyMs;
+  }
+
+  private index(entityType: string, canonicalId: string, externalId: string): void {
+    setNested(this.canonicalIndex, entityType, canonicalId, externalId);
+    setNested(this.canonicalOf, entityType, externalId, canonicalId);
+  }
+
   private makeRef(externalId: string, version: number): ExternalRef {
     return new ExternalRef(this._systemType, externalId, String(version));
   }
@@ -132,22 +225,16 @@ export class TestMemoryAdapter implements SystemPort {
     entityType: string,
     ext: ExternalRef,
   ): Promise<{ canonical: JsonValue; ref: ExternalRef }> {
-    const e = getNested(this.entities, entityType, ext.externalId);
-    if (e === undefined) {
-      throw SyncError.transient(`entity not found: ${entityType}/${ext.externalId}`);
-    }
-    return { canonical: e.canonical, ref: this.makeRef(e.externalId, e.version) };
+    this.call();
+    return this.fetchNow(entityType, ext);
   }
 
   async findByCanonicalId(
     entityType: string,
     canonicalId: string,
   ): Promise<ExternalRef | undefined> {
-    const externalId = getNested(this.canonicalIndex, entityType, canonicalId);
-    if (externalId === undefined) return undefined;
-    const e = getNested(this.entities, entityType, externalId);
-    if (e === undefined) return undefined;
-    return this.makeRef(e.externalId, e.version);
+    this.call();
+    return this.findNow(entityType, canonicalId);
   }
 
   async upsert(
@@ -157,6 +244,112 @@ export class TestMemoryAdapter implements SystemPort {
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ): Promise<UpsertOutcome> {
+    this.call();
+    return this.upsertNow(entityType, canonicalId, payload, expectVersion, idempotencyKey);
+  }
+
+  async wasApplied(
+    _entityType: string,
+    _canonicalId: string,
+    idempotencyKey: Uint8Array,
+  ): Promise<boolean | undefined> {
+    this.call();
+    return this.appliedKeys.has(Buffer.from(idempotencyKey).toString("hex"));
+  }
+
+  async listChangedSince(
+    entityType: string,
+    cursor: Cursor | undefined,
+    pageSize: number,
+  ): Promise<Page<FetchedRecord>> {
+    const { since, started, after } = parseCursor(cursor);
+    // The cursor is taken at the START of a read (plan § 2.2), so a record
+    // written during the read is listed again next time.
+    const [startedSeq, startedMs] = started ?? [this.writeSeq, this.clock];
+    this.call();
+    const matching = [...(this.entities.get(entityType)?.values() ?? [])]
+      .filter((e) => e.modifiedSeq > since && e.externalId > after)
+      .sort((x, y) => (x.externalId < y.externalId ? -1 : x.externalId > y.externalId ? 1 : 0));
+    const hasMore = matching.length > pageSize;
+    const items = matching.slice(0, pageSize).map((e) => this.record(entityType, e));
+    const last = items[items.length - 1]?.extRef.externalId;
+    const nextCursor: Cursor =
+      hasMore && last !== undefined
+        ? { opaque: `${since}:${startedSeq}:${last}`, readStartedAtMs: startedMs }
+        : // Resume point: everything written since this read began.
+          { opaque: `${startedSeq}::`, readStartedAtMs: startedMs };
+    return { items, nextCursor, hasMore };
+  }
+
+  async fetchMany(entityType: string, refs: readonly ExternalRef[]) {
+    return this.chunked(refs, async (ext) => {
+      const { canonical, ref } = this.fetchNow(entityType, ext);
+      return { canonicalId: getNested(this.canonicalOf, entityType, ref.externalId), canonical, extRef: ref };
+    });
+  }
+
+  async findManyByCanonicalId(entityType: string, ids: readonly string[]) {
+    return this.chunked(ids, async (id) => this.findNow(entityType, id));
+  }
+
+  async upsertMany(entityType: string, items: readonly UpsertItem[]) {
+    return this.chunked(items, async (it) =>
+      this.upsertNow(entityType, it.canonicalId, it.payload, it.expectVersion, it.idempotencyKey),
+    );
+  }
+
+  /** One API call per chunk; a vendor-wide error fails every item of it. */
+  private async chunked<I, T>(
+    inputs: readonly I[],
+    op: (input: I) => Promise<T>,
+  ): Promise<ItemResult<T>[]> {
+    const out: ItemResult<T>[] = [];
+    for (let i = 0; i < inputs.length; i += this.batchSize) {
+      const chunk = inputs.slice(i, i + this.batchSize);
+      const gate = await itemResult(async () => this.call());
+      if (!gate.ok) {
+        for (const _ of chunk) out.push(gate);
+        continue;
+      }
+      for (const input of chunk) out.push(await itemResult(() => op(input)));
+    }
+    return out;
+  }
+
+  private record(entityType: string, e: StoredEntity): FetchedRecord {
+    return {
+      canonicalId: getNested(this.canonicalOf, entityType, e.externalId),
+      canonical: e.canonical,
+      extRef: this.makeRef(e.externalId, e.version),
+    };
+  }
+
+  private fetchNow(entityType: string, ext: ExternalRef): { canonical: JsonValue; ref: ExternalRef } {
+    const e = getNested(this.entities, entityType, ext.externalId);
+    if (e === undefined) {
+      throw SyncError.transient(`entity not found: ${entityType}/${ext.externalId}`);
+    }
+    return { canonical: e.canonical, ref: this.makeRef(e.externalId, e.version) };
+  }
+
+  private findNow(entityType: string, canonicalId: string): ExternalRef | undefined {
+    const externalId = getNested(this.canonicalIndex, entityType, canonicalId);
+    if (externalId === undefined) return undefined;
+    const e = getNested(this.entities, entityType, externalId);
+    if (e === undefined) return undefined;
+    return this.makeRef(e.externalId, e.version);
+  }
+
+  private upsertNow(
+    entityType: string,
+    canonicalId: string,
+    payload: UpsertPayload,
+    expectVersion: string | undefined,
+    idempotencyKey: Uint8Array,
+  ): UpsertOutcome {
+    if (this.failingUpserts.has(canonicalId)) {
+      throw SyncError.transient(`injected failure for ${canonicalId}`);
+    }
     const existingExtId = getNested(this.canonicalIndex, entityType, canonicalId);
     let existingCanonical: JsonValue | undefined;
 
@@ -198,7 +391,7 @@ export class TestMemoryAdapter implements SystemPort {
     } else {
       this.nextExternalId += 1;
       externalId = `EXT-${this.nextExternalId}`;
-      setNested(this.canonicalIndex, entityType, canonicalId, externalId);
+      this.index(entityType, canonicalId, externalId);
     }
 
     // Read-modify-write: shallow-merge the pushed CIF onto whatever's
@@ -218,6 +411,7 @@ export class TestMemoryAdapter implements SystemPort {
       canonical: mergedCanonical,
       version,
       lastIdempotencyKey: idempotencyKey,
+      modifiedSeq: (this.writeSeq += 1),
     };
     setNested(this.entities, entityType, externalId, stored);
 
@@ -225,11 +419,26 @@ export class TestMemoryAdapter implements SystemPort {
     return { extRef: this.makeRef(externalId, version) };
   }
 
-  async wasApplied(
-    _entityType: string,
-    _canonicalId: string,
-    idempotencyKey: Uint8Array,
-  ): Promise<boolean | undefined> {
-    return this.appliedKeys.has(Buffer.from(idempotencyKey).toString("hex"));
+}
+
+/**
+ * `opaque` = `"{since}:{started}:{after}"`; see the Rust adapter. `since`:
+ * list writes after this write seq. `started`: the write seq when this read
+ * began (empty = a new read). `after`: the last external id returned.
+ */
+function parseCursor(c: Cursor | undefined): {
+  since: number;
+  started: [number, number] | undefined;
+  after: string;
+} {
+  if (c === undefined) return { since: 0, started: undefined, after: "" };
+  const [since, started, ...rest] = c.opaque.split(":");
+  if (since === undefined || started === undefined || rest.length === 0) {
+    throw SyncError.transient(`bad cursor: ${c.opaque}`);
   }
+  return {
+    since: Number(since),
+    started: started === "" ? undefined : [Number(started), c.readStartedAtMs],
+    after: rest.join(":"),
+  };
 }

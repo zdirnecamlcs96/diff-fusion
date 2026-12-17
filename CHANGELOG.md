@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+Plan PRs 10–16 (batch sync).
+
+### Breaking
+
+- **`SyncError` gains `RateLimited { retry_after_ms }` and `Unsupported`
+  (plan 2.2)**, and derives `Clone` (TS: kinds `"RateLimited"` with
+  `retryAfterMs`, and `"Unsupported"`).
+
+  *Migrate:* exhaustive `match`es on `SyncError` add the two arms.
+  `RateLimited` means "wait `retry_after_ms`, else back off".
+
+### Added
+
+- **`BatchSystemPort` (plan 2.1–2.3).** New `ports::batch_system`
+  (TS `ports/batchSystem`): `list_changed_since`, `fetch_many`,
+  `find_many_by_canonical_id`, `upsert_many`, `max_batch_size`, with
+  default implementations and the `Batched(port)` wrapper.
+  `Page::has_more` is added to the plan's `Page` so that a caller can tell
+  "more pages" from "resume cursor for the next run".
+  `TestMemoryAdapter` implements it natively with `with_max_batch_size`,
+  `with_latency_ms`, `with_rate_limit` (virtual clock: `clock_ms`,
+  `advance_clock`), `fail_upserts_for` and `api_calls`. Its single-record
+  calls also count as API calls and pass the rate limit.
+  `assert_batch_port_contract` / `assertBatchPortContract` check the batch
+  rules.
+
 ## 0.2.0
 
 Breaking release: plan PRs 1–9 (correctness fixes). See

@@ -28,7 +28,8 @@ import {
   AncestorStoreConflict,
   SyncState,
 } from "./ancestor.js";
-import type { ExternalRef, SystemPort } from "./system.js";
+import type { BatchSystemPort, Cursor, UpsertItem } from "./batchSystem.js";
+import { ExternalRef, type SystemPort } from "./system.js";
 
 /**
  * Adapter-supplied side door into native storage, bypassing the CIF-only
@@ -203,4 +204,86 @@ export async function assertAncestorStoreContract(store: AncestorStore): Promise
     "S6: losers fail with a Conflict",
   );
   check((await seqOf()) === 3, "S6: the winner's state is stored");
+}
+
+/**
+ * Batch rules every `BatchSystemPort` follows (plan § 2.2, § 6.1): positional
+ * results, isolated per-item failures, and a listing cursor that re-lists
+ * records changed during a read. A port whose `listChangedSince` throws
+ * `Unsupported` skips the listing rules. Mirrors Rust
+ * `assert_batch_port_contract`.
+ */
+export async function assertBatchPortContract(port: BatchSystemPort): Promise<void> {
+  const ET = "batch_contract";
+  const fail = (msg: string): never => {
+    throw new Error(`batch contract: ${msg}`);
+  };
+  const item = (id: string, n: number, expect?: string): UpsertItem => ({
+    canonicalId: id,
+    payload: { kind: "Full", value: { n } },
+    expectVersion: expect,
+    idempotencyKey: idempotencyKey(id, port.systemType(), "upsert", expect, { n }),
+  });
+  const value = <T>(r: { ok: true; value: T } | { ok: false; error: SyncError }, msg: string): T =>
+    r.ok ? r.value : fail(`${msg}: ${r.error.message}`);
+
+  // B1: upsertMany and findMany are positional.
+  const written = await port.upsertMany(ET, [item("b1", 1), item("b2", 2), item("b3", 3)]);
+  if (written.length !== 3) fail("B1: one result per item");
+  const refs = written.map((r) => value(r, "B1: fresh inserts succeed").extRef);
+  const found = await port.findManyByCanonicalId(ET, ["b3", "missing", "b1"]);
+  if (found.length !== 3) fail("B1: one result per id");
+  const ext = (i: number) => value(found[i]!, "B1: lookups succeed")?.externalId;
+  if (ext(0) !== refs[2]!.externalId) fail("B1: position 0 is b3");
+  if (ext(1) !== undefined) fail("B1: an unknown id is undefined");
+  if (ext(2) !== refs[0]!.externalId) fail("B1: position 2 is b1");
+
+  // B2: one failed item does not fail the others.
+  const bogus = new ExternalRef(port.systemType(), "no-such-record", undefined);
+  const fetched = await port.fetchMany(ET, [refs[0]!, bogus, refs[1]!]);
+  if (fetched.length !== 3) fail("B2: one result per ref");
+  const n = (i: number) => (value(fetched[i]!, `B2: item ${i} ok`).canonical as { n: number }).n;
+  if (n(0) !== 1 || n(2) !== 2) fail("B2: the other records are read");
+  if (fetched[1]!.ok) fail("B2: the missing record fails alone");
+
+  if (port.capabilities?.().conditionalWrites === "Strong") {
+    const mixed = await port.upsertMany(ET, [item("b4", 4), item("b1", 9, "stale-version"), item("b5", 5)]);
+    if (!mixed[0]!.ok || !mixed[2]!.ok) fail("B2: the other writes land");
+    const stale = mixed[1]!;
+    if (stale.ok || stale.error.kind !== "StaleWrite") fail("B2: a Strong port rejects the stale item alone");
+  }
+
+  // B3: listing. The cursor is taken at the start of a read.
+  let first;
+  try {
+    first = await port.listChangedSince(ET, undefined, 1);
+  } catch (e) {
+    if (e instanceof SyncError && e.kind === "Unsupported") return;
+    throw e;
+  }
+  const changed = first.items[0]!;
+  const changedId = changed.canonicalId ?? fail("B3: listed records carry their canonical id");
+  const mid = await port.upsertMany(ET, [
+    {
+      canonicalId: changedId,
+      payload: { kind: "Full", value: { n: 100 } },
+      expectVersion: undefined,
+      idempotencyKey: new Uint8Array(32).fill(0xb3),
+    },
+  ]);
+  value(mid[0]!, "B3: the mid-read write lands");
+  let cursor: Cursor | undefined = first.nextCursor;
+  let hasMore = first.hasMore;
+  const seen = [changed.extRef.externalId];
+  while (hasMore) {
+    const page = await port.listChangedSince(ET, cursor, 1);
+    seen.push(...page.items.map((r) => r.extRef.externalId));
+    cursor = page.nextCursor;
+    hasMore = page.hasMore;
+  }
+  for (const r of refs) if (!seen.includes(r.externalId)) fail("B3: every record is listed");
+  const next = await port.listChangedSince(ET, cursor, 1000);
+  if (!next.items.some((r) => r.extRef.externalId === changed.extRef.externalId)) {
+    fail("B3: a record changed during the read is listed again");
+  }
 }

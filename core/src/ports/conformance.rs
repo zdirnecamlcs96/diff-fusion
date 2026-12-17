@@ -18,7 +18,8 @@
 
 use crate::domain::error::SyncError;
 use crate::domain::idempotency::idempotency_key;
-use crate::ports::system::{ExternalRef, SystemPort, UpsertPayload};
+use crate::ports::batch_system::{BatchSystemPort, Cursor, UpsertItem};
+use crate::ports::system::{ConditionalWrites, ExternalRef, SystemPort, UpsertPayload};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
@@ -186,4 +187,96 @@ pub fn assert_ancestor_store_contract(store: &dyn crate::ports::ancestor::Ancest
     });
     assert_eq!(wins, 1, "S6: exactly one of 8 racing writers wins");
     assert_eq!(store.get(&key).unwrap().unwrap().seq, 3, "S6: the winner's state is stored");
+}
+
+/// Batch rules every [`BatchSystemPort`] follows (plan § 2.2, § 6.1):
+/// positional results, isolated per-item failures, and a listing cursor
+/// that re-lists records changed during a read. A port whose
+/// `list_changed_since` returns [`SyncError::Unsupported`] skips the
+/// listing rules.
+pub async fn assert_batch_port_contract<P: BatchSystemPort>(port: &P) {
+    const ET: &str = "batch_contract";
+    let item = |id: &str, n: i64, expect: Option<&str>| UpsertItem {
+        canonical_id: id.into(),
+        payload: UpsertPayload::Full(json!({ "n": n })),
+        expect_version: expect.map(str::to_string),
+        idempotency_key: idempotency_key(id, port.system_type(), "upsert", expect, &json!({ "n": n })),
+    };
+
+    // B1: upsert_many and find_many are positional.
+    let written = port
+        .upsert_many(ET, &[item("b1", 1, None), item("b2", 2, None), item("b3", 3, None)])
+        .await;
+    assert_eq!(written.len(), 3, "B1: one result per item");
+    let refs: Vec<ExternalRef> = written
+        .into_iter()
+        .map(|r| r.expect("B1: fresh inserts succeed").ext_ref)
+        .collect();
+    let found = port
+        .find_many_by_canonical_id(ET, &["b3".into(), "missing".into(), "b1".into()])
+        .await;
+    assert_eq!(found.len(), 3, "B1: one result per id");
+    let ext = |r: &Result<Option<ExternalRef>, SyncError>| {
+        r.as_ref().expect("B1: lookups succeed").as_ref().map(|x| x.external_id.clone())
+    };
+    assert_eq!(ext(&found[0]), Some(refs[2].external_id.clone()), "B1: position 0 is b3");
+    assert_eq!(ext(&found[1]), None, "B1: an unknown id is None");
+    assert_eq!(ext(&found[2]), Some(refs[0].external_id.clone()), "B1: position 2 is b1");
+
+    // B2: one failed item does not fail the others.
+    let bogus = ExternalRef::new(port.system_type(), "no-such-record", None);
+    let fetched = port.fetch_many(ET, &[refs[0].clone(), bogus, refs[1].clone()]).await;
+    assert_eq!(fetched.len(), 3, "B2: one result per ref");
+    assert_eq!(fetched[0].as_ref().expect("B2: item 0 ok").canonical["n"], json!(1));
+    assert!(fetched[1].is_err(), "B2: the missing record fails alone");
+    assert_eq!(fetched[2].as_ref().expect("B2: item 2 ok").canonical["n"], json!(2));
+
+    if port.capabilities().conditional_writes == ConditionalWrites::Strong {
+        let mixed = port
+            .upsert_many(ET, &[item("b4", 4, None), item("b1", 9, Some("stale-version")), item("b5", 5, None)])
+            .await;
+        assert!(mixed[0].is_ok() && mixed[2].is_ok(), "B2: the other writes land");
+        assert!(
+            matches!(mixed[1], Err(SyncError::StaleWrite { .. })),
+            "B2: a Strong port rejects the stale item alone"
+        );
+    }
+
+    // B3: listing. The cursor is taken at the start of a read.
+    let first = match port.list_changed_since(ET, None, 1).await {
+        Err(SyncError::Unsupported(_)) => return,
+        other => other.expect("B3: listing succeeds"),
+    };
+    let changed = first.items[0].ext_ref.clone();
+    let id = first.items[0].canonical_id.clone();
+    // Modify the listed record during the read.
+    port.upsert_many(ET, &[UpsertItem {
+        canonical_id: id.clone().expect("B3: listed records carry their canonical id"),
+        payload: UpsertPayload::Full(json!({ "n": 100 })),
+        expect_version: None,
+        idempotency_key: [0xB3; 32],
+    }])
+    .await
+    .remove(0)
+    .expect("B3: the mid-read write lands");
+    let mut cursor: Option<Cursor> = first.next_cursor.clone();
+    let mut has_more = first.has_more;
+    let mut seen = vec![changed.external_id.clone()];
+    while has_more {
+        let page = port.list_changed_since(ET, cursor.as_ref(), 1).await.expect("B3: next page");
+        seen.extend(page.items.iter().map(|r| r.ext_ref.external_id.clone()));
+        cursor = page.next_cursor;
+        has_more = page.has_more;
+    }
+    for r in &refs {
+        assert!(seen.contains(&r.external_id), "B3: every record is listed");
+    }
+    let next = port
+        .list_changed_since(ET, cursor.as_ref(), 1000)
+        .await
+        .expect("B3: listing from the resume cursor");
+    assert!(
+        next.items.iter().any(|r| r.ext_ref.external_id == changed.external_id),
+        "B3: a record changed during the read is listed again"
+    );
 }

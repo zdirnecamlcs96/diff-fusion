@@ -18,16 +18,24 @@
 //!   fields the CIF mapping doesn't carry (native-only state) survive a
 //!   push. See [`crate::ports::conformance`].
 //!
+//! - Batch (plan § 2.3): it implements [`BatchSystemPort`] natively with a
+//!   configurable `max_batch_size`, injectable per-item upsert failures, a
+//!   simulated latency and a requests-per-second limit. Latency and the
+//!   limit run on a virtual clock (`clock_ms`, `advance_clock`), so a
+//!   benchmark of 10,000 records at 200 ms per call takes no real time.
+//!   Every simulated API call is counted (`api_calls`).
+//!
 //! The adapter is deliberately small — everything in this file is a
 //! reference, not a framework.
 
 use crate::domain::error::SyncError;
+use crate::ports::batch_system::{BatchSystemPort, Cursor, FetchedRecord, Page, UpsertItem};
 use crate::ports::system::{
     Capabilities, ConditionalWrites, ExternalRef, SystemPort, UpsertOutcome, UpsertPayload,
 };
 use async_trait::async_trait;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
@@ -36,6 +44,8 @@ struct StoredEntity {
     canonical: Value,
     version: u64,
     last_idempotency_key: Option<[u8; 32]>,
+    /// `Inner::write_seq` at the last write; drives `list_changed_since`.
+    modified_seq: u64,
 }
 
 #[derive(Debug, Default)]
@@ -45,7 +55,27 @@ struct Inner {
     next_external_id: u64,
     next_version: u64,
     /// Every idempotency key an upsert was applied with.
-    applied_keys: std::collections::HashSet<[u8; 32]>,
+    applied_keys: HashSet<[u8; 32]>,
+    /// `(entity_type, external_id)` -> canonical id.
+    canonical_of: HashMap<(String, String), String>,
+    /// Bumped on every write.
+    write_seq: u64,
+    /// Virtual clock (ms) for latency and the rate limit.
+    clock_ms: u64,
+    /// Virtual start times of the calls in the last second.
+    recent_calls: VecDeque<u64>,
+    api_calls: u64,
+    /// Canonical ids whose upsert fails.
+    failing_upserts: HashSet<String>,
+}
+
+impl Inner {
+    fn index(&mut self, entity_type: &str, canonical_id: &str, external_id: &str) {
+        self.canonical_index
+            .insert((entity_type.into(), canonical_id.into()), external_id.into());
+        self.canonical_of
+            .insert((entity_type.into(), external_id.into()), canonical_id.into());
+    }
 }
 
 /// In-memory adapter. Clone is cheap — the inner store is `Arc<Mutex<_>>`.
@@ -54,6 +84,10 @@ pub struct TestMemoryAdapter {
     system_type: String,
     inner: Arc<Mutex<Inner>>,
     conditional_writes: ConditionalWrites,
+    max_batch_size: usize,
+    latency_ms: u64,
+    /// Calls allowed per virtual second; `None` = unlimited.
+    rate_limit: Option<usize>,
 }
 
 impl TestMemoryAdapter {
@@ -63,7 +97,68 @@ impl TestMemoryAdapter {
             inner: Arc::new(Mutex::new(Inner::default())),
             // The version check and the write run under one lock.
             conditional_writes: ConditionalWrites::Strong,
+            max_batch_size: 1,
+            latency_ms: 0,
+            rate_limit: None,
         }
+    }
+
+    /// Records per batch call (plan § 2.3). Default 1.
+    pub fn with_max_batch_size(mut self, n: usize) -> Self {
+        self.max_batch_size = n.max(1);
+        self
+    }
+
+    /// Virtual latency added to the clock per API call.
+    pub fn with_latency_ms(mut self, ms: u64) -> Self {
+        self.latency_ms = ms;
+        self
+    }
+
+    /// At most `per_second` API calls per virtual second; more return
+    /// [`SyncError::RateLimited`].
+    pub fn with_rate_limit(mut self, per_second: usize) -> Self {
+        self.rate_limit = Some(per_second);
+        self
+    }
+
+    /// Make `upsert` fail (transient) for these canonical ids.
+    pub fn fail_upserts_for(&self, canonical_ids: &[&str]) {
+        let mut inner = self.inner.lock().expect("poisoned");
+        inner.failing_upserts.extend(canonical_ids.iter().map(|s| s.to_string()));
+    }
+
+    /// Simulated API calls so far (shared by clones).
+    pub fn api_calls(&self) -> u64 {
+        self.inner.lock().expect("poisoned").api_calls
+    }
+
+    /// The virtual clock, in ms.
+    pub fn clock_ms(&self) -> u64 {
+        self.inner.lock().expect("poisoned").clock_ms
+    }
+
+    /// Move the virtual clock forward, e.g. to wait out a rate limit.
+    pub fn advance_clock(&self, ms: u64) {
+        self.inner.lock().expect("poisoned").clock_ms += ms;
+    }
+
+    /// One simulated API call: rate limit, then count and add latency.
+    fn call(&self, inner: &mut Inner) -> Result<(), SyncError> {
+        let now = inner.clock_ms;
+        while inner.recent_calls.front().is_some_and(|t| t + 1000 <= now) {
+            inner.recent_calls.pop_front();
+        }
+        if let Some(limit) = self.rate_limit
+            && inner.recent_calls.len() >= limit
+        {
+            let oldest = inner.recent_calls.front().copied().unwrap_or(now);
+            return Err(SyncError::rate_limited(Some(oldest + 1000 - now)));
+        }
+        inner.recent_calls.push_back(now);
+        inner.api_calls += 1;
+        inner.clock_ms += self.latency_ms;
+        Ok(())
     }
 
     /// Declare a different conditional-write strength (plan § 1.7). Only
@@ -86,13 +181,14 @@ impl TestMemoryAdapter {
             canonical,
             version,
             last_idempotency_key: None,
+            modified_seq: 0,
         };
+        inner.write_seq += 1;
+        let stored = StoredEntity { modified_seq: inner.write_seq, ..stored };
         inner
             .entities
             .insert((entity_type.into(), external_id.clone()), stored);
-        inner
-            .canonical_index
-            .insert((entity_type.into(), canonical_id.into()), external_id.clone());
+        inner.index(entity_type, canonical_id, &external_id);
         ExternalRef::new(&self.system_type, external_id, Some(version.to_string()))
     }
 
@@ -116,15 +212,9 @@ impl SystemPort for TestMemoryAdapter {
         entity_type: &str,
         ext: &ExternalRef,
     ) -> Result<(Value, ExternalRef), SyncError> {
-        let inner = self.inner.lock().expect("poisoned");
-        let key = (entity_type.to_string(), ext.external_id.clone());
-        match inner.entities.get(&key) {
-            Some(e) => Ok((e.canonical.clone(), self.make_ref(&e.external_id, e.version))),
-            None => Err(SyncError::transient(format!(
-                "entity not found: {}/{}",
-                entity_type, ext.external_id
-            ))),
-        }
+        let mut inner = self.inner.lock().expect("poisoned");
+        self.call(&mut inner)?;
+        self.fetch_locked(&inner, entity_type, ext)
     }
 
     async fn find_by_canonical_id(
@@ -132,16 +222,9 @@ impl SystemPort for TestMemoryAdapter {
         entity_type: &str,
         canonical_id: &str,
     ) -> Result<Option<ExternalRef>, SyncError> {
-        let inner = self.inner.lock().expect("poisoned");
-        let idx_key = (entity_type.to_string(), canonical_id.to_string());
-        let Some(external_id) = inner.canonical_index.get(&idx_key) else {
-            return Ok(None);
-        };
-        let ent_key = (entity_type.to_string(), external_id.clone());
-        let Some(e) = inner.entities.get(&ent_key) else {
-            return Ok(None);
-        };
-        Ok(Some(self.make_ref(&e.external_id, e.version)))
+        let mut inner = self.inner.lock().expect("poisoned");
+        self.call(&mut inner)?;
+        Ok(self.find_locked(&inner, entity_type, canonical_id))
     }
 
     async fn upsert(
@@ -153,6 +236,58 @@ impl SystemPort for TestMemoryAdapter {
         idempotency_key: &[u8; 32],
     ) -> Result<UpsertOutcome, SyncError> {
         let mut inner = self.inner.lock().expect("poisoned");
+        self.call(&mut inner)?;
+        self.upsert_locked(&mut inner, entity_type, canonical_id, payload, expect_version, idempotency_key)
+    }
+
+    async fn was_applied(
+        &self,
+        _entity_type: &str,
+        _canonical_id: &str,
+        idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, SyncError> {
+        let mut inner = self.inner.lock().expect("poisoned");
+        self.call(&mut inner)?;
+        Ok(Some(inner.applied_keys.contains(idempotency_key)))
+    }
+}
+
+impl TestMemoryAdapter {
+    fn fetch_locked(
+        &self,
+        inner: &Inner,
+        entity_type: &str,
+        ext: &ExternalRef,
+    ) -> Result<(Value, ExternalRef), SyncError> {
+        let key = (entity_type.to_string(), ext.external_id.clone());
+        match inner.entities.get(&key) {
+            Some(e) => Ok((e.canonical.clone(), self.make_ref(&e.external_id, e.version))),
+            None => Err(SyncError::transient(format!(
+                "entity not found: {}/{}",
+                entity_type, ext.external_id
+            ))),
+        }
+    }
+
+    fn find_locked(&self, inner: &Inner, entity_type: &str, canonical_id: &str) -> Option<ExternalRef> {
+        let idx_key = (entity_type.to_string(), canonical_id.to_string());
+        let external_id = inner.canonical_index.get(&idx_key)?;
+        let e = inner.entities.get(&(entity_type.to_string(), external_id.clone()))?;
+        Some(self.make_ref(&e.external_id, e.version))
+    }
+
+    fn upsert_locked(
+        &self,
+        inner: &mut Inner,
+        entity_type: &str,
+        canonical_id: &str,
+        payload: &UpsertPayload,
+        expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<UpsertOutcome, SyncError> {
+        if inner.failing_upserts.contains(canonical_id) {
+            return Err(SyncError::transient(format!("injected failure for {canonical_id}")));
+        }
 
         let idx_key = (entity_type.to_string(), canonical_id.to_string());
         let existing_ext_id = inner.canonical_index.get(&idx_key).cloned();
@@ -202,9 +337,7 @@ impl SystemPort for TestMemoryAdapter {
         } else {
             inner.next_external_id += 1;
             let new_id = format!("EXT-{}", inner.next_external_id);
-            inner
-                .canonical_index
-                .insert(idx_key, new_id.clone());
+            inner.index(entity_type, canonical_id, &new_id);
             new_id
         };
 
@@ -224,7 +357,9 @@ impl SystemPort for TestMemoryAdapter {
             canonical: merged_canonical,
             version,
             last_idempotency_key: Some(*idempotency_key),
+            modified_seq: inner.write_seq + 1,
         };
+        inner.write_seq += 1;
         inner
             .entities
             .insert((entity_type.to_string(), external_id.clone()), stored);
@@ -233,14 +368,145 @@ impl SystemPort for TestMemoryAdapter {
         Ok(UpsertOutcome::new(self.make_ref(&external_id, version)))
     }
 
-    async fn was_applied(
+}
+
+/// `opaque` = `"{since}:{started}:{after}"`. `since`: list writes after this
+/// write seq. `started`: the write seq when this read began (empty = a new
+/// read). `after`: the last external id returned (keyset paging).
+fn parse_cursor(c: Option<&Cursor>) -> Result<(u64, Option<(u64, u64)>, String), SyncError> {
+    let Some(c) = c else { return Ok((0, None, String::new())) };
+    let bad = || SyncError::transient(format!("bad cursor: {}", c.opaque));
+    let mut parts = c.opaque.splitn(3, ':');
+    let since = parts.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
+    let started = parts.next().ok_or_else(bad)?;
+    let after = parts.next().ok_or_else(bad)?.to_string();
+    let started = if started.is_empty() {
+        None
+    } else {
+        Some((started.parse().map_err(|_| bad())?, c.read_started_at_ms))
+    };
+    Ok((since, started, after))
+}
+
+#[async_trait]
+impl BatchSystemPort for TestMemoryAdapter {
+    async fn list_changed_since(
         &self,
-        _entity_type: &str,
-        _canonical_id: &str,
-        idempotency_key: &[u8; 32],
-    ) -> Result<Option<bool>, SyncError> {
-        let inner = self.inner.lock().expect("poisoned");
-        Ok(Some(inner.applied_keys.contains(idempotency_key)))
+        entity_type: &str,
+        cursor: Option<&Cursor>,
+        page_size: usize,
+    ) -> Result<Page<FetchedRecord>, SyncError> {
+        let mut inner = self.inner.lock().expect("poisoned");
+        let (since, started, after) = parse_cursor(cursor)?;
+        // The cursor is taken at the START of a read (plan § 2.2), so a
+        // record written during the read is listed again next time.
+        let (started_seq, started_ms) = started.unwrap_or((inner.write_seq, inner.clock_ms));
+        self.call(&mut inner)?;
+        let mut matching: Vec<&StoredEntity> = inner
+            .entities
+            .iter()
+            .filter(|((et, id), e)| et == entity_type && e.modified_seq > since && *id > after)
+            .map(|(_, e)| e)
+            .collect();
+        matching.sort_by(|x, y| x.external_id.cmp(&y.external_id));
+        let has_more = matching.len() > page_size;
+        let items: Vec<FetchedRecord> = matching
+            .into_iter()
+            .take(page_size)
+            .map(|e| FetchedRecord {
+                canonical_id: inner
+                    .canonical_of
+                    .get(&(entity_type.to_string(), e.external_id.clone()))
+                    .cloned(),
+                canonical: e.canonical.clone(),
+                ext_ref: self.make_ref(&e.external_id, e.version),
+            })
+            .collect();
+        let next_cursor = if has_more {
+            let last = &items.last().expect("has_more implies items").ext_ref.external_id;
+            Cursor { opaque: format!("{since}:{started_seq}:{last}"), read_started_at_ms: started_ms }
+        } else {
+            // Resume point for the next read: everything written since this
+            // read began.
+            Cursor { opaque: format!("{started_seq}::"), read_started_at_ms: started_ms }
+        };
+        Ok(Page { items, next_cursor: Some(next_cursor), has_more })
+    }
+
+    async fn fetch_many(
+        &self,
+        entity_type: &str,
+        refs: &[ExternalRef],
+    ) -> Vec<Result<FetchedRecord, SyncError>> {
+        let mut inner = self.inner.lock().expect("poisoned");
+        let mut out = Vec::with_capacity(refs.len());
+        for chunk in refs.chunks(self.max_batch_size) {
+            // A vendor-wide error fails every item of the call.
+            if let Err(e) = self.call(&mut inner) {
+                out.extend(chunk.iter().map(|_| Err(e.clone())));
+                continue;
+            }
+            for ext in chunk {
+                out.push(self.fetch_locked(&inner, entity_type, ext).map(|(canonical, ext_ref)| {
+                    FetchedRecord {
+                        canonical_id: inner
+                            .canonical_of
+                            .get(&(entity_type.to_string(), ext_ref.external_id.clone()))
+                            .cloned(),
+                        canonical,
+                        ext_ref,
+                    }
+                }));
+            }
+        }
+        out
+    }
+
+    async fn find_many_by_canonical_id(
+        &self,
+        entity_type: &str,
+        ids: &[String],
+    ) -> Vec<Result<Option<ExternalRef>, SyncError>> {
+        let mut inner = self.inner.lock().expect("poisoned");
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(self.max_batch_size) {
+            if let Err(e) = self.call(&mut inner) {
+                out.extend(chunk.iter().map(|_| Err(e.clone())));
+                continue;
+            }
+            out.extend(chunk.iter().map(|id| Ok(self.find_locked(&inner, entity_type, id))));
+        }
+        out
+    }
+
+    async fn upsert_many(
+        &self,
+        entity_type: &str,
+        items: &[UpsertItem],
+    ) -> Vec<Result<UpsertOutcome, SyncError>> {
+        let mut inner = self.inner.lock().expect("poisoned");
+        let mut out = Vec::with_capacity(items.len());
+        for chunk in items.chunks(self.max_batch_size) {
+            if let Err(e) = self.call(&mut inner) {
+                out.extend(chunk.iter().map(|_| Err(e.clone())));
+                continue;
+            }
+            for it in chunk {
+                out.push(self.upsert_locked(
+                    &mut inner,
+                    entity_type,
+                    &it.canonical_id,
+                    &it.payload,
+                    it.expect_version.as_deref(),
+                    &it.idempotency_key,
+                ));
+            }
+        }
+        out
+    }
+
+    fn max_batch_size(&self) -> usize {
+        self.max_batch_size
     }
 }
 

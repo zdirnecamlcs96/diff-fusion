@@ -305,6 +305,13 @@ flowchart TB
 A push sends only the changed paths (`UpsertPayload::Patch`, plan § 1.6),
 unless the adapter sets `wants_full_document`.
 
+Bulk-capable adapters implement `BatchSystemPort` (plan § 2): positional
+per-item results, a cursor taken at the start of each read, and
+`RateLimited` for vendor-wide throttling. `Batched(port)` gives any
+adapter one-call-per-record defaults. `TestMemoryAdapter` simulates batch
+limits, latency and a rate limit on a virtual clock and counts API calls
+for the benchmarks.
+
 Unresolved conflicts go to the escalation queue, one item per path,
 deduplicated by a hash of the conflicting values (plan § 1.8).
 `ConflictMode::BlockEntity` (default) blocks the entity;

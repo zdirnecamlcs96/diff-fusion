@@ -213,6 +213,20 @@ construction fails with `CapabilityError` unless the caller sets
 `allow_best_effort_shared_fields`. `OwnedBy` fields need nothing: since
 1.6, a push never names a field the target side owns.
 
+**Batch port (plan § 2).** `BatchSystemPort` extends `SystemPort` with
+`list_changed_since` (paged, cursor-based), `fetch_many`,
+`find_many_by_canonical_id`, `upsert_many` and `max_batch_size`. Results
+are positional (`results[i]` belongs to `inputs[i]`). One item's failure
+is that item's `Err`; a vendor-wide error (auth, 429) is the same `Err` for
+every item, `RateLimited { retry_after_ms }` when the vendor says when to
+retry. A listing cursor is taken at the start of a read, so a record
+changed during the read is listed again next time. `Page::has_more` tells
+whether the read continues; after the last page `next_cursor` is the
+resume point to store for the next run. Wrap any `SystemPort` in
+`Batched(..)` to get one-call-per-record defaults; its
+`list_changed_since` returns `Unsupported`, and callers then pass an
+explicit id list.
+
 **Exact comparison (plan § 1.9).** The diff reports a missing key and a
 key set to `null` as different (`{}` vs `{"x": null}` is a change).
 Numbers are equal only when they have the same value: `5` equals `5.0`,
