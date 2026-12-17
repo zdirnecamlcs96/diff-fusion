@@ -642,3 +642,70 @@ describe("push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives", (
     expect(await viewOf(innerA, ENTITY, ID)).toEqual({ x: 5, y: 2 });
   });
 });
+
+// -- plan § 1.8: escalation dedup + BlockField ---------------------------
+
+/** `price` has no policy, and both sides moved it: a conflict. */
+async function seedPriceConflict(
+  a: TestMemoryAdapter,
+  b: TestMemoryAdapter,
+  ancestor: InMemoryAncestorStore,
+): Promise<void> {
+  a.seed(ENTITY, ID, { price: 15, qty: 5 });
+  b.seed(ENTITY, ID, { price: 20, qty: 1 });
+  await ancestor.compareAndPut(
+    new AncestorKey(ENTITY, ID),
+    undefined,
+    new SyncState({ price: 10, qty: 1 }, NOW - 1),
+  );
+}
+
+describe("ten_cycles_with_one_unresolved_conflict_leave_one_queue_item", () => {
+  it("deduplicates the escalation", async () => {
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(
+      new PolicyMap().with("qty", new OwnedBy("sys_a")),
+    );
+    await seedPriceConflict(sideA, sideB, ancestor);
+
+    for (let i = 0; i < 10; i++) await orch.runCycleAt(ENTITY, ID, NOW + i);
+
+    expect(await escalation.len()).toBe(1);
+    expect(escalation.snapshot()[0]!.conflict.path).toBe("price");
+  });
+});
+
+describe("block_field_mode_syncs_a_clean_field_and_keeps_the_conflicted_one", () => {
+  it("syncs qty, leaves price", async () => {
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(
+      new PolicyMap().with("qty", new OwnedBy("sys_a")),
+    );
+    const blockField = orch.withConflictMode("BlockField");
+    await seedPriceConflict(sideA, sideB, ancestor);
+
+    for (let i = 0; i < 3; i++) await blockField.runCycleAt(ENTITY, ID, NOW + i);
+
+    expect(await viewOf(sideB, ENTITY, ID)).toEqual({ price: 20, qty: 5 });
+    expect(await viewOf(sideA, ENTITY, ID)).toEqual({ price: 15, qty: 5 });
+    const state = await ancestor.get(new AncestorKey(ENTITY, ID));
+    expect(state?.agreed).toEqual({ price: 10, qty: 5 });
+    expect(await escalation.len()).toBe(1);
+  });
+});
+
+describe("resolve_escalation_applies_the_chosen_value_on_the_next_cycle", () => {
+  it("pushes the chosen value and clears the item", async () => {
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(
+      new PolicyMap().with("qty", new OwnedBy("sys_a")),
+    );
+    await seedPriceConflict(sideA, sideB, ancestor);
+    await orch.runCycleAt(ENTITY, ID, NOW);
+    const key = escalation.snapshot()[0]!.key();
+
+    await orch.resolveEscalation(key, 18);
+    await orch.runCycleAt(ENTITY, ID, NOW + 1);
+
+    expect(await viewOf(sideA, ENTITY, ID)).toEqual({ price: 18, qty: 5 });
+    expect(await viewOf(sideB, ENTITY, ID)).toEqual({ price: 18, qty: 5 });
+    expect(await escalation.len()).toBe(0);
+  });
+});

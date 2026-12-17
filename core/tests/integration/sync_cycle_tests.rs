@@ -868,3 +868,76 @@ async fn push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives() {
     let a = inner_a.fetch(ENTITY, &r).await.unwrap().0;
     assert_eq!(a, json!({"x": 5, "y": 2}), "A's concurrent x edit survives; y arrives");
 }
+
+// -- plan § 1.8: escalation dedup + BlockField ---------------------------
+
+/// `price` has no policy, and both sides moved it: a conflict.
+fn seed_price_conflict(
+    a: &TestMemoryAdapter,
+    b: &TestMemoryAdapter,
+    ancestor: &InMemoryAncestorStore,
+) {
+    a.seed(ENTITY, ID, json!({"price": 15, "qty": 5}));
+    b.seed(ENTITY, ID, json!({"price": 20, "qty": 1}));
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10, "qty": 1}), NOW - 1),
+        )
+        .unwrap();
+}
+
+async fn doc(side: &TestMemoryAdapter) -> Value {
+    let r = side.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+    side.fetch(ENTITY, &r).await.unwrap().0
+}
+
+#[tokio::test]
+async fn ten_cycles_with_one_unresolved_conflict_leave_one_queue_item() {
+    let (orch, ancestor, escalation, a, b) =
+        build_orchestrator(PolicyMap::new().with("qty", Box::new(OwnedBy::new("sys_a"))));
+    seed_price_conflict(&a, &b, &ancestor);
+
+    for i in 0..10 {
+        orch.run_cycle_at(ENTITY, ID, NOW + i).await.unwrap();
+    }
+
+    assert_eq!(escalation.len(), 1);
+    assert_eq!(escalation.snapshot()[0].conflict.path, "price");
+}
+
+#[tokio::test]
+async fn block_field_mode_syncs_a_clean_field_and_keeps_the_conflicted_one() {
+    use diff_fusion::application::orchestrator::ConflictMode;
+    let (orch, ancestor, escalation, a, b) =
+        build_orchestrator(PolicyMap::new().with("qty", Box::new(OwnedBy::new("sys_a"))));
+    let orch = orch.with_conflict_mode(ConflictMode::BlockField);
+    seed_price_conflict(&a, &b, &ancestor);
+
+    for i in 0..3 {
+        orch.run_cycle_at(ENTITY, ID, NOW + i).await.unwrap();
+    }
+
+    assert_eq!(doc(&b).await, json!({"price": 20, "qty": 5}), "clean qty synced to B");
+    assert_eq!(doc(&a).await, json!({"price": 15, "qty": 5}), "A's price untouched");
+    let state = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
+    assert_eq!(state.agreed, json!({"price": 10, "qty": 5}), "conflicted price keeps agreed");
+    assert_eq!(escalation.len(), 1);
+}
+
+#[tokio::test]
+async fn resolve_escalation_applies_the_chosen_value_on_the_next_cycle() {
+    let (orch, ancestor, escalation, a, b) =
+        build_orchestrator(PolicyMap::new().with("qty", Box::new(OwnedBy::new("sys_a"))));
+    seed_price_conflict(&a, &b, &ancestor);
+    orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
+    let key = escalation.snapshot()[0].key();
+
+    orch.resolve_escalation(&key, json!(18)).unwrap();
+    orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+
+    assert_eq!(doc(&a).await, json!({"price": 18, "qty": 5}));
+    assert_eq!(doc(&b).await, json!({"price": 18, "qty": 5}));
+    assert_eq!(escalation.len(), 0, "a resolved item leaves the queue");
+}
