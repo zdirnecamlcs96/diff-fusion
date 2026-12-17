@@ -113,6 +113,7 @@ fn non_string(side: &str) -> MergeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::diff::three_way_diff_split;
     use crate::domain::diff::three_way_diff;
     use serde_json::json;
 
@@ -177,5 +178,22 @@ mod tests {
             MergeOutcome::Conflict { reason } => assert!(reason.contains("divergent")),
             _ => panic!("expected conflict"),
         }
+    }
+
+
+    // --- Plan § 1.2: transition checked from the side's own base -----------
+
+    #[test]
+    fn diverged_base_checks_transition_from_side_base() {
+        let sm = StateMachine::new([StateTransition::new("open", "approved")]);
+        let agreed = json!({"s": "shipped"});
+        let log = three_way_diff_split(
+            &agreed, &agreed, &agreed,
+            &json!({"s": "open"}), &json!({"s": "approved"}),
+        );
+        assert_eq!(
+            sm.merge(&log.changes[0], &MergeContext::new("a", "b")),
+            MergeOutcome::Resolved(json!("approved"))
+        );
     }
 }

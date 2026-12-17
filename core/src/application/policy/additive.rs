@@ -70,6 +70,7 @@ fn non_numeric(side: &str) -> MergeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::diff::three_way_diff_split;
     use crate::domain::diff::three_way_diff;
     use proptest::prelude::*;
     use serde_json::json;
@@ -148,5 +149,28 @@ mod tests {
 
             prop_assert_eq!(r_ab, r_ba);
         }
+    }
+
+
+    // --- Plan § 1.2: agreed + (a - base_a) + (b - base_b) ------------------
+
+    #[test]
+    fn diverged_base_counts_each_delta_once() {
+        // agreed 15 already contains A's +2 and B's +3. B's push failed
+        // (base_b = 13), then a user added +2 on B.
+        let agreed = json!({"q": 15});
+        let log = three_way_diff_split(&agreed, &agreed, &agreed, &json!({"q": 13}), &json!({"q": 15}));
+        assert_eq!(Additive.merge(&log.changes[0], &ctx()), MergeOutcome::Resolved(json!(17.0)));
+    }
+
+    #[test]
+    fn diverged_bases_on_both_sides() {
+        let agreed = json!({"q": 20});
+        let log = three_way_diff_split(
+            &agreed,
+            &json!({"q": 18}), &json!({"q": 19}), // A: +1
+            &json!({"q": 17}), &json!({"q": 20}), // B: +3
+        );
+        assert_eq!(Additive.merge(&log.changes[0], &ctx()), MergeOutcome::Resolved(json!(24.0)));
     }
 }

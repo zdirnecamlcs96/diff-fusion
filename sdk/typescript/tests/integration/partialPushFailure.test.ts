@@ -213,9 +213,8 @@ describe("replay_after_partial_failure_converges_b", () => {
 // ---------------------------------------------------------------------------
 // Plan § 1.1 — double-apply after a partial push failure.
 //
-// These FAIL on the single-ancestor orchestrator (the retry re-applies the
-// already-merged delta), so they are marked `it.fails`. § 1.2 fixes them;
-// remove `.fails` then.
+// These failed on the single-ancestor orchestrator (the retry re-applied the
+// already-merged delta). § 1.2 (per-side sync state) fixes them.
 // ---------------------------------------------------------------------------
 
 /** Upsert lands on `inner`, but the first call reports a timeout. */
@@ -262,7 +261,7 @@ async function seededAncestor(canonical: JsonValue): Promise<InMemoryAncestorSto
 }
 
 describe("plan § 1.1: retry after partial push failure", () => {
-  it.fails("Additive: ancestor 10, A 12, B 13 — both sides end at 15", async () => {
+  it("Additive: ancestor 10, A 12, B 13 — both sides end at 15", async () => {
     const innerA = new TestMemoryAdapter("sys_a");
     const innerB = new TestMemoryAdapter("sys_b");
     innerA.seed(ENTITY, ID, { qty: 12 });
@@ -284,7 +283,7 @@ describe("plan § 1.1: retry after partial push failure", () => {
     expect(await viewOf(innerB, ENTITY, ID)).toEqual({ qty: 15 });
   });
 
-  it.fails("Append: A adds a1, B adds b1 — each item exactly once", async () => {
+  it("Append: A adds a1, B adds b1 — each item exactly once", async () => {
     const innerA = new TestMemoryAdapter("sys_a");
     const innerB = new TestMemoryAdapter("sys_b");
     innerA.seed(ENTITY, ID, { notes: ["x", "a1"] });
@@ -307,7 +306,7 @@ describe("plan § 1.1: retry after partial push failure", () => {
     expect(await viewOf(innerB, ENTITY, ID)).toEqual(expected);
   });
 
-  it.fails("lost response: B's landed write is not counted as a user change", async () => {
+  it("lost response: B's landed write is not counted as a user change", async () => {
     const innerA = new TestMemoryAdapter("sys_a");
     const innerB = new TestMemoryAdapter("sys_b");
     innerA.seed(ENTITY, ID, { qty: 12 });
@@ -326,5 +325,33 @@ describe("plan § 1.1: retry after partial push failure", () => {
     await orch.runCycleAt(ENTITY, ID, NOW + 1);
     expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 15 });
     expect(await viewOf(innerB, ENTITY, ID)).toEqual({ qty: 15 });
+  });
+});
+
+describe("plan § 1.2: user edit between a failed push and the retry", () => {
+  it("is merged exactly once (Additive 10, A +2, B +3, user +2 on B -> 17)", async () => {
+    const innerA = new TestMemoryAdapter("sys_a");
+    const innerB = new TestMemoryAdapter("sys_b");
+    innerA.seed(ENTITY, ID, { qty: 12 });
+    innerB.seed(ENTITY, ID, { qty: 13 });
+    const sideB = new FailingUpsertAdapter(innerB);
+    const orch = new Orchestrator(
+      innerA,
+      sideB,
+      await seededAncestor({ qty: 10 }),
+      new PolicyMap().with("qty", new Additive()),
+      new InMemoryEscalationQueue(),
+    );
+
+    await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(SyncError);
+
+    // User edit on B, outside the sync (no expected version).
+    await innerB.upsert(ENTITY, ID, { qty: 15 }, undefined, new Uint8Array(32).fill(7));
+
+    sideB.allowUpsert();
+    await orch.runCycleAt(ENTITY, ID, NOW + 1);
+
+    expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 17 });
+    expect(await viewOf(innerB, ENTITY, ID)).toEqual({ qty: 17 });
   });
 });

@@ -507,6 +507,7 @@ fn side_array<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::diff::three_way_diff_split;
     use crate::domain::diff::three_way_diff;
     use serde_json::json;
 
@@ -752,6 +753,29 @@ mod tests {
                 assert_eq!(items.len(), 3);
             }
             other => panic!("expected merged array, got {other:?}"),
+        }
+    }
+
+
+    // --- Plan § 1.2: keyed changes against each side's own base ------------
+
+    #[test]
+    fn diverged_base_applies_only_the_side_row_changes() {
+        // agreed has rows x and y; B's base predates y. B edits row x.
+        // Row y must survive (B never removed it, it never had it).
+        let agreed = json!({"items": [{"sku": "x", "q": 1}, {"sku": "y", "q": 2}]});
+        let log = three_way_diff_split(
+            &agreed, &agreed, &agreed,
+            &json!({"items": [{"sku": "x", "q": 1}]}),
+            &json!({"items": [{"sku": "x", "q": 5}]}),
+        );
+        match policy_by("sku").merge(&log.changes[0], &ctx()) {
+            MergeOutcome::Resolved(Value::Array(arr)) => {
+                assert_eq!(arr.len(), 2, "{arr:?}");
+                let x = arr.iter().find(|r| r["sku"] == json!("x")).unwrap();
+                assert_eq!(x["q"], json!(5));
+            }
+            other => panic!("expected Resolved, got {other:?}"),
         }
     }
 }

@@ -297,4 +297,54 @@ mod tests {
             }
         }
     }
+
+
+    // --- Plan § 1.2: split diff (per-side bases) ---------------------------
+
+    #[test]
+    fn split_side_unchanged_against_its_own_base_is_not_a_change() {
+        // B's push failed: B still holds 13, its base is 13, agreed is 15.
+        // B did not change, so there is nothing to merge.
+        let agreed = json!({"q": 15});
+        let log = three_way_diff_split(&agreed, &agreed, &agreed, &json!({"q": 13}), &json!({"q": 13}));
+        assert!(log.is_empty());
+    }
+
+    #[test]
+    fn split_records_the_side_base_when_it_differs_from_agreed() {
+        // A user edits B from 13 to 15 after the failed push.
+        let agreed = json!({"q": 15});
+        let log = three_way_diff_split(&agreed, &agreed, &agreed, &json!({"q": 13}), &json!({"q": 15}));
+        assert_eq!(log.changes.len(), 1);
+        let c = &log.changes[0];
+        assert_eq!(c.source, ChangeSource::B);
+        assert_eq!(c.old_value, json!(15));
+        assert_eq!(c.new_from_b, Some(json!(15)));
+        assert_eq!(c.base_from_b, Some(json!(13)));
+        assert_eq!(c.base_from_a, None);
+        assert_eq!(c.base_b(), &json!(13));
+        assert_eq!(c.base_a(), &json!(15));
+    }
+
+    #[test]
+    fn split_omits_base_when_it_equals_agreed() {
+        let anc = json!({"q": 10});
+        let log = three_way_diff_split(&anc, &anc, &json!({"q": 12}), &anc, &anc);
+        assert_eq!(log.changes[0].base_from_a, None);
+    }
+
+    proptest! {
+        /// three_way_diff(anc, a, b) == three_way_diff_split(anc, anc, a, anc, b).
+        #[test]
+        fn classic_diff_is_split_with_equal_bases(
+            anc_val in prop::num::i64::ANY,
+            a_val in prop::num::i64::ANY,
+            b_val in prop::num::i64::ANY,
+        ) {
+            let anc = json!({"n": anc_val, "m": {"k": anc_val}});
+            let a = json!({"n": a_val, "m": {"k": anc_val}});
+            let b = json!({"n": anc_val, "m": {"k": b_val}});
+            prop_assert_eq!(three_way_diff(&anc, &a, &b), three_way_diff_split(&anc, &anc, &a, &anc, &b));
+        }
+    }
 }

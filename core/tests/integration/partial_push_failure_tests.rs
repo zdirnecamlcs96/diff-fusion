@@ -357,7 +357,6 @@ fn seeded_ancestor(canonical: Value) -> Arc<InMemoryAncestorStore> {
 }
 
 #[tokio::test]
-#[should_panic(expected = "assertion `left == right` failed")] // plan § 1.1: fixed by § 1.2; remove then
 async fn additive_retry_after_partial_failure_does_not_double_apply() {
     // ancestor 10, A 12 (+2), B 13 (+3). Push to A succeeds, push to B
     // fails. Allow B, run again. Both sides end at 15, not 18.
@@ -384,7 +383,6 @@ async fn additive_retry_after_partial_failure_does_not_double_apply() {
 }
 
 #[tokio::test]
-#[should_panic(expected = "assertion `left == right` failed")] // plan § 1.1: fixed by § 1.2; remove then
 async fn append_retry_after_partial_failure_keeps_each_item_once() {
     // ancestor [x], A adds a1, B adds b1. Push to B fails, then retry.
     let inner_a = TestMemoryAdapter::new("sys_a");
@@ -411,7 +409,6 @@ async fn append_retry_after_partial_failure_keeps_each_item_once() {
 }
 
 #[tokio::test]
-#[should_panic(expected = "assertion `left == right` failed")] // plan § 1.1: fixed by § 1.2; remove then
 async fn lost_response_is_not_counted_as_a_user_change() {
     // ancestor 10, A 12, B 13. The push to B lands, but B reports a
     // timeout. The next cycle must not read B's 15 as a user change.
@@ -438,4 +435,36 @@ async fn lost_response_is_not_counted_as_a_user_change() {
     orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
     assert_eq!(qty(&view(&inner_a).await), 15.0, "A");
     assert_eq!(qty(&view(&inner_b).await), 15.0, "B");
+}
+
+#[tokio::test]
+async fn user_edit_between_failed_push_and_retry_is_merged_once() {
+    // ancestor 10, A 12 (+2), B 13 (+3). Push to B fails. A user then adds
+    // +2 on B (13 -> 15). The retry must count A's +2, B's +3 and the
+    // user's +2 exactly once each: 17 on both sides.
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let inner_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"qty": 12}));
+    inner_b.seed(ENTITY, ID, json!({"qty": 13}));
+    let side_b = FailingUpsertAdapter::new(inner_b.clone());
+
+    let orch = Orchestrator::new(
+        inner_a.clone(),
+        side_b.clone(),
+        seeded_ancestor(json!({"qty": 10})) as Arc<dyn AncestorStore>,
+        PolicyMap::new().with("qty", Box::new(diff_fusion::application::policy::Additive)),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
+
+    // User edit on B, outside the sync (no expected version).
+    let user_key = [7u8; 32];
+    inner_b.upsert(ENTITY, ID, &json!({"qty": 15}), None, &user_key).await.unwrap();
+
+    side_b.allow_upsert();
+    orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+
+    assert_eq!(qty(&view(&inner_a).await), 17.0, "A");
+    assert_eq!(qty(&view(&inner_b).await), 17.0, "B");
 }
