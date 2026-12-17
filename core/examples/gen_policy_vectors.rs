@@ -60,6 +60,8 @@ fn main() {
         // ─── StateMachine: transition checked from the side's own base ─────
         entry("state-machine-from-side-base", r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"open"}"#, r#"{"status":"approved"}"#, state),
         entry("state-machine-illegal-from-side-base", r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"open"}"#, r#"{"status":"shipped"}"#, state),
+        // A move legal from the side's base must not take agreed backwards.
+        entry("state-machine-cannot-move-agreed-backwards", r#"{"status":"shipped"}"#, r#"{"status":"shipped"}"#, r#"{"status":"shipped"}"#, r#"{"status":"open"}"#, r#"{"status":"approved"}"#, state),
         // ─── SetByKey: diverged side rebased onto agreed first ─────────────
         entry(
             "set-by-key-diverged-base",

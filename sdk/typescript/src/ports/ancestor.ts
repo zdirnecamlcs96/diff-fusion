@@ -122,7 +122,7 @@ export function jsonEqual(x: JsonValue, y: JsonValue): boolean {
   const keys = Object.keys(xo);
   return (
     keys.length === Object.keys(yo).length &&
-    keys.every((k) => k in yo && jsonEqual(xo[k] as JsonValue, yo[k] as JsonValue))
+    keys.every((k) => Object.hasOwn(yo, k) && jsonEqual(xo[k] as JsonValue, yo[k] as JsonValue))
   );
 }
 

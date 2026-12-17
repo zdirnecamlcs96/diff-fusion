@@ -67,7 +67,10 @@ impl MergePolicy for StateMachine {
             Err(o) => return o,
         };
 
-        // Plan § 1.2: a transition is checked from the side's own base.
+        // Plan § 1.2: a transition is checked from the side's own base. When
+        // that base differs from agreed, the result must ALSO be reachable
+        // from agreed (or equal it), so a stale side cannot move agreed
+        // backwards. With base == agreed this is exactly the classic check.
         let Some(base_a) = change.base_a().as_str() else {
             return non_string("base_a");
         };
@@ -76,13 +79,17 @@ impl MergePolicy for StateMachine {
         };
 
         let resolve_to = |from: &str, to: &str, suffix: &str| -> MergeOutcome {
-            if self.is_allowed(from, to) {
-                MergeOutcome::Resolved(Value::String(to.into()))
-            } else {
-                MergeOutcome::Conflict {
+            if !self.is_allowed(from, to) {
+                return MergeOutcome::Conflict {
                     reason: format!("illegal transition '{from}' -> '{to}'{suffix}"),
-                }
+                };
             }
+            if from != anc && to != anc && !self.is_allowed(anc, to) {
+                return MergeOutcome::Conflict {
+                    reason: format!("illegal transition '{anc}' -> '{to}' from agreed{suffix}"),
+                };
+            }
+            MergeOutcome::Resolved(Value::String(to.into()))
         };
 
         match change.source {
@@ -96,7 +103,10 @@ impl MergePolicy for StateMachine {
                 let a = new_a.expect("source=Both implies new_from_a is Some");
                 let b = new_b.expect("source=Both implies new_from_b is Some");
                 if a == b {
-                    resolve_to(base_a, a, " (both sides)")
+                    match resolve_to(base_a, a, " (both sides)") {
+                        MergeOutcome::Resolved(_) => resolve_to(base_b, b, " (both sides)"),
+                        conflict => conflict,
+                    }
                 } else {
                     MergeOutcome::Conflict {
                         reason: format!(
@@ -197,8 +207,14 @@ mod tests {
 
     #[test]
     fn diverged_base_checks_transition_from_side_base() {
-        let sm = StateMachine::new([StateTransition::new("open", "approved")]);
-        let agreed = json!({"s": "shipped"});
+        // B moved open -> approved (legal from its base) and agreed is
+        // already approved: the result equals agreed, so it resolves.
+        // The classic check (approved -> approved) would have rejected it.
+        let sm = StateMachine::new([
+            StateTransition::new("open", "approved"),
+            StateTransition::new("approved", "shipped"),
+        ]);
+        let agreed = json!({"s": "approved"});
         let log = three_way_diff_split(
             &agreed, &agreed, &agreed,
             &json!({"s": "open"}), &json!({"s": "approved"}),
@@ -207,5 +223,43 @@ mod tests {
             sm.merge(&log.changes[0], &MergeContext::new("a", "b")),
             MergeOutcome::Resolved(json!("approved"))
         );
+    }
+
+    #[test]
+    fn diverged_base_cannot_move_agreed_backwards() {
+        // open -> approved is legal from B's base, but agreed is already
+        // shipped; shipped -> approved is not a legal transition.
+        let sm = StateMachine::new([
+            StateTransition::new("open", "approved"),
+            StateTransition::new("approved", "shipped"),
+        ]);
+        let agreed = json!({"s": "shipped"});
+        let log = three_way_diff_split(
+            &agreed, &agreed, &agreed,
+            &json!({"s": "open"}), &json!({"s": "approved"}),
+        );
+        assert!(matches!(
+            sm.merge(&log.changes[0], &MergeContext::new("a", "b")),
+            MergeOutcome::Conflict { .. }
+        ));
+    }
+
+    #[test]
+    fn diverged_base_both_sides_check_each_base() {
+        // Both sides land on "shipped". A's move (approved -> shipped) is
+        // legal; B's (open -> shipped) is not, so the change conflicts.
+        let sm = StateMachine::new([
+            StateTransition::new("open", "approved"),
+            StateTransition::new("approved", "shipped"),
+        ]);
+        let agreed = json!({"s": "approved"});
+        let log = three_way_diff_split(
+            &agreed, &agreed, &json!({"s": "shipped"}),
+            &json!({"s": "open"}), &json!({"s": "shipped"}),
+        );
+        assert!(matches!(
+            sm.merge(&log.changes[0], &MergeContext::new("a", "b")),
+            MergeOutcome::Conflict { .. }
+        ));
     }
 }

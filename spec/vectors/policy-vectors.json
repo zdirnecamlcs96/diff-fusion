@@ -118,6 +118,19 @@
       "policyDoc": "{\"fields\":{\"status\":{\"kind\":\"state_machine\",\"transitions\":[{\"from\":\"open\",\"to\":\"approved\"},{\"from\":\"approved\",\"to\":\"shipped\"}]}}}"
     },
     {
+      "a": "{\"status\":\"shipped\"}",
+      "agreed": "{\"status\":\"shipped\"}",
+      "b": "{\"status\":\"approved\"}",
+      "baseA": "{\"status\":\"shipped\"}",
+      "baseB": "{\"status\":\"open\"}",
+      "changelog": "{\"changes\":[{\"path\":\"status\",\"old_value\":\"shipped\",\"new_from_b\":\"approved\",\"source\":\"b\",\"base_from_b\":\"open\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[{\"change\":{\"base_from_b\":\"open\",\"new_from_b\":\"approved\",\"old_value\":\"shipped\",\"path\":\"status\",\"source\":\"b\"},\"class\":\"policy_conflict\",\"path\":\"status\",\"reason\":\"state_machine: illegal transition 'shipped' -> 'approved' from agreed\"}],\"value\":{\"status\":\"shipped\"}}",
+      "isErr": false,
+      "name": "state-machine-cannot-move-agreed-backwards",
+      "policyDoc": "{\"fields\":{\"status\":{\"kind\":\"state_machine\",\"transitions\":[{\"from\":\"open\",\"to\":\"approved\"},{\"from\":\"approved\",\"to\":\"shipped\"}]}}}"
+    },
+    {
       "a": "{\"items\":[{\"sku\":\"x\",\"q\":1},{\"sku\":\"y\",\"q\":2}]}",
       "agreed": "{\"items\":[{\"sku\":\"x\",\"q\":1},{\"sku\":\"y\",\"q\":2}]}",
       "b": "{\"items\":[{\"sku\":\"x\",\"q\":5}]}",
