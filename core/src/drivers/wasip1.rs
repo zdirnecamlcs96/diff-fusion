@@ -198,15 +198,21 @@ pub extern "C" fn df_transform_from_cif(
 pub extern "C" fn df_idempotency_key_hex(
     id_ptr: u32,
     id_len: u32,
+    target_ptr: u32,
+    target_len: u32,
     op_ptr: u32,
     op_len: u32,
+    version_ptr: u32,
+    version_len: u32,
     payload_ptr: u32,
     payload_len: u32,
 ) -> u64 {
     envelope((|| {
         idempotency_key_hex_impl(
             arg(id_ptr, id_len)?,
+            arg(target_ptr, target_len)?,
             arg(op_ptr, op_len)?,
+            arg(version_ptr, version_len)?,
             arg(payload_ptr, payload_len)?,
         )
     })())

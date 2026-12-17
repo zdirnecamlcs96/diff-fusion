@@ -29,5 +29,5 @@ export!(transform_from_cif, transform_from_cif_impl, (cif, schema, format_id));
 export!(
     idempotency_key_hex,
     idempotency_key_hex_impl,
-    (canonical_id, operation, payload)
+    (canonical_id, target_system, operation, expect_version, payload)
 );

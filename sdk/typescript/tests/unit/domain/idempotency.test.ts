@@ -268,13 +268,15 @@ describe("cross-language vectors", () => {
 
   for (const [i, vec] of vectors.entries()) {
     it(`vector #${i} [${vec.canonicalId} → ${vec.targetSystem} / ${vec.operation}] matches Rust hex`, () => {
-      expect(idempotencyKeyHex(
-          vec.canonicalId, "sys_b", vec.targetSystem, undefined, vec.operation,
+      expect(
+        idempotencyKeyHex(
+          vec.canonicalId,
+          vec.targetSystem,
+          vec.operation,
           vec.expectVersion ?? undefined,
           vec.payload,
-        )).toBe(
-        vec.expectedHex,
-      );
+        ),
+      ).toBe(vec.expectedHex);
     });
 
     it(`vector #${i} canonical payload JSON matches Rust serialisation`, () => {

@@ -1,8 +1,8 @@
 /**
  * Deterministic idempotency keys for pushes to external systems.
  *
- * `idempotencyKey(canonicalId, operation, payload)` is a pure function of its
- * inputs — no timestamps, no random IDs. When an adapter retries a push after
+ * `idempotencyKey(canonicalId, targetSystem, operation, expectVersion,
+ * payload)` is a pure function of its inputs — no timestamps, no random IDs. When an adapter retries a push after
  * a transient failure, the external system sees the same key and treats the
  * second attempt as a no-op instead of a duplicate record.
  *
@@ -12,14 +12,21 @@
  *
  * # Framing (must match Rust byte-for-byte)
  *
- * BLAKE3 is fed three length-prefixed fields, in order:
+ * BLAKE3 is fed, in order:
  *   1. `canonicalId` bytes (UTF-8)
- *   2. `operation` bytes (UTF-8)
- *   3. canonical JSON bytes of `payload` (UTF-8)
+ *   2. `targetSystem` bytes (UTF-8)
+ *   3. `operation` bytes (UTF-8)
+ *   4. `expectVersion`: one presence byte (0 = absent, 1 = present), then
+ *      the version bytes (UTF-8) when present
+ *   5. canonical JSON bytes of `payload` (UTF-8)
  *
- * Each field is prefixed with its byte length as a little-endian `u64` (8
- * bytes). Length-prefixing prevents boundary collisions like
+ * Each byte field is prefixed with its byte length as a little-endian `u64`
+ * (8 bytes). Length-prefixing prevents boundary collisions like
  * `("a", "bc", ...)` vs `("ab", "c", ...)`.
+ *
+ * The target system and expected version are inputs so a value flipping
+ * X -> Y -> X gets a fresh key on every real write (the version moves),
+ * while a retry of one write (same version) keeps its key.
  *
  * Canonical JSON is what Rust's `serde_json::to_string` produces on a
  * `BTreeMap`-backed `Value`: object keys sorted lexicographically, no extra
@@ -56,23 +63,40 @@ export function canonicalStringify(value: JsonValue): string {
  * - object-key reordering inside the payload (canonical serialisation)
  *
  * Sensitive to:
- * - any change in `canonicalId`, `operation`, or the canonical payload bytes
+ * - any change in `canonicalId`, `targetSystem`, `operation`,
+ *   `expectVersion`, or the canonical payload bytes
  */
 export function idempotencyKey(
   canonicalId: string,
+  targetSystem: string,
   operation: string,
+  expectVersion: string | undefined,
   payload: JsonValue,
 ): Uint8Array {
-  const hex = idempotencyKeyHex(canonicalId, operation, payload);
+  const hex = idempotencyKeyHex(
+    canonicalId,
+    targetSystem,
+    operation,
+    expectVersion,
+    payload,
+  );
   return Uint8Array.from(hex.match(/.{2}/g)!.map((b) => Number.parseInt(b, 16)));
 }
 
 /** Hex-encoded form of {@link idempotencyKey} — 64 lowercase hex chars. */
 export function idempotencyKeyHex(
   canonicalId: string,
+  targetSystem: string,
   operation: string,
+  expectVersion: string | undefined,
   payload: JsonValue,
 ): string {
-  return kernelIdempotencyKeyHex(canonicalId, operation, payload);
+  return kernelIdempotencyKeyHex(
+    canonicalId,
+    targetSystem,
+    operation,
+    expectVersion,
+    payload,
+  );
 }
 

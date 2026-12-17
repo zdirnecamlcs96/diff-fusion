@@ -232,7 +232,7 @@ mod tests {
     use serde_json::json;
 
     fn key(payload: &Value) -> [u8; 32] {
-        idempotency_key("PO-1", "upsert", payload)
+        idempotency_key("PO-1", "sys_a", "upsert", None, payload)
     }
 
     #[tokio::test]
@@ -276,8 +276,8 @@ mod tests {
     #[tokio::test]
     async fn new_idempotency_key_advances_version() {
         let a = TestMemoryAdapter::new("sys_a");
-        let k1 = idempotency_key("PO-1", "upsert", &json!({"total": 100}));
-        let k2 = idempotency_key("PO-1", "upsert", &json!({"total": 200}));
+        let k1 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 100}));
+        let k2 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 200}));
         let r1 = a
             .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k1)
             .await
@@ -298,8 +298,8 @@ mod tests {
     #[tokio::test]
     async fn stale_version_produces_stale_write_error() {
         let a = TestMemoryAdapter::new("sys_a");
-        let k1 = idempotency_key("PO-1", "upsert", &json!({"total": 100}));
-        let k2 = idempotency_key("PO-1", "upsert", &json!({"total": 200}));
+        let k1 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 100}));
+        let k2 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 200}));
         let _ = a
             .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k1)
             .await
@@ -321,7 +321,7 @@ mod tests {
     #[tokio::test]
     async fn expect_version_on_nonexistent_record_is_stale() {
         let a = TestMemoryAdapter::new("sys_a");
-        let k = idempotency_key("PO-1", "upsert", &json!({}));
+        let k = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({}));
         let err = a
             .upsert("purchase_order", "PO-1", &json!({}), Some("1"), &k)
             .await
@@ -332,7 +332,7 @@ mod tests {
     #[tokio::test]
     async fn fetch_roundtrips() {
         let a = TestMemoryAdapter::new("sys_a");
-        let k = idempotency_key("PO-1", "upsert", &json!({"total": 100}));
+        let k = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 100}));
         let r = a
             .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k)
             .await

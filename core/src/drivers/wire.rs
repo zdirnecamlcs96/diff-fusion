@@ -310,10 +310,22 @@ pub fn canonical_json_impl(doc: &str) -> Result<String, String> {
     serde_json::to_string(&parse("doc", doc)?).map_err(|e| e.to_string())
 }
 
-pub fn idempotency_key_hex_impl(id: &str, op: &str, payload: &str) -> Result<String, String> {
+/// `expect_version` is JSON: `null` when the push carries no expected
+/// version, otherwise a JSON string.
+pub fn idempotency_key_hex_impl(
+    id: &str,
+    target: &str,
+    op: &str,
+    expect_version: &str,
+    payload: &str,
+) -> Result<String, String> {
+    let expect_version: Option<String> =
+        serde_json::from_str(expect_version).map_err(|e| format!("expect_version: {e}"))?;
     Ok(crate::domain::idempotency::idempotency_key_hex(
         id,
+        target,
         op,
+        expect_version.as_deref(),
         &parse("payload", payload)?,
     ))
 }
@@ -368,10 +380,21 @@ mod tests {
 
     #[test]
     fn idempotency_matches_domain() {
-        let hex = idempotency_key_hex_impl("id1", "upsert", r#"{"x":1}"#).unwrap();
+        let payload = serde_json::from_str(r#"{"x":1}"#).unwrap();
+        let hex = idempotency_key_hex_impl("id1", "sys_b", "upsert", "null", r#"{"x":1}"#).unwrap();
         let expected = crate::domain::idempotency::idempotency_key_hex(
-            "id1", "upsert", &serde_json::from_str(r#"{"x":1}"#).unwrap());
+            "id1", "sys_b", "upsert", None, &payload);
         assert_eq!(hex, expected);
+
+        let hex = idempotency_key_hex_impl("id1", "sys_b", "upsert", r#""7""#, r#"{"x":1}"#).unwrap();
+        let expected = crate::domain::idempotency::idempotency_key_hex(
+            "id1", "sys_b", "upsert", Some("7"), &payload);
+        assert_eq!(hex, expected);
+    }
+
+    #[test]
+    fn idempotency_expect_version_must_be_json_string_or_null() {
+        assert!(idempotency_key_hex_impl("id1", "sys_b", "upsert", "7", "{}").is_err());
     }
 
     #[test]

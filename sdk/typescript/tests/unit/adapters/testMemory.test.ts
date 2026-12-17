@@ -5,7 +5,7 @@ import { SyncError } from "../../../src/domain/error.js";
 import type { JsonValue } from "../../../src/domain/types.js";
 
 function key(payload: JsonValue): Uint8Array {
-  return idempotencyKey("PO-1", "upsert", payload);
+  return idempotencyKey("PO-1", "sys_a", "upsert", undefined, payload);
 }
 
 describe("adapters/testMemory", () => {
@@ -42,8 +42,8 @@ describe("adapters/testMemory", () => {
 
   it("new idempotency key advances version", async () => {
     const a = new TestMemoryAdapter("sys_a");
-    const k1 = idempotencyKey("PO-1", "upsert", { total: 100 });
-    const k2 = idempotencyKey("PO-1", "upsert", { total: 200 });
+    const k1 = idempotencyKey("PO-1", "sys_a", "upsert", undefined, { total: 100 });
+    const k2 = idempotencyKey("PO-1", "sys_a", "upsert", undefined, { total: 200 });
     const r1 = await a.upsert("purchase_order", "PO-1", { total: 100 }, undefined, k1);
     const r2 = await a.upsert(
       "purchase_order",
@@ -57,8 +57,8 @@ describe("adapters/testMemory", () => {
 
   it("stale version produces StaleWrite error", async () => {
     const a = new TestMemoryAdapter("sys_a");
-    const k1 = idempotencyKey("PO-1", "upsert", { total: 100 });
-    const k2 = idempotencyKey("PO-1", "upsert", { total: 200 });
+    const k1 = idempotencyKey("PO-1", "sys_a", "upsert", undefined, { total: 100 });
+    const k2 = idempotencyKey("PO-1", "sys_a", "upsert", undefined, { total: 200 });
     await a.upsert("purchase_order", "PO-1", { total: 100 }, undefined, k1);
     await expect(
       a.upsert("purchase_order", "PO-1", { total: 200 }, "999", k2),
@@ -69,7 +69,7 @@ describe("adapters/testMemory", () => {
 
   it("expect_version on nonexistent record is stale", async () => {
     const a = new TestMemoryAdapter("sys_a");
-    const k = idempotencyKey("PO-1", "upsert", {});
+    const k = idempotencyKey("PO-1", "sys_a", "upsert", undefined, {});
     await expect(
       a.upsert("purchase_order", "PO-1", {}, "1", k),
     ).rejects.toSatisfy(
@@ -79,7 +79,7 @@ describe("adapters/testMemory", () => {
 
   it("fetch roundtrips", async () => {
     const a = new TestMemoryAdapter("sys_a");
-    const k = idempotencyKey("PO-1", "upsert", { total: 100 });
+    const k = idempotencyKey("PO-1", "sys_a", "upsert", undefined, { total: 100 });
     const r = await a.upsert("purchase_order", "PO-1", { total: 100 }, undefined, k);
     const { canonical, ref } = await a.fetch("purchase_order", r);
     expect(canonical).toEqual({ total: 100 });

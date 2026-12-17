@@ -343,12 +343,16 @@ export function kernelCanonicalJson(doc: JsonValue): string {
 
 export function kernelIdempotencyKeyHex(
   canonicalId: string,
+  targetSystem: string,
   operation: string,
+  expectVersion: string | undefined,
   payload: JsonValue,
 ): string {
   return wasm.idempotency_key_hex(
     canonicalId,
+    targetSystem,
     operation,
+    JSON.stringify(expectVersion ?? null),
     JSON.stringify(payload),
   );
 }

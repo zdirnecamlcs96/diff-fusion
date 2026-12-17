@@ -93,8 +93,8 @@ reviewing each field.
 
 From `core/src/domain/idempotency.rs`:
 
-> `idempotency_key(canonical_id, operation, payload)` is a pure function
-> of its inputs — no timestamps, no random IDs. When an adapter retries a
+> `idempotency_key(canonical_id, target_system, operation, expect_version,
+> payload)` is a pure function of its inputs — no timestamps, no random IDs. When an adapter retries a
 > push after a transient failure, the external system sees the same key
 > and treats the second attempt as a no-op instead of a duplicate record.
 >
@@ -104,7 +104,14 @@ From `core/src/domain/idempotency.rs`:
 > identically.
 >
 > Each field is length-prefixed before hashing so `("a", "bc", ...)` and
-> `("ab", "c", ...)` never collide.
+> `("ab", "c", ...)` never collide. The expected version is preceded by a
+> presence byte, so `None` and `Some("")` differ.
+
+The target system and the expected version are inputs because a key built
+only from the id, operation and payload repeats when a value flips
+X → Y → X: a vendor that remembers keys would drop the legitimate third
+write. The expected version moves after every write, so every real write
+gets a fresh key, while a retry of the same write keeps its key.
 
 The key is a 32-byte BLAKE3 hash. Every `SystemPort::upsert` also takes an
 `expect_version: Option<&str>` (`core/src/ports/system.rs`) — the

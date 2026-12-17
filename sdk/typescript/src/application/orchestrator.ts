@@ -285,7 +285,13 @@ export class Orchestrator {
     merged: JsonValue,
     freshRef: ExternalRef,
   ): Promise<void> {
-    const ik = idempotencyKey(canonicalId, "upsert", merged);
+    const ik = idempotencyKey(
+      canonicalId,
+      side.systemType(),
+      "upsert",
+      freshRef.version,
+      merged,
+    );
     await side.upsert(
       entityType,
       canonicalId,

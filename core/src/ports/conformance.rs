@@ -62,7 +62,7 @@ async fn assert_c1_preservation<P: SystemPort, R: RawAccess>(port: &P, raw: &R) 
         .await;
 
     let cif = json!({"shared": "new"});
-    let ik = idempotency_key(canonical_id, "upsert", &cif);
+    let ik = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif);
     port.upsert(entity_type, canonical_id, &cif, seeded.version.as_deref(), &ik)
         .await
         .expect("C1 preservation: upsert of a shared-only CIF document must succeed");
@@ -89,7 +89,7 @@ async fn assert_c2_version_guard<P: SystemPort>(port: &P) {
     let entity_type = "conformance_entity";
     let canonical_id = "conformance-c2";
     let cif = json!({"shared": "v1"});
-    let ik1 = idempotency_key(canonical_id, "upsert", &cif);
+    let ik1 = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif);
     let created = port
         .upsert(entity_type, canonical_id, &cif, None, &ik1)
         .await
@@ -97,7 +97,7 @@ async fn assert_c2_version_guard<P: SystemPort>(port: &P) {
 
     let stale = format!("stale-{}", created.version.as_deref().unwrap_or("none"));
     let cif2 = json!({"shared": "v2"});
-    let ik2 = idempotency_key(canonical_id, "upsert", &cif2);
+    let ik2 = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif2);
     let err = port
         .upsert(entity_type, canonical_id, &cif2, Some(&stale), &ik2)
         .await
@@ -119,7 +119,7 @@ async fn assert_c3_idempotency<P: SystemPort>(port: &P) {
     let entity_type = "conformance_entity";
     let canonical_id = "conformance-c3";
     let cif = json!({"shared": "same"});
-    let ik = idempotency_key(canonical_id, "upsert", &cif);
+    let ik = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif);
 
     let r1 = port
         .upsert(entity_type, canonical_id, &cif, None, &ik)

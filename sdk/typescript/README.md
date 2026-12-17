@@ -196,7 +196,7 @@ You can also declare policies as JSON via `MergePolicyRef` and build them with `
 
 **Ancestor store.** Durable record of "last known reconciled state", keyed by `(entityType, canonicalId)`. The cycle advances it **last**, after the push succeeds, so a crash between push and ancestor-commit means a retry re-does the same safe merge instead of losing history.
 
-**Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, operation, canonical-JSON payload)`. Retries produce the same key, so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
+**Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, targetSystem, operation, expectVersion, canonical-JSON payload)`. Retries of one write produce the same key, and every new write gets a new key because the expected version moves (so an X → Y → X flip is never dropped as a duplicate), so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
 
 ## API reference (key exports)
 
@@ -256,7 +256,7 @@ Port-local conventions live in [`CLAUDE.md`](./CLAUDE.md) — `.js` import speci
 
 The TS port commits to byte-identical output with Rust for:
 
-- `idempotencyKeyHex(canonicalId, operation, payload)` — the BLAKE3 digest of a length-prefixed, canonical-JSON framing.
+- `idempotencyKeyHex(canonicalId, targetSystem, operation, expectVersion, payload)` — the BLAKE3 digest of a length-prefixed, canonical-JSON framing.
 - `threeWayDiff` and `mergeField` — delegate to the same Rust-compiled WASM kernel every runtime shares, now checked against golden vectors on both success and error output, not just asserted by construction.
 - Filesystem ancestor filenames — the on-disk layout produced by `adapters/filesystemAncestor.ts`.
 

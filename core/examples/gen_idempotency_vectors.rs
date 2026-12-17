@@ -5,7 +5,9 @@
 //
 // The TS port (`ts/tests/unit/domain/idempotency.test.ts`) reads the resulting
 // JSON and asserts byte-identical output. Each vector is
-// `{ canonicalId, operation, payload, canonicalPayloadJson, expectedHex }`.
+// `{ canonicalId, targetSystem, operation, expectVersion, payload,
+//    canonicalPayloadJson, expectedHex }`; `expectVersion` is `null` when the
+// push carries no expected version.
 // `payload` is the structured value; `canonicalPayloadJson` is what Rust's
 // `serde_json::to_string` produced — the exact bytes fed into BLAKE3.
 //
@@ -22,12 +24,26 @@
 use diff_fusion::domain::idempotency::idempotency_key_hex;
 use serde_json::{Value, json};
 
+/// Target `sys_b`, no expected version — the common case.
 fn vec_entry(canonical_id: &str, operation: &str, payload: Value) -> Value {
+    vec_entry_full(canonical_id, "sys_b", operation, None, payload)
+}
+
+fn vec_entry_full(
+    canonical_id: &str,
+    target_system: &str,
+    operation: &str,
+    expect_version: Option<&str>,
+    payload: Value,
+) -> Value {
     let canonical_payload_json = serde_json::to_string(&payload).unwrap();
-    let expected_hex = idempotency_key_hex(canonical_id, operation, &payload);
+    let expected_hex =
+        idempotency_key_hex(canonical_id, target_system, operation, expect_version, &payload);
     json!({
         "canonicalId": canonical_id,
+        "targetSystem": target_system,
         "operation": operation,
+        "expectVersion": expect_version,
         "payload": payload,
         "canonicalPayloadJson": canonical_payload_json,
         "expectedHex": expected_hex,
@@ -283,6 +299,14 @@ fn main() {
         vec_entry("DIFF-ID-2", "upsert", json!({"x": 1})),
         vec_entry("DIFF-OP-1", "create", json!({"x": 1})),
         vec_entry("DIFF-OP-2", "delete", json!({"x": 1})),
+
+        // ─── Plan § 1.5: target system and expected version ────────────────
+        // X -> Y -> X: three distinct keys because the version moves.
+        vec_entry_full("FLIP", "sys_b", "upsert", Some("1"), json!({"status": "open"})),
+        vec_entry_full("FLIP", "sys_b", "upsert", Some("2"), json!({"status": "closed"})),
+        vec_entry_full("FLIP", "sys_b", "upsert", Some("3"), json!({"status": "open"})),
+        // Same write to the other system: different key.
+        vec_entry_full("FLIP", "sys_a", "upsert", Some("1"), json!({"status": "open"})),
     ];
 
     let out = Value::Array(vectors);

@@ -256,12 +256,19 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         merged: &Value,
         fresh_ref: &crate::ports::system::ExternalRef,
     ) -> Result<(), SyncError> {
-        let ik = idempotency_key(canonical_id, "upsert", merged);
+        let expect_version = fresh_ref.version.as_deref();
+        let ik = idempotency_key(
+            canonical_id,
+            side.system_type(),
+            "upsert",
+            expect_version,
+            merged,
+        );
         side.upsert(
             entity_type,
             canonical_id,
             merged,
-            fresh_ref.version.as_deref(),
+            expect_version,
             &ik,
         )
         .await?;

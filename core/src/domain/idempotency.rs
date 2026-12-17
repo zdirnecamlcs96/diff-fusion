@@ -1,7 +1,7 @@
 //! Idempotency keys for pushes to external systems.
 //!
-//! `idempotency_key(canonical_id, operation, payload)` is a pure function of
-//! its inputs — no timestamps, no random IDs. When an adapter retries a push
+//! `idempotency_key(canonical_id, target_system, operation, expect_version,
+//! payload)` is a pure function of its inputs — no timestamps, no random IDs. When an adapter retries a push
 //! after a transient failure, the external system sees the same key and
 //! treats the second attempt as a no-op instead of a duplicate record.
 //!
@@ -17,7 +17,16 @@
 //! identically.
 //!
 //! Each field is length-prefixed before hashing so
-//! `("a", "bc", ...)` and `("ab", "c", ...)` never collide.
+//! `("a", "bc", ...)` and `("ab", "c", ...)` never collide. The expected
+//! version is preceded by a presence byte, so `None` and `Some("")` differ.
+//!
+//! # Why the target system and expected version are inputs
+//!
+//! A key built only from `(canonical_id, operation, payload)` repeats when a
+//! value flips X -> Y -> X. A vendor that remembers keys then drops the
+//! third write as a duplicate. The expected version changes after every
+//! write, so each real write gets a fresh key, while a retry of the same
+//! write (same version) keeps its key.
 
 use blake3::Hasher;
 use serde_json::Value;
@@ -29,11 +38,28 @@ use serde_json::Value;
 /// - key reordering inside JSON objects (BTreeMap-backed `Map`)
 ///
 /// Sensitive to:
-/// - any change in `canonical_id`, `operation`, or the serialized payload
-pub fn idempotency_key(canonical_id: &str, operation: &str, payload: &Value) -> [u8; 32] {
+/// - any change in `canonical_id`, `target_system`, `operation`,
+///   `expect_version`, or the serialized payload
+pub fn idempotency_key(
+    canonical_id: &str,
+    target_system: &str,
+    operation: &str,
+    expect_version: Option<&str>,
+    payload: &Value,
+) -> [u8; 32] {
     let mut hasher = Hasher::new();
     write_field(&mut hasher, canonical_id.as_bytes());
+    write_field(&mut hasher, target_system.as_bytes());
     write_field(&mut hasher, operation.as_bytes());
+    match expect_version {
+        None => {
+            hasher.update(&[0]);
+        }
+        Some(v) => {
+            hasher.update(&[1]);
+            write_field(&mut hasher, v.as_bytes());
+        }
+    }
     let payload_str = serde_json::to_string(payload)
         .expect("serde_json::Value always serializes to string");
     write_field(&mut hasher, payload_str.as_bytes());
@@ -41,8 +67,20 @@ pub fn idempotency_key(canonical_id: &str, operation: &str, payload: &Value) -> 
 }
 
 /// Hex-encoded form of [`idempotency_key`] — 64 lowercase hex chars.
-pub fn idempotency_key_hex(canonical_id: &str, operation: &str, payload: &Value) -> String {
-    hex_lower(&idempotency_key(canonical_id, operation, payload))
+pub fn idempotency_key_hex(
+    canonical_id: &str,
+    target_system: &str,
+    operation: &str,
+    expect_version: Option<&str>,
+    payload: &Value,
+) -> String {
+    hex_lower(&idempotency_key(
+        canonical_id,
+        target_system,
+        operation,
+        expect_version,
+        payload,
+    ))
 }
 
 fn write_field(hasher: &mut Hasher, bytes: &[u8]) {

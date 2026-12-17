@@ -109,8 +109,15 @@ func (k *Kernel) TransformFromCIF(ctx context.Context, cif, schema []byte, forma
 	return k.call(ctx, "df_transform_from_cif", cif, schema, []byte(formatID))
 }
 
-func (k *Kernel) idempotencyKeyHex(ctx context.Context, canonicalID, operation string, payload []byte) (string, error) {
-	out, err := k.call(ctx, "df_idempotency_key_hex", []byte(canonicalID), []byte(operation), payload)
+// idempotencyKeyHex mirrors core/src/domain/idempotency.rs. A nil
+// expectVersion means the push carries no expected version.
+func (k *Kernel) idempotencyKeyHex(ctx context.Context, canonicalID, targetSystem, operation string, expectVersion *string, payload []byte) (string, error) {
+	version, err := json.Marshal(expectVersion)
+	if err != nil {
+		return "", err
+	}
+	out, err := k.call(ctx, "df_idempotency_key_hex",
+		[]byte(canonicalID), []byte(targetSystem), []byte(operation), version, payload)
 	return string(out), err
 }
 

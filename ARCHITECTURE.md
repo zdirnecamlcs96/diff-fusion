@@ -94,7 +94,7 @@ what it may depend on.
 src/
 ├─ domain/              Pure computation, no I/O, no async
 │  ├─ error.rs          SyncError { Transient, StaleWrite, Conflict }
-│  ├─ idempotency.rs    hash(canonical_id + op + payload) → [u8; 32]
+│  ├─ idempotency.rs    hash(id + target + op + expect_version + payload) → [u8; 32]
 │  ├─ compare.rs        Two-way JSON diff (inner primitive)
 │  ├─ diff/
 │  │  ├─ mod.rs
@@ -545,8 +545,10 @@ These are load-bearing. If a PR breaks any of them, flag it.
    confirmations, (4) commit ancestor. Any reordering causes silent
    drift — the next cycle believes state converged when it did not.
 5. **Every push carries a deterministic idempotency key.**
-   `hash(canonical_id + op + payload)`. Non-deterministic keys (timestamps,
-   random IDs) reintroduce the duplicate-record class of bug.
+   `hash(canonical_id + target_system + op + expect_version + payload)`.
+   Non-deterministic keys (timestamps, random IDs) reintroduce the
+   duplicate-record class of bug; leaving out the target or version makes
+   an X → Y → X flip reuse a key and lose the third write.
 6. **Every push uses optimistic concurrency.** `upsert` asserts the
    previous external version; mismatch → `StaleWrite` → restart cycle.
    Adapters without native OCC fake it with a read-before-write check.
@@ -683,7 +685,8 @@ infra that already provides serialisation guarantees.
 
 - Pure three-way diff, policy resolution, and push ordering.
 - **Deterministic idempotency keys** (`src/domain/idempotency.rs`) —
-  `hash(canonical_id + op + payload)` — so infrastructure can dedupe
+  `hash(canonical_id + target_system + op + expect_version + payload)` — so
+  infrastructure can dedupe
   replays without the library knowing how.
 - **Ancestor-last commit order**: compute → push to stale sides → wait for
   confirmations → commit ancestor. Any reordering breaks cycle coherence;

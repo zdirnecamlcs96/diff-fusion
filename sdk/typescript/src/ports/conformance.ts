@@ -69,7 +69,7 @@ async function assertC1Preservation(port: SystemPort, raw: RawAccess): Promise<v
   });
 
   const cif: JsonValue = { shared: "new" };
-  const ik = idempotencyKey(canonicalId, "upsert", cif);
+  const ik = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif);
   await port.upsert(entityType, canonicalId, cif, seeded.version, ik);
 
   const after = await raw.readRaw(entityType, canonicalId);
@@ -95,12 +95,12 @@ async function assertC2VersionGuard(port: SystemPort): Promise<void> {
   const entityType = "conformance_entity";
   const canonicalId = "conformance-c2";
   const cif: JsonValue = { shared: "v1" };
-  const ik1 = idempotencyKey(canonicalId, "upsert", cif);
+  const ik1 = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif);
   const created = await port.upsert(entityType, canonicalId, cif, undefined, ik1);
 
   const stale = `stale-${created.version ?? "none"}`;
   const cif2: JsonValue = { shared: "v2" };
-  const ik2 = idempotencyKey(canonicalId, "upsert", cif2);
+  const ik2 = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif2);
 
   let threw: unknown;
   try {
@@ -130,7 +130,7 @@ async function assertC3Idempotency(port: SystemPort): Promise<void> {
   const entityType = "conformance_entity";
   const canonicalId = "conformance-c3";
   const cif: JsonValue = { shared: "same" };
-  const ik = idempotencyKey(canonicalId, "upsert", cif);
+  const ik = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif);
 
   const r1 = await port.upsert(entityType, canonicalId, cif, undefined, ik);
   const r2 = await port.upsert(entityType, canonicalId, cif, undefined, ik);

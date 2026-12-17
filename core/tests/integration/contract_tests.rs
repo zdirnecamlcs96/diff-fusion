@@ -34,7 +34,7 @@ async fn find_returns_none_for_missing<P: SystemPort>(port: &P) {
 
 async fn upsert_then_find<P: SystemPort>(port: &P) {
     let payload = json!({"contract_field": "found"});
-    let k = idempotency_key("contract_id_1", "upsert", &payload);
+    let k = idempotency_key("contract_id_1", "contract_sys", "upsert", None, &payload);
     let inserted = port
         .upsert("contract_entity", "contract_id_1", &payload, None, &k)
         .await
@@ -54,7 +54,7 @@ async fn upsert_then_find<P: SystemPort>(port: &P) {
 
 async fn fetch_roundtrips_canonical<P: SystemPort>(port: &P) {
     let payload = json!({"x": 42});
-    let k = idempotency_key("contract_id_fetch", "upsert", &payload);
+    let k = idempotency_key("contract_id_fetch", "contract_sys", "upsert", None, &payload);
     let r = port
         .upsert("contract_entity", "contract_id_fetch", &payload, None, &k)
         .await
@@ -64,7 +64,7 @@ async fn fetch_roundtrips_canonical<P: SystemPort>(port: &P) {
 }
 
 async fn expect_version_on_missing_record_is_stale<P: SystemPort>(port: &P) {
-    let k = idempotency_key("contract_id_no_record", "upsert", &json!({}));
+    let k = idempotency_key("contract_id_no_record", "contract_sys", "upsert", None, &json!({}));
     let err = port
         .upsert(
             "contract_entity",

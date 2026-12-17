@@ -42,6 +42,6 @@ describe("idempotencyKeyHex ~2KB payload", () => {
   const payload = doc(40) as unknown as JsonValue;
 
   bench("kernel (wasm)", () => {
-    idempotencyKeyHex("entity-123", "sync", payload);
+    idempotencyKeyHex("entity-123", "sys_b", "sync", undefined, payload);
   });
 });

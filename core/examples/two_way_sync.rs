@@ -117,8 +117,9 @@ async fn update(port: &TestMemoryAdapter, new_value: serde_json::Value) {
         .await
         .unwrap()
         .expect("seeded entity");
-    let ik = idempotency_key(PO_ID, "upsert", &new_value);
-    port.upsert(ENTITY, PO_ID, &new_value, current.version.as_deref(), &ik)
+    let version = current.version.as_deref();
+    let ik = idempotency_key(PO_ID, port.system_type(), "upsert", version, &new_value);
+    port.upsert(ENTITY, PO_ID, &new_value, version, &ik)
         .await
         .unwrap();
 }

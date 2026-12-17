@@ -39,7 +39,7 @@ export function runContractSuite(
     it("upsert then find returns the ref created by upsert", async () => {
       const port = makeAdapter();
       const payload = { contract_field: "found" };
-      const k = idempotencyKey("contract_id_1", "upsert", payload);
+      const k = idempotencyKey("contract_id_1", "contract_sys", "upsert", undefined, payload);
       const inserted = await port.upsert(
         "contract_entity",
         "contract_id_1",
@@ -63,7 +63,7 @@ export function runContractSuite(
     it("fetch round-trips the canonical payload", async () => {
       const port = makeAdapter();
       const payload = { x: 42 };
-      const k = idempotencyKey("contract_id_fetch", "upsert", payload);
+      const k = idempotencyKey("contract_id_fetch", "contract_sys", "upsert", undefined, payload);
       const r = await port.upsert(
         "contract_entity",
         "contract_id_fetch",
@@ -78,7 +78,7 @@ export function runContractSuite(
     it("expectVersion on a missing record is a stale write", async () => {
       const port = makeAdapter();
       const payload = {};
-      const k = idempotencyKey("contract_id_no_record", "upsert", payload);
+      const k = idempotencyKey("contract_id_no_record", "contract_sys", "upsert", undefined, payload);
       await expect(
         port.upsert(
           "contract_entity",
