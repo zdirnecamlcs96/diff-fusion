@@ -22,6 +22,7 @@ config.
 | `SyncCycleLegacy.tla` | The cycle on `dev` before § 1.2: one ancestor, advanced after every push succeeds |
 | `SyncCycle.tla` | The § 1.2 cycle: `agreed`, per-side `base`, per-side `pending`, `seq`; an Additive field `c` and an `OwnedBy(A)` field `o` |
 | `BatchLease.tla` | § 3.4 lease with fencing tokens; runners may pause and lose the lease |
+| `CreateLink.tla` | § 3.3 create without duplicates: `PendingCreateB` link row, lookup on B, create; a timed-out create may land after the next lookup |
 
 `SyncCycle.tla` knobs: `Capability` (`Strong` = a push checks the expected
 version, `None` = it does not), `EchoMode` (how the cycle decides a pending
@@ -43,6 +44,8 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `SyncCycle_StateLast` | `NoDoubleApply` violated | violated | — | < 1 s |
 | `BatchLease` | `SingleCommitter`, `TokensIncrease` hold (3 runners) | holds | 48,340 | < 1 s |
 | `BatchLease_HighestSeen` | `SingleCommitter` violated | violated | — | < 1 s |
+| `CreateLink` | `NoDuplicate`, `LinkedExists` hold (B keys records by a unique external id) | holds | 36 | < 1 s |
+| `CreateLink_NoUniqueId` | `NoDuplicate` violated: a late create adds a second record | violated | — | < 1 s |
 
 Bounds differ from plan § 0.4 (2 runners × 3 edits × 2 failures in one
 config). That configuration passed 13M states with no violation but did

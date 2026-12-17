@@ -47,6 +47,8 @@ interface StoredEntity {
   lastIdempotencyKey: Uint8Array | undefined;
   /** `writeSeq` at the last write; drives `listChangedSince`. */
   modifiedSeq: number;
+  /** A tombstone: listed as deleted, invisible otherwise. */
+  deleted?: boolean;
 }
 
 function keyEquals(a: Uint8Array, b: Uint8Array): boolean {
@@ -110,6 +112,7 @@ export class TestMemoryAdapter implements BatchSystemPort {
   private recentCalls: number[] = [];
   private calls = 0;
   private readonly failingUpserts = new Set<string>();
+  private readonly timingOutUpserts = new Set<string>();
   private batchSize = 1;
   private latencyMs = 0;
   private rateLimit: number | undefined;
@@ -180,9 +183,29 @@ export class TestMemoryAdapter implements BatchSystemPort {
     for (const id of canonicalIds) this.failingUpserts.add(id);
   }
 
-  /** Undo `failUpsertsFor`. */
+  /** Make `upsert` apply the write, then fail (a timeout after the write landed). */
+  timeoutUpsertsFor(canonicalIds: readonly string[]): void {
+    for (const id of canonicalIds) this.timingOutUpserts.add(id);
+  }
+
+  /** Undo `failUpsertsFor` and `timeoutUpsertsFor`. */
   clearInjectedFailures(): void {
     this.failingUpserts.clear();
+    this.timingOutUpserts.clear();
+  }
+
+  /** A user deletes a record (no API call). It is listed as deleted. */
+  deleteRecord(entityType: string, canonicalId: string): void {
+    this.deleteNow(entityType, canonicalId);
+  }
+
+  private deleteNow(entityType: string, canonicalId: string): void {
+    const externalId = getNested(this.canonicalIndex, entityType, canonicalId);
+    const e = externalId === undefined ? undefined : getNested(this.entities, entityType, externalId);
+    if (e === undefined) throw SyncError.transient(`entity not found: ${entityType}/${canonicalId}`);
+    this.canonicalIndex.get(entityType)?.delete(canonicalId);
+    e.deleted = true;
+    e.modifiedSeq = this.writeSeq += 1;
   }
 
   /** Simulated API calls so far. */
@@ -286,6 +309,14 @@ export class TestMemoryAdapter implements BatchSystemPort {
     return { items, nextCursor, hasMore };
   }
 
+  async deleteMany(entityType: string, refs: readonly ExternalRef[]) {
+    return this.chunked(refs, async (ref) => {
+      const cid = getNested(this.canonicalOf, entityType, ref.externalId);
+      if (cid === undefined) throw SyncError.transient(`entity not found: ${ref.externalId}`);
+      this.deleteNow(entityType, cid);
+    });
+  }
+
   async fetchMany(entityType: string, refs: readonly ExternalRef[]) {
     return this.chunked(refs, async (ext) => {
       const { canonical, ref } = this.fetchNow(entityType, ext);
@@ -326,12 +357,13 @@ export class TestMemoryAdapter implements BatchSystemPort {
       canonicalId: getNested(this.canonicalOf, entityType, e.externalId),
       canonical: e.canonical,
       extRef: this.makeRef(e.externalId, e.version),
+      ...(e.deleted === true ? { deleted: true } : {}),
     };
   }
 
   private fetchNow(entityType: string, ext: ExternalRef): { canonical: JsonValue; ref: ExternalRef } {
     const e = getNested(this.entities, entityType, ext.externalId);
-    if (e === undefined) {
+    if (e === undefined || e.deleted === true) {
       throw SyncError.transient(`entity not found: ${entityType}/${ext.externalId}`);
     }
     return { canonical: e.canonical, ref: this.makeRef(e.externalId, e.version) };
@@ -421,6 +453,9 @@ export class TestMemoryAdapter implements BatchSystemPort {
     setNested(this.entities, entityType, externalId, stored);
 
     this.appliedKeys.add(Buffer.from(idempotencyKey).toString("hex"));
+    if (this.timingOutUpserts.has(canonicalId)) {
+      throw SyncError.transient(`injected timeout for ${canonicalId} (the write landed)`);
+    }
     return { extRef: this.makeRef(externalId, version) };
   }
 

@@ -66,6 +66,8 @@ import {
   fenceOk,
   LeaseLost,
   type LeaseRow,
+  type Link,
+  type LinkEntry,
   type Pending,
   SyncState,
 } from "../ports/ancestor.js";
@@ -76,6 +78,17 @@ const cursorSchema = z
   .nullable()
   .transform((c) => (c === null ? undefined : { opaque: c.opaque, readStartedAtMs: c.read_started_at_ms }));
 const checkpointSchema = z.object({ a: cursorSchema, b: cursorSchema, retry: z.array(z.string()) });
+
+const linkSchema = z
+  .object({
+    a_id: z.string().nullable(),
+    b_id: z.string().nullable(),
+    status: z.enum(["PendingCreateA", "PendingCreateB", "Linked", "Deleted"]),
+    seq: z.number(),
+  })
+  .transform(
+    (l): Link => ({ aId: l.a_id ?? undefined, bId: l.b_id ?? undefined, status: l.status, seq: l.seq }),
+  );
 
 const leaseRowSchema = z
   .object({ token: z.number(), expires_at_ms: z.number() })
@@ -188,6 +201,58 @@ export class FilesystemAncestorStore implements AncestorStore {
       undefined,
       row?.token === token ? { token, expiresAtMs: 0 } : row,
     ]);
+  }
+
+  /** Links live in `<root>/__links/<entity>/<hash>.json`, like the states. */
+  private linkPath(key: AncestorKey): string {
+    return join(this.root, "__links", sanitize(key.entityType), `${hashId(key.canonicalId)}.json`);
+  }
+
+  async getLinks(keys: readonly AncestorKey[]): Promise<(Link | undefined)[]> {
+    return Promise.all(keys.map((k) => this.readLink(k)));
+  }
+
+  private async readLink(key: AncestorKey): Promise<Link | undefined> {
+    try {
+      return linkSchema.parse(JSON.parse((await readFile(this.linkPath(key))).toString("utf8")));
+    } catch (e) {
+      if (isNotFound(e)) return undefined;
+      throw wrapIo(e);
+    }
+  }
+
+  /** The lease lock is held for the whole batch, as in `compareAndPutMany`. */
+  async compareAndPutLinks(entries: readonly LinkEntry[], fence: Fence): Promise<CasResult[]> {
+    return this.withLease(fence.name, async (row) => {
+      if (!fenceOk(row, fence)) {
+        return [entries.map(() => ({ ok: false, error: new LeaseLost(fence.name) })), row];
+      }
+      const out: CasResult[] = [];
+      for (const { key, expectedSeq, link } of entries) {
+        const path = this.linkPath(key);
+        await ensureParent(path);
+        const release = await acquireLock(path);
+        try {
+          const actual = (await this.readLink(key))?.seq;
+          if (actual !== expectedSeq) {
+            out.push({ ok: false, error: new AncestorStoreConflict(expectedSeq, actual) });
+            continue;
+          }
+          await writeAtomic(path, {
+            entity_type: key.entityType,
+            canonical_id: key.canonicalId,
+            a_id: link.aId ?? null,
+            b_id: link.bId ?? null,
+            status: link.status,
+            seq: link.seq,
+          });
+          out.push({ ok: true });
+        } finally {
+          await release();
+        }
+      }
+      return [out, row];
+    });
   }
 
   /** `<root>/__checkpoints/<name>.json`, written under the fence's lease lock. */

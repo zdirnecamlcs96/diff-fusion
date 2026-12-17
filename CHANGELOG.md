@@ -15,6 +15,13 @@ Plan PRs 10–16 (batch sync).
 
 ### Added
 
+- **Create, link and delete in batch runs (plan 3.3).** Link table on the
+  store (`getLinks`, `compareAndPutLinks`; filesystem: `__links/`),
+  checked by `assertLinkStoreContract`. `FetchedRecord.deleted`, optional
+  `BatchSystemPort.deleteMany`, `DeletePolicy` (`Escalate` default,
+  `Propagate`, `Ignore`) and `dependsOn` in `BatchOrchestratorConfig`.
+  `TestMemoryAdapter.deleteRecord` and `timeoutUpsertsFor`. TLA+:
+  `spec/tla/CreateLink.tla`.
 - **Batch orchestrator, TypeScript (plan 3.1, 3.2, 3.4).**
   `BatchOrchestrator.runBatch(entityType, ChangedSince | Ids)` returns a
   `BatchReport`. New `RateLimiter` port with a default

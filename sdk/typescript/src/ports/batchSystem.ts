@@ -30,6 +30,8 @@ export interface FetchedRecord {
   readonly canonicalId: string | undefined;
   readonly canonical: JsonValue;
   readonly extRef: ExternalRef;
+  /** A listing reports a deleted record with `deleted: true` (plan § 3.3). */
+  readonly deleted?: boolean;
 }
 
 /** Where a listing resumes. Opaque to callers; store it between runs. */
@@ -80,6 +82,8 @@ export interface BatchSystemPort extends SystemPort {
   upsertMany(entityType: string, items: readonly UpsertItem[]): Promise<ItemResult<UpsertOutcome>[]>;
   /** Vendor batch limit, e.g. 100 or 200 records per call. */
   maxBatchSize(): number;
+  /** Delete many records (`DeletePolicy` `Propagate`). Optional. */
+  deleteMany?(entityType: string, refs: readonly ExternalRef[]): Promise<ItemResult<void>[]>;
 }
 
 /** Run `f`; a thrown `SyncError` becomes that item's error. */

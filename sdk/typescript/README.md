@@ -220,7 +220,7 @@ const report = await new BatchOrchestrator({
 // { lease, seen, noop, synced, escalated, failed, apiCalls: { a, b }, durationMs }
 ```
 
-Records missing on one side are reported as failed until create and link ship (plan § 3.3). See `docs/concepts.md` "Batch runs".
+Records on one side only are created on the other and linked (no duplicates if the adapter stores the canonical id in a unique external-id field). Deletes follow `deletePolicy` (`"Escalate"` by default; `"Propagate"`, `"Ignore"`). `dependsOn` orders creates parent-first. See `docs/concepts.md` "Batch runs".
 
 ## API reference (key exports)
 

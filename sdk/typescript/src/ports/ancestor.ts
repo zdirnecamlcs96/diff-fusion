@@ -198,6 +198,28 @@ export interface Checkpoint {
   readonly retry: readonly string[];
 }
 
+/**
+ * A record's link between the sides (plan § 3.3). `PendingCreateX`: a
+ * create on side X was started and may have landed. `Deleted`: a tombstone;
+ * the record is never re-created from the surviving side.
+ */
+export type LinkStatus = "PendingCreateA" | "PendingCreateB" | "Linked" | "Deleted";
+
+export interface Link {
+  readonly aId: string | undefined;
+  readonly bId: string | undefined;
+  readonly status: LinkStatus;
+  /** Bumped by every write; `compareAndPutLinks` checks it. */
+  readonly seq: number;
+}
+
+/** One write of `compareAndPutLinks`. */
+export interface LinkEntry {
+  readonly key: AncestorKey;
+  readonly expectedSeq: number | undefined;
+  readonly link: Link;
+}
+
 /** One write of `compareAndPutMany`. */
 export interface CasEntry {
   readonly key: AncestorKey;
@@ -248,6 +270,10 @@ export interface AncestorStore {
   renewLease?(name: string, token: number, ttlMs: number, nowMs: number): Promise<boolean>;
   /** Give the lease up early if `token` still holds it. */
   releaseLease?(name: string, token: number): Promise<void>;
+  /** One link per key, in order (plan § 3.3). */
+  getLinks?(keys: readonly AncestorKey[]): Promise<(Link | undefined)[]>;
+  /** `compareAndPutMany` for links: positional, fenced, CAS on `seq`. */
+  compareAndPutLinks?(entries: readonly LinkEntry[], fence: Fence): Promise<CasResult[]>;
   getCheckpoint?(name: string): Promise<Checkpoint | undefined>;
   /** Save the checkpoint; throws `LeaseLost` unless `fence` is current. */
   putCheckpoint?(name: string, checkpoint: Checkpoint, fence: Fence): Promise<void>;

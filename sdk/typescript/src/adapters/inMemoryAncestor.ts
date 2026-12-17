@@ -24,6 +24,8 @@ import {
   fenceOk,
   LeaseLost,
   type LeaseRow,
+  type Link,
+  type LinkEntry,
   type SyncState,
 } from "../ports/ancestor.js";
 
@@ -34,6 +36,7 @@ export class InMemoryAncestorStore implements AncestorStore {
   private readonly entries = new Map<string, SyncState>();
   private readonly leases = new Map<string, LeaseRow>();
   private readonly checkpoints = new Map<string, Checkpoint>();
+  private readonly links = new Map<string, Link>();
 
   // Copies in and out, like a real store: a caller mutating a state it got
   // or put must not change what is stored.
@@ -93,6 +96,24 @@ export class InMemoryAncestorStore implements AncestorStore {
     if (!fenceOk(row, { name, token, nowMs })) return false;
     this.leases.set(name, { token, expiresAtMs: nowMs + ttlMs });
     return true;
+  }
+
+  async getLinks(keys: readonly AncestorKey[]): Promise<(Link | undefined)[]> {
+    return keys.map((k) => this.links.get(composite(k)));
+  }
+
+  async compareAndPutLinks(entries: readonly LinkEntry[], fence: Fence): Promise<CasResult[]> {
+    if (!fenceOk(this.leases.get(fence.name), fence)) {
+      return entries.map(() => ({ ok: false, error: new LeaseLost(fence.name) }));
+    }
+    return entries.map(({ key, expectedSeq, link }): CasResult => {
+      const actual = this.links.get(composite(key))?.seq;
+      if (actual !== expectedSeq) {
+        return { ok: false, error: new AncestorStoreConflict(expectedSeq, actual) };
+      }
+      this.links.set(composite(key), link);
+      return { ok: true };
+    });
   }
 
   async getCheckpoint(name: string): Promise<Checkpoint | undefined> {

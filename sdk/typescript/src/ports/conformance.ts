@@ -379,3 +379,48 @@ export async function assertBatchStoreContract(store: AncestorStore): Promise<vo
   }
   if (!rejected) fail("S10: a stale token cannot save a checkpoint");
 }
+
+/**
+ * Link table rules (plan § 3.3): `getLinks` and `compareAndPutLinks` are
+ * positional, CAS on `seq`, and refuse a stale fence.
+ */
+export async function assertLinkStoreContract(store: AncestorStore): Promise<void> {
+  const fail = (msg: string): never => {
+    throw new Error(`link store contract: ${msg}`);
+  };
+  const { getLinks, compareAndPutLinks, acquireLease } = store;
+  if (!getLinks || !compareAndPutLinks || !acquireLease) {
+    return fail("the store must implement getLinks, compareAndPutLinks and leases");
+  }
+  const k = (id: string) => new AncestorKey("link_contract", id);
+  const token = (await acquireLease.call(store, "LL", 1000, 0)) ?? fail("L1: lease granted");
+  const fence = { name: "LL", token, nowMs: 1 };
+  const pending = { aId: "A-1", bId: undefined, status: "PendingCreateB", seq: 1 } as const;
+  const put1 = await compareAndPutLinks.call(store, [{ key: k("1"), expectedSeq: undefined, link: pending }], fence);
+  if (!put1[0]!.ok) fail("L1: a new link is written");
+  const got = await getLinks.call(store, [k("missing"), k("1")]);
+  if (got[0] !== undefined) fail("L1: a missing link is undefined");
+  if (JSON.stringify(got[1]) !== JSON.stringify(pending)) fail("L1: the link round-trips");
+
+  const linked = { aId: "A-1", bId: "B-7", status: "Linked", seq: 2 } as const;
+  const res = await compareAndPutLinks.call(
+    store,
+    [
+      { key: k("1"), expectedSeq: undefined, link: linked },
+      { key: k("1"), expectedSeq: 1, link: linked },
+    ],
+    fence,
+  );
+  const r0 = res[0]!;
+  if (r0.ok || !(r0.error instanceof AncestorStoreConflict)) fail("L2: a stale seq conflicts");
+  if (!res[1]!.ok) fail("L2: the current seq writes");
+  if ((await getLinks.call(store, [k("1")]))[0]?.status !== "Linked") fail("L2: the write is kept");
+
+  const stale = await compareAndPutLinks.call(
+    store,
+    [{ key: k("2"), expectedSeq: undefined, link: pending }],
+    { name: "LL", token: token + 1, nowMs: 2 },
+  );
+  const s0 = stale[0]!;
+  if (s0.ok || !(s0.error instanceof LeaseLost)) fail("L3: a stale token is rejected");
+}

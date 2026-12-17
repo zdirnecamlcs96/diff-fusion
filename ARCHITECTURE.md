@@ -341,7 +341,11 @@ Each step carries a `// TLA+:` comment naming its action in
 `compareAndPutMany(entries, fence)`, the lease methods
 (`acquireLease`/`renewLease`/`releaseLease`, increasing fencing tokens) and
 checkpoints. All of them are checked by `assertBatchStoreContract`.
-`RateLimiter` is a port; `TokenBucketRateLimiter` is the default. The Rust
+`RateLimiter` is a port; `TokenBucketRateLimiter` is the default. Create,
+link and delete (plan § 3.3) add a link table (`getLinks`,
+`compareAndPutLinks`, `assertLinkStoreContract`), `deleted` on listed
+records, optional `BatchSystemPort.deleteMany` and `DeletePolicy`. The
+create protocol is model-checked in `spec/tla/CreateLink.tla`. The Rust
 port follows in PR 14.
 
 ## § 05 — Data flow · three-way diff

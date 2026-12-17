@@ -93,6 +93,11 @@ describe("create, link and delete (plan 3.3)", () => {
     expect(second.failed).toEqual([]);
     expect(await count(b)).toBe(1);
     expect((await store.getLinks([new AncestorKey(ET, "po-4")]))[0]?.status).toBe("Linked");
+    // The link comes with a sync state, so a later edit on B syncs to A.
+    expect((await store.get(new AncestorKey(ET, "po-4")))?.agreed).toEqual({ qty: 4 });
+    await b.upsert(ET, "po-4", { kind: "Patch", changes: [["qty", 5]] }, undefined, new Uint8Array(32).fill(4));
+    await run();
+    expect(await doc(a, "po-4")).toEqual({ qty: 5 });
   });
 
   it("depends_on: parents are created first; a child of a failed parent waits", async () => {

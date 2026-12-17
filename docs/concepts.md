@@ -182,9 +182,31 @@ uses the stored cursors, or `{ kind: "Ids", ids }`.
 `BatchReport` gives `seen`, `noop`, `synced`, `escalated`, `failed` (ids),
 `apiCalls` per side and `durationMs`.
 
+**Create, link and delete (plan § 3.3).** The store keeps a link per
+record: `{ aId, bId, status }`. `status` is one of `PendingCreateA`,
+`PendingCreateB`, `Linked` or `Deleted`. Listings report deleted records
+with `deleted: true`.
+- **On both sides, no link:** the run links the record and writes its
+  sync state.
+- **On one side only, never linked:** the run writes `PendingCreateX`
+  (fenced compare-and-swap) before it calls the vendor. Then it creates
+  the record with `upsertMany` and links it. A create is retried only on
+  `RateLimited`. After a timeout the link stays pending, and the next
+  run's lookup by canonical id finds the record if it landed. This relies
+  on the adapter storing the canonical id in a unique external-id field:
+  then a late create updates the record and does not add a second one
+  (`spec/tla/CreateLink.tla`, including the counterexample without that
+  field).
+- **`dependsOn(entityType, id, value)`:** a create waits until each record
+  it returns is `Linked`. Parents created in the same run count. A child
+  whose parent failed waits for a later run.
+- **Linked, now missing on one side:** `DeletePolicy` decides (default
+  `Escalate`). `Propagate` deletes the record on the other side
+  (`deleteMany`), then writes the tombstone. `Ignore` and `Escalate`
+  write the tombstone and keep the survivor; `Escalate` also counts it in
+  `escalated`. A `Deleted` record is never re-created.
+
 Limits in this version:
-- A record missing on one side is reported as failed. Create, link and
-  delete come with plan § 3.3.
 - Unresolved conflicts block the record and are counted in `escalated`.
   They are not written to the escalation queue.
 - The lease makes the batch runner the only writer of its entity type's

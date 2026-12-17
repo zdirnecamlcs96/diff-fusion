@@ -7,13 +7,15 @@
  * before either vendor is written; a write that fails afterwards stays
  * pending and the next run confirms or retries it (spec/tla/SyncCycle.tla).
  *
- * Not in this version (PR 13): creating records missing on one side,
- * links, `depends_on` and deletes. A record missing on a side is reported
- * as failed. Unresolved conflicts block the record (`BlockEntity`) and are
- * counted in `escalated`; they are not written to an escalation queue.
+ * Create, link and delete (plan § 3.3): a record on one side only is
+ * created on the other, without duplicates, and linked; a deleted record
+ * follows the `DeletePolicy`. Unresolved conflicts block the record
+ * (`BlockEntity`) and are counted in `escalated`; they are not written to an
+ * escalation queue.
  */
 
 import { SyncError } from "../domain/error.js";
+import { idempotencyKey } from "../domain/idempotency.js";
 import type { JsonValue } from "../domain/types.js";
 import { type DecideBatchItem, kernelDecideBatch } from "../kernel.js";
 import {
@@ -23,6 +25,9 @@ import {
   type Checkpoint,
   type Fence,
   LeaseLost,
+  type Link,
+  type LinkEntry,
+  type LinkStatus,
   type Pending,
   SyncState,
 } from "../ports/ancestor.js";
@@ -41,6 +46,14 @@ import {
 } from "../ports/rateLimiter.js";
 import type { ExternalRef, UpsertOutcome } from "../ports/system.js";
 import { echoCheck, newPending, normalize, payloadFor, same, sameContent } from "./orchestrator.js";
+
+/**
+ * What to do when a linked record is deleted on one side (plan § 3.3).
+ * In every case its link becomes a `Deleted` tombstone and it is never
+ * re-created. `Propagate` also deletes it on the other side (the port
+ * needs `deleteMany`); `Escalate` counts it in `escalated`.
+ */
+export type DeletePolicy = "Propagate" | "Ignore" | "Escalate";
 
 export type BatchInput = { kind: "ChangedSince" } | { kind: "Ids"; ids: readonly string[] };
 
@@ -70,6 +83,14 @@ export interface BatchOrchestratorConfig {
   readonly concurrency?: number;
   /** Default 60 s. */
   readonly leaseTtlMs?: number;
+  /** Default `Escalate`. */
+  readonly deletePolicy?: DeletePolicy;
+  /**
+   * Records that must exist on the target side before this one is created
+   * there (plan § 3.3 `depends_on`). Parents are created first; a record
+   * whose parent is not `Linked` waits for a later run.
+   */
+  readonly dependsOn?: (entityType: string, canonicalId: string, value: JsonValue) => AncestorKey[];
   /** Test hooks. `afterCommit` runs after the decisions are committed. */
   readonly hooks?: { readonly afterCommit?: () => void | Promise<void> };
 }
@@ -99,7 +120,18 @@ interface Committed {
   readonly push: Record<Side, Pending | undefined>;
 }
 
+interface Create {
+  readonly cid: string;
+  readonly i: number;
+  readonly to: Side;
+  readonly source: FetchedRecord;
+  readonly parents: AncestorKey[];
+}
+
 const SIDES: readonly Side[] = ["a", "b"];
+const other = (s: Side): Side => (s === "a" ? "b" : "a");
+const pendingCreate = (s: Side): LinkStatus => (s === "a" ? "PendingCreateA" : "PendingCreateB");
+const linkKey = (k: AncestorKey) => `${k.entityType}\x00${k.canonicalId}`;
 const DECIDE_CHUNK = 1000;
 
 export class BatchOrchestrator {
@@ -174,21 +206,31 @@ export class BatchOrchestrator {
 
     // ---- 1. Collect (plan § 3.1) ----
     const views: Record<Side, Map<string, FetchedRecord>> = { a: new Map(), b: new Map() };
+    // Records a side reported deleted, or does not have.
+    const gone: Record<Side, Set<string>> = { a: new Set(), b: new Set() };
     let ids: string[];
     let cursors: Record<Side, Cursor | undefined> | undefined;
     if (input.kind === "ChangedSince") {
       const checkpoint = await store.getCheckpoint(checkpointName);
       cursors = {
-        a: await this.listAll(et, "a", checkpoint?.a, views.a),
-        b: await this.listAll(et, "b", checkpoint?.b, views.b),
+        a: await this.listAll(et, "a", checkpoint?.a, views.a, gone.a),
+        b: await this.listAll(et, "b", checkpoint?.b, views.b, gone.b),
       };
-      ids = [...new Set([...views.a.keys(), ...views.b.keys(), ...(checkpoint?.retry ?? [])])];
+      ids = [
+        ...new Set([
+          ...views.a.keys(),
+          ...views.b.keys(),
+          ...gone.a,
+          ...gone.b,
+          ...(checkpoint?.retry ?? []),
+        ]),
+      ];
     } else {
       ids = [...new Set(input.ids)];
     }
     // TLA+: ReadA / ReadB, for records the listing did not return.
     for (const s of SIDES) {
-      for (const cid of await this.fetchMissing(et, s, ids, views[s])) failed.add(cid);
+      for (const cid of await this.fetchMissing(et, s, ids, views[s], gone[s])) failed.add(cid);
     }
     await renew();
     // TLA+: ReadState. Read after the listing, because the listing decides
@@ -198,17 +240,64 @@ export class BatchOrchestrator {
     // do not run `Orchestrator` cycles on the same entity type meanwhile.
     const keys = ids.map((cid) => new AncestorKey(et, cid));
     const stored = await store.getMany(keys);
+    const links = await store.getLinks(keys);
 
     // TLA+: EchoCheck (plan § 1.2 step 2)
     const nowMs = this.clock.nowMs();
     const work: Array<{ i: number; state: SyncState; v: Record<Side, FetchedRecord> }> = [];
+    let noop = 0;
+    let escalated = 0;
+    // ---- 2. Link (plan § 3.3) ----
+    const linkWrites = new Map<string, LinkEntry>();
+    const setLink = (i: number, l: Omit<Link, "seq">) =>
+      linkWrites.set(ids[i]!, {
+        key: keys[i]!,
+        expectedSeq: links[i]?.seq,
+        link: { ...l, seq: (links[i]?.seq ?? 0) + 1 },
+      });
+    const creates: Create[] = [];
+    const deletes: Array<{ i: number; survivor: FetchedRecord; side: Side }> = [];
     for (const [i, cid] of ids.entries()) {
+      if (failed.has(cid)) continue;
+      const link = links[i];
       const va = views.a.get(cid);
       const vb = views.b.get(cid);
-      if (va === undefined || vb === undefined) {
-        // Missing on a side: create and link come with plan § 3.3.
-        failed.add(cid);
+      if (link?.status === "Deleted" || (va === undefined && vb === undefined)) {
+        // A tombstone is never re-created; a record gone from both sides is done.
+        if (link !== undefined && link.status !== "Deleted") {
+          setLink(i, { aId: link.aId, bId: link.bId, status: "Deleted" });
+        }
+        noop += 1;
         continue;
+      }
+      if (va === undefined || vb === undefined) {
+        const [s, source] = va !== undefined ? (["a", va] as const) : (["b", vb!] as const);
+        const known = link?.status === "Linked" || (link === undefined && stored[i] !== undefined);
+        if (known) {
+          deletes.push({ i, survivor: source, side: s });
+        } else {
+          const to = other(s);
+          creates.push({
+            cid,
+            i,
+            to,
+            source,
+            parents: this.config.dependsOn?.(et, cid, source.canonical) ?? [],
+          });
+          if (link?.status !== pendingCreate(to)) {
+            // Plan § 3.3 step 1: record the create before calling the vendor.
+            setLink(i, {
+              aId: s === "a" ? source.extRef.externalId : undefined,
+              bId: s === "b" ? source.extRef.externalId : undefined,
+              status: pendingCreate(to),
+            });
+          }
+        }
+        continue;
+      }
+      if (link?.status !== "Linked") {
+        // Found on both sides (or a create that landed): link it.
+        setLink(i, { aId: va.extRef.externalId, bId: vb.extRef.externalId, status: "Linked" });
       }
       const state = stored[i]?.clone() ?? new SyncState(va.canonical, nowMs);
       for (const s of SIDES) {
@@ -238,8 +327,6 @@ export class BatchOrchestrator {
     }
 
     // ---- 3. Decide (plan § 4: one kernel call per 1,000 records) ----
-    let noop = 0;
-    let escalated = 0;
     const committed: Committed[] = [];
     const ctx = { system_a: this.side.a.systemType(), system_b: this.side.b.systemType() };
     for (let c = 0; c < work.length; c += DECIDE_CHUNK) {
@@ -288,7 +375,9 @@ export class BatchOrchestrator {
         const unchanged =
           old !== undefined
             ? sameContent(old, next)
-            : (out.changelog?.changes.length ?? 0) === 0 && next.isSettled();
+            : // A newly linked record always gets a state, so later runs
+              // diff against what both sides held when it was linked.
+              (out.changelog?.changes.length ?? 0) === 0 && next.isSettled() && !linkWrites.has(cid);
         if (unchanged) {
           noop += 1;
           continue;
@@ -299,18 +388,28 @@ export class BatchOrchestrator {
       }
     }
 
-    // Compare-and-swap on seq, fenced by the lease. A record that loses the
-    // CAS is dropped from this run and retried by the next.
+    // Compare-and-swap on seq, fenced by the lease: links first, then the
+    // decisions. A record that loses a CAS is dropped from this run and
+    // retried by the next.
     await renew();
+    const lost = new Set<string>();
+    const linkEntries = [...linkWrites.values()];
+    for (const [j, r] of (await store.compareAndPutLinks(linkEntries, fence())).entries()) {
+      if (r.ok) continue;
+      if (r.error instanceof LeaseLost) throw r.error;
+      lost.add(linkEntries[j]!.key.canonicalId);
+      retryNext.add(linkEntries[j]!.key.canonicalId);
+    }
+    const toCommit = committed.filter((c) => !lost.has(c.cid));
     const results = await store.compareAndPutMany(
-      committed.map((c): CasEntry => ({ key: c.key, expectedSeq: c.expectedSeq, state: c.next })),
+      toCommit.map((c): CasEntry => ({ key: c.key, expectedSeq: c.expectedSeq, state: c.next })),
       fence(),
     );
     const live: Committed[] = [];
     for (const [j, r] of results.entries()) {
-      if (r.ok) live.push(committed[j]!);
+      if (r.ok) live.push(toCommit[j]!);
       else if (r.error instanceof LeaseLost) throw r.error;
-      else retryNext.add(committed[j]!.cid);
+      else retryNext.add(toCommit[j]!.cid);
     }
     await this.config.hooks?.afterCommit?.();
 
@@ -381,6 +480,57 @@ export class BatchOrchestrator {
       if (!r.ok && r.error instanceof LeaseLost) throw r.error;
     }
 
+    // ---- Deletes (plan § 3.3). Propagate deletes first and tombstones
+    // after, so a failed delete is found again by the next run. ----
+    const policy = this.config.deletePolicy ?? "Escalate";
+    const tombstones: LinkEntry[] = [];
+    const tombstone = (i: number) => {
+      const l = links[i];
+      tombstones.push({
+        key: keys[i]!,
+        expectedSeq: l?.seq,
+        link: { aId: l?.aId, bId: l?.bId, status: "Deleted", seq: (l?.seq ?? 0) + 1 },
+      });
+    };
+    if (policy === "Propagate") {
+      for (const s of SIDES) {
+        const todo = deletes.filter((d) => d.side === s);
+        if (todo.length === 0) continue;
+        const side = this.side[s];
+        const del = side.deleteMany?.bind(side);
+        const results = del
+          ? await this.chunked(s, todo, (chunk) => del(et, chunk.map((d) => d.survivor.extRef)))
+          : todo.map((): ItemResult<void> => ({
+              ok: false,
+              error: SyncError.unsupported(`${side.systemType()} cannot delete`),
+            }));
+        for (const [j, r] of results.entries()) {
+          if (r.ok) {
+            tombstone(todo[j]!.i);
+            synced += 1;
+          } else failed.add(ids[todo[j]!.i]!);
+        }
+      }
+    } else {
+      for (const d of deletes) {
+        tombstone(d.i);
+        if (policy === "Escalate") escalated += 1;
+        else noop += 1;
+      }
+    }
+
+    // ---- Creates (plan § 3.3), parents before children ----
+    const created = await this.runCreates(store, et, creates.filter((c) => !lost.has(c.cid)), links);
+    synced += created.synced;
+    for (const cid of created.failed) failed.add(cid);
+    await renew();
+    for (const r of await store.compareAndPutLinks([...tombstones, ...created.links], fence())) {
+      if (!r.ok && r.error instanceof LeaseLost) throw r.error;
+    }
+    for (const r of await store.compareAndPutMany(created.states, fence())) {
+      if (!r.ok && r.error instanceof LeaseLost) throw r.error;
+    }
+
     // ---- 6. Advance cursors, after the decisions are committed. Records
     // still pending are retried next run even if neither side changes. ----
     if (cursors !== undefined) {
@@ -392,38 +542,142 @@ export class BatchOrchestrator {
     return { seen: ids.length, noop, synced, escalated, failed: [...failed] };
   }
 
+  /**
+   * Create records in waves: each wave holds the creates whose parents are
+   * all `Linked`. A create is retried only on `RateLimited` (it was not
+   * applied); after a timeout the next run's lookup finds the record if it
+   * landed (plan § 3.3 step 4), so no duplicate is made.
+   */
+  private async runCreates(
+    store: BatchStore,
+    et: string,
+    creates: readonly Create[],
+    links: readonly (Link | undefined)[],
+  ): Promise<{ synced: number; failed: string[]; links: LinkEntry[]; states: CasEntry[] }> {
+    const parentKeys = creates.flatMap((c) => c.parents);
+    const status = new Map<string, LinkStatus | undefined>();
+    const parentLinks = await store.getLinks(parentKeys);
+    for (const [j, k] of parentKeys.entries()) status.set(linkKey(k), parentLinks[j]?.status);
+    const out = { synced: 0, failed: [] as string[], links: [] as LinkEntry[], states: [] as CasEntry[] };
+    const nowMs = this.clock.nowMs();
+    let waiting = [...creates];
+    for (;;) {
+      const ready = waiting.filter((c) => c.parents.every((k) => status.get(linkKey(k)) === "Linked"));
+      if (ready.length === 0) break;
+      waiting = waiting.filter((c) => !ready.includes(c));
+      await Promise.all(
+        SIDES.map(async (to) => {
+          const todo = ready.filter((c) => c.to === to);
+          const side = this.side[to];
+          const results = await this.chunked(
+            to,
+            todo,
+            (chunk) =>
+              side.upsertMany(
+                et,
+                chunk.map(
+                  (c): UpsertItem => ({
+                    canonicalId: c.cid,
+                    payload: { kind: "Full", value: c.source.canonical },
+                    expectVersion: undefined,
+                    idempotencyKey: idempotencyKey(c.cid, side.systemType(), "create", undefined, c.source.canonical),
+                  }),
+                ),
+              ),
+            (e) => e.kind === "RateLimited",
+          );
+          for (const [j, r] of results.entries()) {
+            const c = todo[j]!;
+            if (!r.ok) {
+              out.failed.push(c.cid);
+              continue;
+            }
+            const key = new AncestorKey(et, c.cid);
+            const source = c.source;
+            const made = r.value.extRef;
+            const saved = r.value.confirmed !== undefined ? r.value.confirmed : normalize(side, source.canonical);
+            const state = new SyncState(source.canonical, nowMs);
+            if (to === "a") {
+              state.baseA = saved;
+              state.versionA = made.version;
+              state.versionB = source.extRef.version;
+            } else {
+              state.baseB = saved;
+              state.versionA = source.extRef.version;
+              state.versionB = made.version;
+            }
+            state.seq = 1;
+            const prev = links[c.i]?.seq ?? 0;
+            out.links.push({
+              key,
+              // The PendingCreate row this run wrote (prev + 1), or the one a
+              // previous run left (prev).
+              expectedSeq: links[c.i]?.status === pendingCreate(to) ? prev : prev + 1,
+              link: {
+                aId: to === "a" ? made.externalId : source.extRef.externalId,
+                bId: to === "b" ? made.externalId : source.extRef.externalId,
+                status: "Linked",
+                seq: (links[c.i]?.status === pendingCreate(to) ? prev : prev + 1) + 1,
+              },
+            });
+            out.states.push({ key, expectedSeq: undefined, state });
+            status.set(linkKey(key), "Linked");
+            out.synced += 1;
+          }
+        }),
+      );
+    }
+    for (const c of waiting) out.failed.push(c.cid);
+    return out;
+  }
+
   /** Page through a side's changes; returns the resume cursor. */
   private async listAll(
     et: string,
     s: Side,
     from: Cursor | undefined,
     into: Map<string, FetchedRecord>,
+    gone: Set<string>,
   ): Promise<Cursor | undefined> {
     const side = this.side[s];
     let cursor = from;
     for (;;) {
       const page = await this.withRetry(s, () => side.listChangedSince(et, cursor, side.maxBatchSize()));
-      for (const r of page.items) if (r.canonicalId !== undefined) into.set(r.canonicalId, r);
+      for (const r of page.items) {
+        if (r.canonicalId === undefined) continue;
+        if (r.deleted === true) {
+          into.delete(r.canonicalId);
+          gone.add(r.canonicalId);
+        } else {
+          gone.delete(r.canonicalId);
+          into.set(r.canonicalId, r);
+        }
+      }
       cursor = page.nextCursor ?? cursor;
       if (!page.hasMore) return cursor;
     }
   }
 
-  /** Read `ids` missing from `into` on side `s`; returns those that failed. */
+  /**
+   * Read `ids` that are in neither `into` nor `gone` on side `s`; adds the
+   * ones the side does not have to `gone`. Returns those that failed.
+   */
   private async fetchMissing(
     et: string,
     s: Side,
     ids: readonly string[],
     into: Map<string, FetchedRecord>,
+    gone: Set<string>,
   ): Promise<string[]> {
     const side = this.side[s];
-    const missing = ids.filter((id) => !into.has(id));
+    const missing = ids.filter((id) => !into.has(id) && !gone.has(id));
     const refs = await this.chunked(s, missing, (chunk) => side.findManyByCanonicalId(et, chunk));
     const found: Array<{ cid: string; ref: ExternalRef }> = [];
     const failed: string[] = [];
     for (const [j, r] of refs.entries()) {
       if (!r.ok) failed.push(missing[j]!);
       else if (r.value !== undefined) found.push({ cid: missing[j]!, ref: r.value });
+      else gone.add(missing[j]!);
     }
     const fetched = await this.chunked(s, found, (chunk) => side.fetchMany(et, chunk.map((f) => f.ref)));
     for (const [j, r] of fetched.entries()) {
@@ -442,6 +696,7 @@ export class BatchOrchestrator {
     s: Side,
     inputs: readonly I[],
     call: (chunk: I[]) => Promise<ItemResult<T>[]>,
+    retryOn: (e: SyncError) => boolean = retryable,
   ): Promise<ItemResult<T>[]> {
     const size = this.side[s].maxBatchSize();
     const out: ItemResult<T>[] = new Array(inputs.length);
@@ -462,7 +717,7 @@ export class BatchOrchestrator {
           let waitMs = 0;
           for (const [j, r] of results.entries()) {
             out[todo[j]!] = r;
-            if (!r.ok && retryable(r.error) && attempt + 1 < this.retry.attempts) {
+            if (!r.ok && retryOn(r.error) && attempt + 1 < this.retry.attempts) {
               again.push(todo[j]!);
               waitMs = Math.max(waitMs, this.delayMs(attempt, r.error));
             }
@@ -517,24 +772,32 @@ type BatchStore = Required<
     | "releaseLease"
     | "getCheckpoint"
     | "putCheckpoint"
+    | "getLinks"
+    | "compareAndPutLinks"
   >
 >;
 
 function batchStore(store: AncestorStore): BatchStore {
-  const { getMany, compareAndPutMany, acquireLease, renewLease, releaseLease, getCheckpoint, putCheckpoint } =
-    store;
-  if (!getMany || !compareAndPutMany || !acquireLease || !renewLease || !releaseLease || !getCheckpoint || !putCheckpoint) {
-    throw new Error("BatchOrchestrator: the store must implement the batch, lease and checkpoint methods");
+  const names = [
+    "getMany",
+    "compareAndPutMany",
+    "acquireLease",
+    "renewLease",
+    "releaseLease",
+    "getCheckpoint",
+    "putCheckpoint",
+    "getLinks",
+    "compareAndPutLinks",
+  ] as const;
+  const out: Record<string, unknown> = {};
+  for (const n of names) {
+    const f = store[n];
+    if (typeof f !== "function") {
+      throw new Error(`BatchOrchestrator: the store must implement ${n}`);
+    }
+    out[n] = f.bind(store);
   }
-  return {
-    getMany: getMany.bind(store),
-    compareAndPutMany: compareAndPutMany.bind(store),
-    acquireLease: acquireLease.bind(store),
-    renewLease: renewLease.bind(store),
-    releaseLease: releaseLease.bind(store),
-    getCheckpoint: getCheckpoint.bind(store),
-    putCheckpoint: putCheckpoint.bind(store),
-  };
+  return out as BatchStore;
 }
 
 /** Run `tasks` with at most `n` in flight. */
