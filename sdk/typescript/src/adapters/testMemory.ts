@@ -21,7 +21,7 @@
 
 import { SyncError } from "../domain/error.js";
 import type { JsonValue } from "../domain/types.js";
-import { ExternalRef, type SystemPort } from "../ports/system.js";
+import { ExternalRef, type SystemPort, type UpsertOutcome } from "../ports/system.js";
 
 interface StoredEntity {
   externalId: string;
@@ -133,7 +133,7 @@ export class TestMemoryAdapter implements SystemPort {
     canonical: JsonValue,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
-  ): Promise<ExternalRef> {
+  ): Promise<UpsertOutcome> {
     const existingExtId = getNested(this.canonicalIndex, entityType, canonicalId);
     let existingCanonical: JsonValue | undefined;
 
@@ -147,7 +147,7 @@ export class TestMemoryAdapter implements SystemPort {
         existing.lastIdempotencyKey !== undefined &&
         keyEquals(existing.lastIdempotencyKey, idempotencyKey)
       ) {
-        return this.makeRef(existing.externalId, existing.version);
+        return { extRef: this.makeRef(existing.externalId, existing.version) };
       }
 
       if (expectVersion !== undefined && expectVersion !== String(existing.version)) {
@@ -194,7 +194,7 @@ export class TestMemoryAdapter implements SystemPort {
     setNested(this.entities, entityType, externalId, stored);
 
     this.appliedKeys.add(Buffer.from(idempotencyKey).toString("hex"));
-    return this.makeRef(externalId, version);
+    return { extRef: this.makeRef(externalId, version) };
   }
 
   async wasApplied(

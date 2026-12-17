@@ -273,7 +273,7 @@ flowchart TB
   S6 --> S7
 
   subgraph S7["7 · Confirm"]
-    L7[base_x = pushed value · clear pending_x<br/>compare_and_put · skipped if seq moved]
+    L7[base_x = saved value: confirmed or normalize·sent<br/>clear pending_x · compare_and_put<br/>skipped if seq moved]
   end
 
   S7 --> Synced([Synced { pushed_to }])
@@ -298,8 +298,9 @@ flowchart TB
 4. **Commit the decision** before pushing: `agreed` = result, bases = what
    was read, and a pending write for every side that differs from it.
 5. Push each pending side. A failed push leaves its pending write.
-6. On a confirmed push: that side's base = the pushed value, its pending
-   write is cleared.
+6. On a confirmed push: that side's base = the value it **saved**
+   (`UpsertOutcome::confirmed`, else `SystemPort::normalize` of the sent
+   value; plan § 1.4), its pending write is cleared.
 
 Each change is merged exactly once: a side's change is measured against
 its own base, and a base moves only when that side is known to hold the

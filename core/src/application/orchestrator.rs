@@ -153,10 +153,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             .unwrap_or_else(|| SyncState::new(views.a.clone(), now_ms));
 
         // TLA+: EchoCheck (plan § 1.2 step 2)
-        echo_check(&self.side_a, entity_type, canonical_id, &views.a, &views.ref_a,
-                   &mut state.base_a, &mut state.pending_a).await?;
-        echo_check(&self.side_b, entity_type, canonical_id, &views.b, &views.ref_b,
-                   &mut state.base_b, &mut state.pending_b).await?;
+        self.echo_checks(entity_type, canonical_id, &views, &mut state).await?;
 
         // Plan § 1.2 step 3: split diff + resolve.
         let changelog = three_way_diff_split(
@@ -172,18 +169,27 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         };
 
         // TLA+: CommitDecision (plan § 1.2 step 4). Bases become what we
-        // read; every side that differs from the decision gets a pending
-        // write. A plain put until compare-and-swap lands (plan § 1.3).
+        // read; every side that does not hold the decision gets a pending
+        // write. A side holds it when it equals the decision, or when it is
+        // unchanged, the decision is unchanged and it already held `agreed`
+        // in its own (possibly reformatted) form (plan § 1.4).
+        let holds = |view: &Value, base: &Value, held: bool| {
+            *view == merged || (merged == state.agreed && view == base && held)
+        };
+        let holds_a = holds(&views.a, &state.base_a, state.holds_agreed_a);
+        let holds_b = holds(&views.b, &state.base_b, state.holds_agreed_b);
         let mut next = state.clone();
+        next.holds_agreed_a = holds_a;
+        next.holds_agreed_b = holds_b;
         next.agreed = merged.clone();
         next.base_a = views.a.clone();
         next.base_b = views.b.clone();
         next.version_a = views.ref_a.version.clone();
         next.version_b = views.ref_b.version.clone();
-        let push_a = (views.a != merged)
-            .then(|| new_pending(&self.side_a, canonical_id, &merged, &views.ref_a));
-        let push_b = (views.b != merged)
-            .then(|| new_pending(&self.side_b, canonical_id, &merged, &views.ref_b));
+        let push_a =
+            (!holds_a).then(|| new_pending(&self.side_a, canonical_id, &merged, &views.ref_a));
+        let push_b =
+            (!holds_b).then(|| new_pending(&self.side_b, canonical_id, &merged, &views.ref_b));
         next.pending_a.extend(push_a.clone());
         next.pending_b.extend(push_b.clone());
 
@@ -207,7 +213,8 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted;
         // a failed side keeps its pending write for the next cycle.
         let mut pushed_to = Vec::new();
-        let mut confirmed: Vec<(Side, Pending)> = Vec::new();
+        // (side, pending, the value the side saved)
+        let mut confirmed: Vec<(Side, Pending, Value)> = Vec::new();
         let mut first_err = None;
         for (side, pending) in [(Side::A, push_a), (Side::B, push_b)] {
             let Some(pending) = pending else { continue };
@@ -216,9 +223,9 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
                 Side::B => push(&self.side_b, entity_type, canonical_id, &pending).await,
             };
             match result {
-                Ok(()) => {
+                Ok(saved) => {
                     pushed_to.push(self.system_type(side).to_string());
-                    confirmed.push((side, pending));
+                    confirmed.push((side, pending, saved));
                 }
                 Err(e) => {
                     first_err.get_or_insert(e);
@@ -226,18 +233,20 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             }
         }
 
-        // TLA+: Confirm (plan § 1.2 step 6): base_x = confirmed value, clear
-        // pending_x, compare-and-swap on our own commit. Skipped if another
+        // TLA+: Confirm (plan § 1.2 step 6): base_x = the value the side
+        // saved (plan § 1.4), clear pending_x, compare-and-swap on our own
+        // commit. Skipped if another
         // cycle wrote meanwhile; the next cycle's echo check then confirms
         // via the idempotency key.
         if !confirmed.is_empty() {
             let mut done = next.clone();
-            for (side, pending) in &confirmed {
-                let (base, list) = match side {
-                    Side::A => (&mut done.base_a, &mut done.pending_a),
-                    Side::B => (&mut done.base_b, &mut done.pending_b),
+            for (side, pending, saved) in confirmed {
+                let (base, held, list) = match side {
+                    Side::A => (&mut done.base_a, &mut done.holds_agreed_a, &mut done.pending_a),
+                    Side::B => (&mut done.base_b, &mut done.holds_agreed_b, &mut done.pending_b),
                 };
-                *base = pending.value.clone();
+                *base = saved;
+                *held = true;
                 list.retain(|p| p.idempotency_key != pending.idempotency_key);
             }
             done.seq += 1;
@@ -251,6 +260,20 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             Some(e) => Err(e),
             None => Ok(CycleOutcome::Synced { pushed_to }),
         }
+    }
+
+    async fn echo_checks(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        views: &SideViews,
+        state: &mut SyncState,
+    ) -> Result<(), SyncError> {
+        let agreed = state.agreed.clone();
+        echo_check(&self.side_a, entity_type, canonical_id, &views.a, &views.ref_a, &agreed,
+                   &mut state.base_a, &mut state.holds_agreed_a, &mut state.pending_a).await?;
+        echo_check(&self.side_b, entity_type, canonical_id, &views.b, &views.ref_b, &agreed,
+                   &mut state.base_b, &mut state.holds_agreed_b, &mut state.pending_b).await
     }
 
     fn system_type(&self, side: Side) -> &str {
@@ -337,10 +360,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let stored = self.ancestor.get(&key).map_err(store_err)?;
         let views = self.read_sides(entity_type, canonical_id).await?;
         let mut state = stored.unwrap_or_else(|| SyncState::new(views.a.clone(), 0));
-        echo_check(&self.side_a, entity_type, canonical_id, &views.a, &views.ref_a,
-                   &mut state.base_a, &mut state.pending_a).await?;
-        echo_check(&self.side_b, entity_type, canonical_id, &views.b, &views.ref_b,
-                   &mut state.base_b, &mut state.pending_b).await?;
+        self.echo_checks(entity_type, canonical_id, &views, &mut state).await?;
         let changelog = three_way_diff_split(
             &state.agreed, &state.base_a, &views.a, &state.base_b, &views.b,
         );
@@ -437,6 +457,8 @@ fn same_content(old: &SyncState, new: &SyncState) -> bool {
         && old.base_b == new.base_b
         && old.pending_a == new.pending_a
         && old.pending_b == new.pending_b
+        && old.holds_agreed_a == new.holds_agreed_a
+        && old.holds_agreed_b == new.holds_agreed_b
 }
 
 /// The write a side needs: the full merged value (field-level patches come
@@ -461,29 +483,33 @@ fn new_pending<P: SystemPort>(
     }
 }
 
+/// Push a pending write. Returns the value the side saved: the confirmed
+/// value when the side reports it, else `normalize` of the sent value
+/// (plan § 1.4).
 async fn push<P: SystemPort>(
     side: &P,
     entity_type: &str,
     canonical_id: &str,
     pending: &Pending,
-) -> Result<(), SyncError> {
-    side.upsert(
-        entity_type,
-        canonical_id,
-        &pending.value,
-        pending.expect_version.as_deref(),
-        &pending.idempotency_key,
-    )
-    .await?;
-    Ok(())
+) -> Result<Value, SyncError> {
+    let out = side
+        .upsert(
+            entity_type,
+            canonical_id,
+            &pending.value,
+            pending.expect_version.as_deref(),
+            &pending.idempotency_key,
+        )
+        .await?;
+    Ok(out.confirmed.unwrap_or_else(|| side.normalize(&pending.value)))
 }
 
 /// Plan § 1.2 step 2, as model-checked in `spec/tla/SyncCycle.tla`.
 ///
 /// For each pending write to this side:
 /// - the side reports the key applied (or, when it cannot tell, the side
-///   now equals the pushed value): the write landed, so the base moves to
-///   the pushed value;
+///   now equals the pushed value as the side would save it): the write
+///   landed, so the base moves to that saved value;
 /// - it did not land and the side's version still equals the version the
 ///   write asserted: it may still land, keep it;
 /// - otherwise it can never land: drop it.
@@ -493,21 +519,25 @@ async fn echo_check<P: SystemPort>(
     canonical_id: &str,
     view: &Value,
     fresh: &ExternalRef,
+    agreed: &Value,
     base: &mut Value,
+    holds_agreed: &mut bool,
     pending: &mut Vec<Pending>,
 ) -> Result<(), SyncError> {
     let mut kept = Vec::new();
     for p in pending.drain(..) {
+        let saved = side.normalize(&p.value);
         let landed = match side
             .was_applied(entity_type, canonical_id, &p.idempotency_key)
             .await?
         {
             Some(applied) => applied,
             // Best effort (see SystemPort::was_applied).
-            None => *view == p.value,
+            None => *view == saved,
         };
         if landed {
-            *base = p.value;
+            *holds_agreed = p.value == *agreed;
+            *base = saved;
         } else if fresh.version.is_some() && fresh.version == p.expect_version {
             kept.push(p);
         }
@@ -638,7 +668,7 @@ mod tests {
             _canonical: &Value,
             _expect_version: Option<&str>,
             _idempotency_key: &[u8; 32],
-        ) -> Result<ExternalRef, SyncError> {
+        ) -> Result<crate::ports::system::UpsertOutcome, SyncError> {
             unimplemented!("not exercised by load_policy_override tests")
         }
     }

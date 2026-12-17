@@ -70,3 +70,19 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   you read. Custom stores must implement the check atomically; verify with
   `ports::conformance::assert_ancestor_store_contract` (TS
   `assertAncestorStoreContract`).
+
+- **`upsert` returns `UpsertOutcome` (plan 1.4).** `SystemPort::upsert`
+  now returns `UpsertOutcome { ext_ref, confirmed: Option<Value> }` (TS
+  `{ extRef, confirmed? }`) instead of `ExternalRef`. New optional
+  `SystemPort::normalize(&Value) -> Value` (TS `normalize?`), default
+  identity. `SyncState` gains `holds_agreed_a` / `holds_agreed_b`.
+
+  *Why:* a system that reformats what it receives (trims strings, rounds
+  decimals) produced a false diff on every cycle.
+
+  *Migrate:* wrap the ref you returned: `Ok(UpsertOutcome::new(ext_ref))`
+  (TS `return { extRef }`). Return the saved record as `confirmed` when the
+  API gives it; otherwise implement `normalize` if the system reformats
+  values. Callers of `upsert` read `.ext_ref` (TS `.extRef`). Stored states
+  without the new fields read them as `false`, which costs at most one
+  extra push per entity.

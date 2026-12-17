@@ -22,7 +22,7 @@
 //! reference, not a framework.
 
 use crate::domain::error::SyncError;
-use crate::ports::system::{ExternalRef, SystemPort};
+use crate::ports::system::{ExternalRef, SystemPort, UpsertOutcome};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -135,7 +135,7 @@ impl SystemPort for TestMemoryAdapter {
         canonical: &Value,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
-    ) -> Result<ExternalRef, SyncError> {
+    ) -> Result<UpsertOutcome, SyncError> {
         let mut inner = self.inner.lock().expect("poisoned");
 
         let idx_key = (entity_type.to_string(), canonical_id.to_string());
@@ -151,7 +151,7 @@ impl SystemPort for TestMemoryAdapter {
 
             // Idempotency: repeat upsert with the same key is a no-op.
             if existing.last_idempotency_key.as_ref() == Some(idempotency_key) {
-                return Ok(self.make_ref(&existing.external_id, existing.version));
+                return Ok(UpsertOutcome::new(self.make_ref(&existing.external_id, existing.version)));
             }
 
             // OCC: if caller supplied an expected version, it must match.
@@ -212,7 +212,7 @@ impl SystemPort for TestMemoryAdapter {
             .insert((entity_type.to_string(), external_id.clone()), stored);
         inner.applied_keys.insert(*idempotency_key);
 
-        Ok(self.make_ref(&external_id, version))
+        Ok(UpsertOutcome::new(self.make_ref(&external_id, version)))
     }
 
     async fn was_applied(
@@ -263,7 +263,7 @@ mod tests {
         let r = a
             .upsert("purchase_order", "PO-1", &payload, None, &key(&payload))
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         assert_eq!(r.system, "sys_a");
         assert!(r.version.is_some());
 
@@ -279,11 +279,11 @@ mod tests {
         let r1 = a
             .upsert("purchase_order", "PO-1", &payload, None, &k)
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         let r2 = a
             .upsert("purchase_order", "PO-1", &payload, None, &k)
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         assert_eq!(r1, r2, "second upsert should return the same ref");
     }
 
@@ -295,7 +295,7 @@ mod tests {
         let r1 = a
             .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k1)
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         let r2 = a
             .upsert(
                 "purchase_order",
@@ -305,7 +305,7 @@ mod tests {
                 &k2,
             )
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         assert_ne!(r1.version, r2.version);
     }
 
@@ -317,7 +317,7 @@ mod tests {
         let _ = a
             .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k1)
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         // Caller still thinks version is something that moved on.
         let err = a
             .upsert(
@@ -350,7 +350,7 @@ mod tests {
         let r = a
             .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k)
             .await
-            .unwrap();
+            .unwrap().ext_ref;
         let (val, fetched_ref) = a.fetch("purchase_order", &r).await.unwrap();
         assert_eq!(val, json!({"total": 100}));
         assert_eq!(fetched_ref.external_id, r.external_id);

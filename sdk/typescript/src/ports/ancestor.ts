@@ -69,6 +69,13 @@ export class SyncState {
    */
   pendingA: Pending[] = [];
   pendingB: Pending[] = [];
+  /**
+   * True when `baseA` is A's own form of `agreed` (A holds the decision,
+   * possibly reformatted, plan § 1.4). An unchanged side that holds
+   * `agreed` is not pushed again. Missing in older files: `false`.
+   */
+  holdsAgreedA = true;
+  holdsAgreedB = true;
   /** Versions of A and B observed when this state was written. */
   versionA: string | undefined = undefined;
   versionB: string | undefined = undefined;

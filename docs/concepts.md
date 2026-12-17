@@ -189,8 +189,13 @@ The sequence for one pass of `Orchestrator::run_cycle_at` (plan § 1.2):
 4. **Commit the decision** before pushing: `agreed` = result, bases = what
    was read, and a pending write for every side that differs from it.
 5. Push each pending side. A failed push leaves its pending write.
-6. On a confirmed push: that side's base = the pushed value, its pending
-   write is cleared.
+6. On a confirmed push: that side's base = the value it **saved**, its
+   pending write is cleared (plan § 1.4). `upsert` returns
+   `UpsertOutcome { ext_ref, confirmed }`; when `confirmed` is `None` the
+   orchestrator uses `SystemPort::normalize(sent)` (default: identity). A
+   system that trims or rounds what it receives is therefore not seen as
+   a user edit, and a side that already holds the decision in its own
+   form (`holds_agreed_a/b`) is not pushed again.
 
 Each change is merged exactly once: a side's change is measured against
 its own base, and a base moves only when that side is known to hold the

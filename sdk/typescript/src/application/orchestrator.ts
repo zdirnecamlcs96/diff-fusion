@@ -162,20 +162,24 @@ export class Orchestrator {
     }
 
     // TLA+: CommitDecision (plan § 1.2 step 4). Bases become what we read;
-    // every side that differs from the decision gets a pending write. A
-    // plain put until compare-and-swap lands (plan § 1.3).
+    // every side that does not hold the decision gets a pending write. A
+    // side holds it when it equals the decision, or when it is unchanged,
+    // the decision is unchanged and it already held `agreed` in its own
+    // (possibly reformatted) form (plan § 1.4).
+    const holds = (view: JsonValue, base: JsonValue, held: boolean) =>
+      jsonEqual(view, merged) || (jsonEqual(merged, state.agreed) && jsonEqual(view, base) && held);
+    const holdsA = holds(views.viewA, state.baseA, state.holdsAgreedA);
+    const holdsB = holds(views.viewB, state.baseB, state.holdsAgreedB);
     const next = state.clone();
+    next.holdsAgreedA = holdsA;
+    next.holdsAgreedB = holdsB;
     next.agreed = merged;
     next.baseA = views.viewA;
     next.baseB = views.viewB;
     next.versionA = views.freshRefA.version;
     next.versionB = views.freshRefB.version;
-    const pushA = jsonEqual(views.viewA, merged)
-      ? undefined
-      : newPending(this.sideA, canonicalId, merged, views.freshRefA);
-    const pushB = jsonEqual(views.viewB, merged)
-      ? undefined
-      : newPending(this.sideB, canonicalId, merged, views.freshRefB);
+    const pushA = holdsA ? undefined : newPending(this.sideA, canonicalId, merged, views.freshRefA);
+    const pushB = holdsB ? undefined : newPending(this.sideB, canonicalId, merged, views.freshRefB);
     if (pushA !== undefined) next.pendingA.push(pushA);
     if (pushB !== undefined) next.pendingB.push(pushB);
 
@@ -194,7 +198,7 @@ export class Orchestrator {
     // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted; a
     // failed side keeps its pending write for the next cycle.
     const pushedTo: string[] = [];
-    const confirmed: Array<{ side: "a" | "b"; pending: Pending }> = [];
+    const confirmed: Array<{ side: "a" | "b"; pending: Pending; saved: JsonValue }> = [];
     let firstErr: unknown;
     for (const [side, port, pending] of [
       ["a", this.sideA, pushA],
@@ -202,7 +206,7 @@ export class Orchestrator {
     ] as const) {
       if (pending === undefined) continue;
       try {
-        await port.upsert(
+        const out = await port.upsert(
           entityType,
           canonicalId,
           pending.value,
@@ -210,26 +214,30 @@ export class Orchestrator {
           pending.idempotencyKey,
         );
         pushedTo.push(port.systemType());
-        confirmed.push({ side, pending });
+        // The value the side saved: confirmed, else normalize(sent) (plan § 1.4).
+        const saved = out.confirmed !== undefined ? out.confirmed : normalize(port, pending.value);
+        confirmed.push({ side, pending, saved });
       } catch (e) {
         firstErr ??= e;
       }
     }
 
-    // TLA+: Confirm (plan § 1.2 step 6): base_x = confirmed value, clear
-    // pending_x, compare-and-swap on our own commit. Skipped if another
+    // TLA+: Confirm (plan § 1.2 step 6): base_x = the value the side saved
+    // (plan § 1.4), clear pending_x, compare-and-swap on our own commit. Skipped if another
     // cycle wrote meanwhile; the next cycle's echo check then confirms via
     // the idempotency key.
     if (confirmed.length > 0) {
       const done = next.clone();
-      for (const { side, pending } of confirmed) {
+      for (const { side, pending, saved } of confirmed) {
         const keep = (p: Pending) =>
           !Buffer.from(p.idempotencyKey).equals(Buffer.from(pending.idempotencyKey));
         if (side === "a") {
-          done.baseA = pending.value;
+          done.baseA = saved;
+          done.holdsAgreedA = true;
           done.pendingA = done.pendingA.filter(keep);
         } else {
-          done.baseB = pending.value;
+          done.baseB = saved;
+          done.holdsAgreedB = true;
           done.pendingB = done.pendingB.filter(keep);
         }
       }
@@ -335,10 +343,11 @@ export class Orchestrator {
       canonicalId,
       views.viewA,
       views.freshRefA,
-      state.baseA,
-      state.pendingA,
+      state.agreed,
+      { base: state.baseA, holdsAgreed: state.holdsAgreedA, pending: state.pendingA },
     );
     state.baseA = a.base;
+    state.holdsAgreedA = a.holdsAgreed;
     state.pendingA = a.pending;
     const b = await echoCheck(
       this.sideB,
@@ -346,10 +355,11 @@ export class Orchestrator {
       canonicalId,
       views.viewB,
       views.freshRefB,
-      state.baseB,
-      state.pendingB,
+      state.agreed,
+      { base: state.baseB, holdsAgreed: state.holdsAgreedB, pending: state.pendingB },
     );
     state.baseB = b.base;
+    state.holdsAgreedB = b.holdsAgreed;
     state.pendingB = b.pending;
   }
 
@@ -432,7 +442,8 @@ function newPending(
  *
  * For each pending write to this side:
  * - the side reports the key applied (or, when it cannot tell, the side now
- *   equals the pushed value): the write landed, so the base moves to it;
+ *   equals the pushed value as the side would save it): the write landed,
+ *   so the base moves to that saved value;
  * - it did not land and the side's version still equals the version the
  *   write asserted: it may still land, keep it;
  * - otherwise it can never land: drop it.
@@ -443,21 +454,29 @@ async function echoCheck(
   canonicalId: string,
   view: JsonValue,
   fresh: ExternalRef,
-  base: JsonValue,
-  pending: Pending[],
-): Promise<{ base: JsonValue; pending: Pending[] }> {
+  agreed: JsonValue,
+  sideState: { base: JsonValue; holdsAgreed: boolean; pending: Pending[] },
+): Promise<{ base: JsonValue; holdsAgreed: boolean; pending: Pending[] }> {
+  let { base, holdsAgreed } = sideState;
   const kept: Pending[] = [];
-  for (const p of pending) {
+  for (const p of sideState.pending) {
+    const saved = normalize(side, p.value);
     const applied = await side.wasApplied?.(entityType, canonicalId, p.idempotencyKey);
     // `undefined`: the side cannot tell — best effort (see SystemPort.wasApplied).
-    const landed = applied ?? jsonEqual(view, p.value);
+    const landed = applied ?? jsonEqual(view, saved);
     if (landed) {
-      base = p.value;
+      holdsAgreed = jsonEqual(p.value, agreed);
+      base = saved;
     } else if (fresh.version !== undefined && fresh.version === p.expectVersion) {
       kept.push(p);
     }
   }
-  return { base, pending: kept };
+  return { base, holdsAgreed, pending: kept };
+}
+
+/** The value `side` would save for `value` (plan § 1.4); identity by default. */
+function normalize(side: SystemPort, value: JsonValue): JsonValue {
+  return side.normalize?.(value) ?? value;
 }
 
 /** "This cycle changes nothing": same decision, bases and pending writes. */
@@ -475,7 +494,9 @@ function sameContent(old: SyncState, next: SyncState): boolean {
     jsonEqual(old.baseA, next.baseA) &&
     jsonEqual(old.baseB, next.baseB) &&
     pendingEq(old.pendingA, next.pendingA) &&
-    pendingEq(old.pendingB, next.pendingB)
+    pendingEq(old.pendingB, next.pendingB) &&
+    old.holdsAgreedA === next.holdsAgreedA &&
+    old.holdsAgreedB === next.holdsAgreedB
   );
 }
 

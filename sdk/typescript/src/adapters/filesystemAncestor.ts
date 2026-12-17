@@ -285,6 +285,8 @@ const currentSchema = z.object({
     base_b: jsonValueSchema,
     pending_a: z.array(pendingSchema).default([]),
     pending_b: z.array(pendingSchema).default([]),
+    holds_agreed_a: z.boolean().default(false),
+    holds_agreed_b: z.boolean().default(false),
     version_a: versionSchema,
     version_b: versionSchema,
     seq: z.number().default(0),
@@ -320,6 +322,8 @@ function parseOnDisk(bytes: Buffer): Parsed {
     state.baseB = d.base_b;
     state.pendingA = d.pending_a.map(pendingFromDisk);
     state.pendingB = d.pending_b.map(pendingFromDisk);
+    state.holdsAgreedA = d.holds_agreed_a;
+    state.holdsAgreedB = d.holds_agreed_b;
     state.versionA = d.version_a ?? undefined;
     state.versionB = d.version_b ?? undefined;
     state.seq = d.seq;
@@ -369,6 +373,8 @@ function toOnDisk(entityType: string, canonicalId: string, s: SyncState) {
       base_b: s.baseB,
       pending_a: s.pendingA.map(pendingToDisk),
       pending_b: s.pendingB.map(pendingToDisk),
+      holds_agreed_a: s.holdsAgreedA,
+      holds_agreed_b: s.holdsAgreedB,
       version_a: s.versionA ?? null,
       version_b: s.versionB ?? null,
       seq: s.seq,

@@ -95,7 +95,7 @@ async fn assert_c2_version_guard<P: SystemPort>(port: &P) {
         .await
         .expect("C2 version guard: initial upsert must succeed");
 
-    let stale = format!("stale-{}", created.version.as_deref().unwrap_or("none"));
+    let stale = format!("stale-{}", created.ext_ref.version.as_deref().unwrap_or("none"));
     let cif2 = json!({"shared": "v2"});
     let ik2 = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif2);
     let err = port
@@ -131,7 +131,7 @@ async fn assert_c3_idempotency<P: SystemPort>(port: &P) {
         .expect("C3 idempotency: repeat upsert with same idempotency key must succeed");
 
     assert_eq!(
-        r1, r2,
+        r1.ext_ref, r2.ext_ref,
         "C3 idempotency violated: a repeat upsert with the same idempotency key \
          must be a no-op, not create a new write"
     );

@@ -40,13 +40,13 @@ export function runContractSuite(
       const port = makeAdapter();
       const payload = { contract_field: "found" };
       const k = idempotencyKey("contract_id_1", "contract_sys", "upsert", undefined, payload);
-      const inserted = await port.upsert(
+      const inserted = (await port.upsert(
         "contract_entity",
         "contract_id_1",
         payload,
         undefined,
         k,
-      );
+      )).extRef;
       expect(inserted.system).toBe(port.systemType());
 
       const found = await port.findByCanonicalId(
@@ -64,13 +64,13 @@ export function runContractSuite(
       const port = makeAdapter();
       const payload = { x: 42 };
       const k = idempotencyKey("contract_id_fetch", "contract_sys", "upsert", undefined, payload);
-      const r = await port.upsert(
+      const r = (await port.upsert(
         "contract_entity",
         "contract_id_fetch",
         payload,
         undefined,
         k,
-      );
+      )).extRef;
       const { canonical } = await port.fetch("contract_entity", r);
       expect(canonical).toEqual(payload);
     });

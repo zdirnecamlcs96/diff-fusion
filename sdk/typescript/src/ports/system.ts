@@ -48,6 +48,19 @@ export class ExternalRef {
   }
 }
 
+/** Result of `SystemPort.upsert` (plan § 1.4). Mirrors Rust `UpsertOutcome`. */
+export interface UpsertOutcome {
+  /** The ref after the write, with the post-write version. */
+  readonly extRef: ExternalRef;
+  /**
+   * The record as saved, in canonical form, when the system returns it.
+   * Systems reformat values (trim, round); the orchestrator stores this as
+   * the side's base so the reformatting is not seen as a user edit. Omitted:
+   * the orchestrator uses `normalize` of the sent value instead.
+   */
+  readonly confirmed?: JsonValue;
+}
+
 /**
  * The adapter interface.
  *
@@ -84,7 +97,8 @@ export interface SystemPort {
 
   /**
    * Upsert canonical state. Resolves to the new {@link ExternalRef} (with the
-   * post-write version). The `idempotencyKey` is supplied by the orchestrator
+   * post-write version) and, when the system reports it, the saved record in
+   * canonical form ({@link UpsertOutcome.confirmed}). The `idempotencyKey` is supplied by the orchestrator
    * via `idempotencyKey()` from `domain/idempotency.ts`.
    *
    * `expectVersion` is the orchestrator's assertion about the version it last
@@ -100,7 +114,13 @@ export interface SystemPort {
     canonical: JsonValue,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
-  ): Promise<ExternalRef>;
+  ): Promise<UpsertOutcome>;
+
+  /**
+   * The canonical value this system would save for `value` (plan § 1.4).
+   * Used when `upsert` returns no `confirmed` value. Omitted: identity.
+   */
+  normalize?(value: JsonValue): JsonValue;
 
   /**
    * Whether an earlier upsert carrying `idempotencyKey` was applied.

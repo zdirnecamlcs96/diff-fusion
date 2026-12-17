@@ -115,7 +115,7 @@ describe("ports/system", () => {
         return undefined;
       },
       async upsert(_entityType, _canonicalId, _canonical, _expectVersion, _key) {
-        return new ExternalRef("mock", "ext-1", "v1");
+        return { extRef: new ExternalRef("mock", "ext-1", "v1") };
       },
     };
 
@@ -125,13 +125,13 @@ describe("ports/system", () => {
     const fetched = await port.fetch("T", ext);
     expect(fetched.canonical).toEqual({ hello: "world" });
 
-    const upserted = await port.upsert(
+    const upserted = (await port.upsert(
       "T",
       "id",
       { x: 1 } as JsonValue,
       undefined,
       new Uint8Array(32),
-    );
+    )).extRef;
     expect(upserted.externalId).toBe("ext-1");
   });
 });

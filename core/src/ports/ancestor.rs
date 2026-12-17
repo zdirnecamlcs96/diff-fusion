@@ -65,6 +65,14 @@ pub struct SyncState {
     pub pending_a: Vec<Pending>,
     #[serde(default)]
     pub pending_b: Vec<Pending>,
+    /// True when `base_a` is A's own form of `agreed` (A holds the decision,
+    /// possibly reformatted, plan § 1.4). An unchanged side that holds
+    /// `agreed` is not pushed again. Missing in older files: `false`, which
+    /// costs at most one extra push.
+    #[serde(default)]
+    pub holds_agreed_a: bool,
+    #[serde(default)]
+    pub holds_agreed_b: bool,
     /// Versions of A and B observed when this state was written.
     #[serde(default)]
     pub version_a: Option<String>,
@@ -88,6 +96,8 @@ impl SyncState {
             agreed,
             pending_a: Vec::new(),
             pending_b: Vec::new(),
+            holds_agreed_a: true,
+            holds_agreed_b: true,
             version_a: None,
             version_b: None,
             seq: 0,

@@ -78,7 +78,7 @@ impl SystemPort for FailingUpsertAdapter {
         canonical: &Value,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
-    ) -> Result<ExternalRef, SyncError> {
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, SyncError> {
         if *self.fail.lock().unwrap() {
             return Err(SyncError::stale(
                 self.inner.system_type(),
@@ -337,7 +337,7 @@ impl SystemPort for LostResponseAdapter {
         canonical: &Value,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
-    ) -> Result<ExternalRef, SyncError> {
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, SyncError> {
         let r = self
             .inner
             .upsert(entity_type, canonical_id, canonical, expect_version, idempotency_key)

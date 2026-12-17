@@ -599,7 +599,7 @@ impl SystemPort for GatedAdapter {
         canonical: &Value,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
-    ) -> Result<diff_fusion::ports::system::ExternalRef, diff_fusion::domain::error::SyncError> {
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
         self.inner
             .upsert(entity_type, canonical_id, canonical, expect_version, idempotency_key)
             .await

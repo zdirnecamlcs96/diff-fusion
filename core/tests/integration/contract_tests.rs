@@ -38,7 +38,7 @@ async fn upsert_then_find<P: SystemPort>(port: &P) {
     let inserted = port
         .upsert("contract_entity", "contract_id_1", &payload, None, &k)
         .await
-        .expect("first upsert should succeed");
+        .expect("first upsert should succeed").ext_ref;
     assert_eq!(inserted.system, port.system_type());
 
     let found = port
@@ -58,7 +58,7 @@ async fn fetch_roundtrips_canonical<P: SystemPort>(port: &P) {
     let r = port
         .upsert("contract_entity", "contract_id_fetch", &payload, None, &k)
         .await
-        .unwrap();
+        .unwrap().ext_ref;
     let (val, _ref) = port.fetch("contract_entity", &r).await.unwrap();
     assert_eq!(val, payload, "fetch must return exactly the canonical we wrote");
 }

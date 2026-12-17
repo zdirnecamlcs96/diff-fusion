@@ -16,7 +16,7 @@ import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
 import { SyncState, AncestorKey } from "../../src/ports/ancestor.js";
-import { type ExternalRef, type SystemPort } from "../../src/ports/system.js";
+import { type ExternalRef, type SystemPort, type UpsertOutcome } from "../../src/ports/system.js";
 import { PolicyMap } from "../../src/application/policy/index.js";
 import { Additive } from "../../src/application/policy/additive.js";
 import { Append } from "../../src/application/policy/append.js";
@@ -56,7 +56,7 @@ class FailingUpsertAdapter implements SystemPort {
     canonical: JsonValue,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
-  ): Promise<ExternalRef> {
+  ): Promise<UpsertOutcome> {
     if (this.failing) {
       throw SyncError.staleWrite({
         system: this.inner.systemType(),
@@ -212,7 +212,7 @@ class LostResponseAdapter implements SystemPort {
     canonical: JsonValue,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
-  ): Promise<ExternalRef> {
+  ): Promise<UpsertOutcome> {
     const ref = await this.inner.upsert(
       entityType,
       canonicalId,

@@ -58,6 +58,26 @@ impl ExternalRef {
 
 /// The adapter trait. Implementors are expected to be cheap to clone
 /// (usually `Arc<Inner>`) so the orchestrator can hold one across cycles.
+/// Result of [`SystemPort::upsert`] (plan § 1.4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpsertOutcome {
+    /// The ref after the write, with the post-write version.
+    pub ext_ref: ExternalRef,
+    /// The record as saved, in canonical form, when the system returns it.
+    /// Systems reformat values (trim, round); the orchestrator stores this
+    /// as the side's base so the reformatting is not seen as a user edit.
+    /// `None`: the orchestrator uses [`SystemPort::normalize`] of the sent
+    /// value instead.
+    pub confirmed: Option<Value>,
+}
+
+impl UpsertOutcome {
+    /// Outcome without a confirmed value.
+    pub fn new(ext_ref: ExternalRef) -> Self {
+        Self { ext_ref, confirmed: None }
+    }
+}
+
 #[async_trait]
 pub trait SystemPort: Send + Sync {
     /// Stable identifier for this system — used in logs, policy contexts,
@@ -84,7 +104,8 @@ pub trait SystemPort: Send + Sync {
     ) -> Result<Option<ExternalRef>, SyncError>;
 
     /// Upsert canonical state. Returns the new [`ExternalRef`] (with the
-    /// post-write version). The `idempotency_key` is supplied by the
+    /// post-write version) and, when the system reports it, the saved
+    /// record in canonical form ([`UpsertOutcome::confirmed`]). The `idempotency_key` is supplied by the
     /// orchestrator via [`crate::domain::idempotency::idempotency_key`].
     ///
     /// `expect_version` is the orchestrator's assertion about the version it
@@ -97,7 +118,13 @@ pub trait SystemPort: Send + Sync {
         canonical: &Value,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
-    ) -> Result<ExternalRef, SyncError>;
+    ) -> Result<UpsertOutcome, SyncError>;
+
+    /// The canonical value this system would save for `value` (plan § 1.4).
+    /// Used when `upsert` returns no confirmed value. Default: identity.
+    fn normalize(&self, value: &Value) -> Value {
+        value.clone()
+    }
 
     /// Whether an earlier upsert carrying `idempotency_key` was applied.
     ///
