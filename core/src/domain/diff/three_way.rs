@@ -175,7 +175,7 @@ pub fn three_way_diff_split(
     Changelog { changes }
 }
 
-/// Equality with the same numeric tolerance `compare_json` applies.
+/// Equality as `compare_json` sees it (exact numbers, `5` = `5.0`).
 fn same_value(x: &Value, y: &Value) -> bool {
     compare_json(x, y).is_empty()
 }

@@ -204,6 +204,12 @@ survives even on a system without conditional writes. An adapter that can
 only write whole documents returns `true` from `wants_full_document` and
 gets `UpsertPayload::Full`; so does a side that differs at the root.
 
+**Exact comparison (plan § 1.9).** The diff reports a missing key and a
+key set to `null` as different (`{}` vs `{"x": null}` is a change).
+Numbers are equal only when they have the same value: `5` equals `5.0`,
+while `0.1 + 0.2` differs from `0.3`. Numbers are read as 64-bit floats,
+so send money and other decimals that need every digit as strings.
+
 **Escalation (plan § 1.8).** The queue holds one item per
 `(entity_type, canonical_id, path)`. Each item has a hash of the
 conflicting values, so the same conflict seen on every cycle stays one

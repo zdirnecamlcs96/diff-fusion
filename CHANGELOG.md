@@ -103,6 +103,19 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   documents overrides `wants_full_document` to return `true`. Direct
   callers wrap the document: `&UpsertPayload::Full(doc)`.
 
+- **Exact comparison (plan 1.9).** `compare_json` (and so the three-way
+  diff) reports a missing key against `null` as a change, and compares
+  numbers without an epsilon: `0.1 + 0.2` vs `0.3` is now a change, while
+  `5` vs `5.0` (also inside arrays) is still equal. New
+  `domain::compare::json_equal`. Three kernel vectors are added; the
+  existing ones are unchanged.
+
+  *Why:* the f64 epsilon is unsafe for money, and adding a key set to
+  `null` was not seen as an edit.
+
+  *Migrate:* nothing for most users. Send decimals that need every digit
+  as strings at the boundary.
+
 - **Escalation queue: one item per conflicted path (plan 1.8).**
   `EscalationQueue::push` is replaced by `upsert`, plus `open_for`,
   `resolve` and `remove` (TS: `upsert`, `openFor`, `resolve`, `remove`).

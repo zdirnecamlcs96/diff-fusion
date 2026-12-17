@@ -15,5 +15,5 @@ Each entry names the PR or plan item expected to fix it.
   drops the int/float tag. So the two runtimes can behave differently.
 - **Status:** the orchestrator part is fixed in PR 6 (plan 1.6): it now
   compares with `compare_json`, because patches made the mismatch break
-  `replayed_cycle_is_idempotent`. `compare_json` itself still uses an f64
-  epsilon; plan 1.9 replaces that with exact decimal comparison.
+  `replayed_cycle_is_idempotent`. **Resolved in PR 9 (plan 1.9):**
+  `compare_json` now compares numbers exactly (`5` = `5.0`, no epsilon).
