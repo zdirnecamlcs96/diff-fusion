@@ -17,7 +17,7 @@
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
 import type { JsonValue } from "../domain/types.js";
-import { type DecideBatchItem, kernelDecideBatch } from "../kernel.js";
+import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import {
   AncestorKey,
   type AncestorStore,
@@ -45,7 +45,17 @@ import {
   TokenBucketRateLimiter,
 } from "../ports/rateLimiter.js";
 import type { ExternalRef, UpsertOutcome } from "../ports/system.js";
-import { echoCheck, newPending, normalize, payloadFor, same, sameContent } from "./orchestrator.js";
+import {
+  applyResolution,
+  echoCheck,
+  newPending,
+  normalize,
+  payloadFor,
+  same,
+  sameContent,
+} from "./orchestrator.js";
+import { buildPolicyDocument, parsePolicyDocument } from "./policy/declaration.js";
+import { MergeContext, type PolicyMap, resolve } from "./policy/index.js";
 
 /**
  * What to do when a linked record is deleted on one side (plan § 3.3).
@@ -132,7 +142,6 @@ const SIDES: readonly Side[] = ["a", "b"];
 const other = (s: Side): Side => (s === "a" ? "b" : "a");
 const pendingCreate = (s: Side): LinkStatus => (s === "a" ? "PendingCreateA" : "PendingCreateB");
 const linkKey = (k: AncestorKey) => `${k.entityType}\x00${k.canonicalId}`;
-const DECIDE_CHUNK = 1000;
 
 export class BatchOrchestrator {
   private readonly side: Record<Side, BatchSystemPort>;
@@ -142,6 +151,7 @@ export class BatchOrchestrator {
   private readonly retry: RetryPolicy;
   private readonly concurrency: number;
   private readonly ttlMs: number;
+  private readonly policies: PolicyMap;
   private calls = { a: 0, b: 0 };
 
   constructor(private readonly config: BatchOrchestratorConfig) {
@@ -157,6 +167,7 @@ export class BatchOrchestrator {
     this.retry = config.retry ?? { attempts: 3, baseMs: 500, capMs: 30_000 };
     this.concurrency = config.concurrency ?? 4;
     this.ttlMs = config.leaseTtlMs ?? 60_000;
+    this.policies = buildPolicyDocument(parsePolicyDocument(config.policies));
   }
 
   async runBatch(entityType: string, input: BatchInput): Promise<BatchReport> {
@@ -326,66 +337,66 @@ export class BatchOrchestrator {
       work.push({ i, state, v: { a: va, b: vb } });
     }
 
-    // ---- 3. Decide (plan § 4: one kernel call per 1,000 records) ----
+    // ---- 3. Decide: split diff + resolve per record, as in
+    // Orchestrator.runCycleAt. Plan § 4.3's gate kept this single-record
+    // path: one decideBatch call was slower than per-record calls
+    // (bench-results/decide-batch.json). ----
     const committed: Committed[] = [];
-    const ctx = { system_a: this.side.a.systemType(), system_b: this.side.b.systemType() };
-    for (let c = 0; c < work.length; c += DECIDE_CHUNK) {
-      const chunk = work.slice(c, c + DECIDE_CHUNK);
-      const items: DecideBatchItem[] = chunk.map(({ i, state, v }) => ({
-        canonical_id: ids[i]!,
-        agreed: state.agreed,
-        base_a: state.baseA,
-        a: v.a.canonical,
-        base_b: state.baseB,
-        b: v.b.canonical,
-      }));
-      const outs = kernelDecideBatch(items, this.config.policies, ctx);
-      for (const [j, { i, state, v }] of chunk.entries()) {
-        const cid = ids[i]!;
-        const out = outs[j]!;
-        if (out.error !== undefined) {
-          failed.add(cid);
-          continue;
+    const ctx = new MergeContext(this.side.a.systemType(), this.side.b.systemType());
+    for (const { i, state, v } of work) {
+      const cid = ids[i]!;
+      let changelog: Changelog;
+      let merged: JsonValue;
+      try {
+        changelog = threeWayDiffSplit(state.agreed, state.baseA, v.a.canonical, state.baseB, v.b.canonical);
+        merged = state.agreed;
+        if (changelog.changes.length > 0) {
+          const resolution = resolve(changelog, this.policies, ctx);
+          if (!resolution.isClean()) {
+            escalated += 1;
+            continue;
+          }
+          merged = applyResolution(state.agreed, resolution);
         }
-        if (out.agreed_new === undefined) {
-          escalated += 1;
-          continue;
-        }
-        const merged = out.agreed_new;
-        // TLA+: CommitDecision. Same rule as Orchestrator.runCycleAt.
-        const holds = (view: JsonValue, base: JsonValue, held: boolean) =>
-          same(view, merged) || (same(merged, state.agreed) && same(view, base) && held);
-        const holdsA = holds(v.a.canonical, state.baseA, state.holdsAgreedA);
-        const holdsB = holds(v.b.canonical, state.baseB, state.holdsAgreedB);
-        const next = state.clone();
-        next.holdsAgreedA = holdsA;
-        next.holdsAgreedB = holdsB;
-        next.agreed = merged;
-        next.baseA = v.a.canonical;
-        next.baseB = v.b.canonical;
-        next.versionA = v.a.extRef.version;
-        next.versionB = v.b.extRef.version;
-        const push = {
-          a: holdsA ? undefined : newPending(this.side.a, cid, merged, v.a.extRef),
-          b: holdsB ? undefined : newPending(this.side.b, cid, merged, v.b.extRef),
-        };
-        if (push.a !== undefined) next.pendingA.push(push.a);
-        if (push.b !== undefined) next.pendingB.push(push.b);
-        const old = stored[i];
-        const unchanged =
-          old !== undefined
-            ? sameContent(old, next)
-            : // A newly linked record always gets a state, so later runs
-              // diff against what both sides held when it was linked.
-              (out.changelog?.changes.length ?? 0) === 0 && next.isSettled() && !linkWrites.has(cid);
-        if (unchanged) {
-          noop += 1;
-          continue;
-        }
-        next.seq = (old?.seq ?? 0) + 1;
-        next.updatedAtMs = nowMs;
-        committed.push({ cid, key: keys[i]!, expectedSeq: old?.seq, next, views: v, push });
+      } catch {
+        // One record's kernel error (e.g. a non-numeric Additive field)
+        // fails that record only.
+        failed.add(cid);
+        continue;
       }
+      // TLA+: CommitDecision. Same rule as Orchestrator.runCycleAt.
+      const holds = (view: JsonValue, base: JsonValue, held: boolean) =>
+        same(view, merged) || (same(merged, state.agreed) && same(view, base) && held);
+      const holdsA = holds(v.a.canonical, state.baseA, state.holdsAgreedA);
+      const holdsB = holds(v.b.canonical, state.baseB, state.holdsAgreedB);
+      const next = state.clone();
+      next.holdsAgreedA = holdsA;
+      next.holdsAgreedB = holdsB;
+      next.agreed = merged;
+      next.baseA = v.a.canonical;
+      next.baseB = v.b.canonical;
+      next.versionA = v.a.extRef.version;
+      next.versionB = v.b.extRef.version;
+      const push = {
+        a: holdsA ? undefined : newPending(this.side.a, cid, merged, v.a.extRef),
+        b: holdsB ? undefined : newPending(this.side.b, cid, merged, v.b.extRef),
+      };
+      if (push.a !== undefined) next.pendingA.push(push.a);
+      if (push.b !== undefined) next.pendingB.push(push.b);
+      const old = stored[i];
+      const unchanged =
+        old !== undefined
+          ? sameContent(old, next)
+          : // A newly linked record always gets a state, so later runs
+            // diff against what both sides held when it was linked.
+            changelog.changes.length === 0 && next.isSettled() && !linkWrites.has(cid);
+      if (unchanged) {
+        noop += 1;
+        continue;
+      }
+      next.seq = (old?.seq ?? 0) + 1;
+      next.updatedAtMs = nowMs;
+      committed.push({ cid, key: keys[i]!, expectedSeq: old?.seq, next, views: v, push });
     }
 
     // Compare-and-swap on seq, fenced by the lease: links first, then the

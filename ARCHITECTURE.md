@@ -334,7 +334,8 @@ in both orchestrators is tagged `// TLA+: <Action>`.
 ### Batch runs (plan § 3)
 
 `application/batchOrchestrator.ts` runs the same per-record rules over many
-records: lease → collect → echo check → `decide_batch` → one fenced
+records: lease → collect → echo check → split diff + resolve per record →
+one fenced
 `compareAndPutMany` → chunked `upsertMany` → fenced confirm → checkpoint.
 Each step carries a `// TLA+:` comment naming its action in
 `SyncCycle.tla` or `BatchLease.tla`. The store gains `getMany`,

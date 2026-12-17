@@ -163,9 +163,11 @@ uses the stored cursors, or `{ kind: "Ids", ids }`.
    last run left unfinished are added. Records that one side did not list
    are read with `findManyByCanonicalId` and `fetchMany`. Then the sync
    states are read with `getMany`.
-3. **Decide.** The run does the echo check, then calls `decide_batch` once
-   for each 1,000 records. It commits all decisions with one fenced
-   `compareAndPutMany`. A record that loses its compare-and-swap is retried
+3. **Decide.** The run does the echo check, then the split diff and
+   resolve for each record, the same as a single cycle. It commits all
+   decisions with one fenced `compareAndPutMany`. (TypeScript does not
+   call `decideBatch`: plan § 4.3's gate measured one batch call slower
+   than per-record calls; see `bench-results/decide-batch.json`.) A record that loses its compare-and-swap is retried
    next run.
 4. **Apply.** The run sends `upsertMany` chunks of `maxBatchSize` records,
    at most 4 chunks at a time on each side. Before each request it calls

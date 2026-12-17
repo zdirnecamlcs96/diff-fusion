@@ -9,6 +9,19 @@
 - `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
   `deleted: false` (a listing sets `true` for a deleted record).
 
+### Changed
+
+- **TS batch runs keep the single-record decision (plan 4.3 gate).** The
+  gate needs `decideBatch` on 1,000 records × 50 fields to be at least
+  3× faster than 1,000 single calls. Measured (Apple M2 Pro, Node 24,
+  p50): single 101 ms, batch 170 ms (0.6×). The `decide_batch` wasm call
+  alone took 114 ms; the single path's wasm diffs took 70 ms plus 18.6 ms
+  to stringify. A batch still parses and diffs every record, so it cannot
+  go below that, and 3× is out of reach. `BatchOrchestrator` now runs
+  split diff + resolve per record. `decide_batch` stays exported, and its
+  vectors pass in Rust, TS and Go. `tests/bench/kernel.ts` re-measures it
+  into `bench-results/decide-batch.json`.
+
 ### Fixed
 
 - `migrateLegacyFiles` / `migrate_legacy_files` skip the `__leases`,
