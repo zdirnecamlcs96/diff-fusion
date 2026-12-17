@@ -26,8 +26,11 @@ jobs:
           - SyncCycle_None
           - SyncCycle_StateLast
           - SyncCycleLegacy
+          - SyncCycleLegacy_Trace
           - BatchLease
           - BatchLease_HighestSeen
+          - CreateLink
+          - CreateLink_NoUniqueId
     steps:
       - uses: actions/checkout@v4
 

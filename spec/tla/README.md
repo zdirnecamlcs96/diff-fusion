@@ -38,7 +38,8 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `SyncCycle` | all properties hold, incl. liveness (2 runners, 1 edit/side, 1 failure) | holds | 359,430 | 17 s |
 | `SyncCycle_Deep` | invariants hold (1 runner, 3 edits/side, 2 failures) | holds | 12,086,112 | 3 min |
 | `SyncCycle_NoneOwner` | `NoLostOwnerEdit`, `HonestBase`, `SingleCommitter` hold without conditional writes | holds | 20,266,406 | 5 min 41 s |
-| `SyncCycleLegacy` | `NoDoubleApply` violated | violated: 10 → 18 trace | 507 | < 1 s |
+| `SyncCycleLegacy` | `NoDoubleApply` violated | violated (shortest trace: 10 → 17, B's +2 merged twice) | 507 | < 1 s |
+| `SyncCycleLegacy_Trace` | `NotPlanTrace` violated: the plan's 10 → 15 → 18 run (+2, +3, then +3 again) | violated: 10 → 18 trace | — | < 1 s |
 | `SyncCycle_EchoValue` | `NoDoubleApply` violated (§ 0.3 suspected gap) | violated | — | < 1 s |
 | `SyncCycle_None` | `NoDoubleApply` violated (shared Additive without conditional writes) | violated | — | < 1 s |
 | `SyncCycle_StateLast` | `NoDoubleApply` violated | violated | — | < 1 s |

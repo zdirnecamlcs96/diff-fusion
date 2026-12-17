@@ -110,4 +110,9 @@ Quiet == \A r \in Runners : pc[r] = "idle" /\ \A s \in Sides : sys[s].c = anc
 
 \* Once quiet, the counter holds the initial value plus every user delta once.
 NoDoubleApply == Quiet => anc = InitC + delta
+
+\* Plan § 0.4's trace: edits of +2 and +3 (expected 15) settle at 18,
+\* because a retry merges the +3 again. SyncCycleLegacy_Trace.cfg expects
+\* this to be violated, so TLC prints that exact run.
+NotPlanTrace == ~(Quiet /\ delta = 5 /\ anc = InitC + 8)
 ==============================================================================
