@@ -77,8 +77,8 @@ async fn store_loaded_map_resolves_a_cycle_cleanly() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -109,8 +109,8 @@ async fn changed_field_with_no_matching_policy_escalates_and_leaves_ancestor_unc
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 20}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -140,8 +140,8 @@ async fn malformed_store_document_returns_transient_error_and_touches_nothing() 
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 20}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -170,8 +170,8 @@ async fn policy_swapped_between_cycles_takes_effect_on_the_next_cycle_only() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -212,8 +212,8 @@ async fn store_replaces_static_policies_entirely_rather_than_merging() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 20}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();

@@ -17,6 +17,7 @@ import {
   type SyncState,
   type AncestorKey,
   type AncestorStore,
+  AncestorStoreConflict,
 } from "../ports/ancestor.js";
 
 export class InMemoryAncestorStore implements AncestorStore {
@@ -31,10 +32,25 @@ export class InMemoryAncestorStore implements AncestorStore {
     return this.entries.get(composite(key))?.clone();
   }
 
-  async put(key: AncestorKey, state: SyncState): Promise<void> {
+  /**
+   * Synchronous overwrite, bypassing compare-and-swap. For seeding before
+   * any cycle runs (`SyncEngine.seedAncestor`); not for use mid-sync.
+   */
+  seed(key: AncestorKey, state: SyncState): void {
     this.entries.set(composite(key), state.clone());
   }
 
+  // Single-threaded event loop: the check and the set run without an await
+  // between them, so they are atomic.
+  async compareAndPut(
+    key: AncestorKey,
+    expectedSeq: number | undefined,
+    state: SyncState,
+  ): Promise<void> {
+    const actual = this.entries.get(composite(key))?.seq;
+    if (actual !== expectedSeq) throw new AncestorStoreConflict(expectedSeq, actual);
+    this.entries.set(composite(key), state.clone());
+  }
 }
 
 function composite(key: AncestorKey): string {

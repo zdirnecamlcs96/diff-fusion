@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  SyncState,
-  AncestorKey,
-} from "../../../src/ports/ancestor.js";
+import { SyncState, AncestorKey } from "../../../src/ports/ancestor.js";
 import { InMemoryAncestorStore } from "../../../src/adapters/inMemoryAncestor.js";
 
 describe("put_then_get_roundtrips", () => {
@@ -11,7 +8,7 @@ describe("put_then_get_roundtrips", () => {
     const key = new AncestorKey("purchase_order", "PO-1");
     const entry = new SyncState({ total: 100 }, 1_700_000_000_000);
 
-    await store.put(key, entry);
+    await store.compareAndPut(key, undefined, entry);
     const got = await store.get(key);
     expect(got).toBeDefined();
     expect(got?.agreed).toEqual({ total: 100 });
@@ -32,8 +29,8 @@ describe("put_overwrites", () => {
   it("second put for the same key replaces the first", async () => {
     const store = new InMemoryAncestorStore();
     const key = new AncestorKey("item", "SKU-1");
-    await store.put(key, new SyncState({ v: 1 }, 1));
-    await store.put(key, new SyncState({ v: 2 }, 2));
+    await store.compareAndPut(key, undefined, new SyncState({ v: 1 }, 1));
+    await store.compareAndPut(key, 0, new SyncState({ v: 2 }, 2));
 
     const got = await store.get(key);
     expect(got?.agreed).toEqual({ v: 2 });
@@ -46,8 +43,8 @@ describe("different_entity_types_do_not_collide", () => {
     const store = new InMemoryAncestorStore();
     const k1 = new AncestorKey("purchase_order", "ID-1");
     const k2 = new AncestorKey("invoice", "ID-1");
-    await store.put(k1, new SyncState({ kind: "po" }, 1));
-    await store.put(k2, new SyncState({ kind: "inv" }, 2));
+    await store.compareAndPut(k1, undefined, new SyncState({ kind: "po" }, 1));
+    await store.compareAndPut(k2, undefined, new SyncState({ kind: "inv" }, 2));
 
     expect((await store.get(k1))?.agreed).toEqual({ kind: "po" });
     expect((await store.get(k2))?.agreed).toEqual({ kind: "inv" });
@@ -59,7 +56,7 @@ describe("key semantics", () => {
     const store = new InMemoryAncestorStore();
     const k1 = new AncestorKey("x", "1");
     const k2 = new AncestorKey("x", "1");
-    await store.put(k1, new SyncState({ v: 1 }, 1));
+    await store.compareAndPut(k1, undefined, new SyncState({ v: 1 }, 1));
     const got = await store.get(k2);
     expect(got?.agreed).toEqual({ v: 1 });
   });

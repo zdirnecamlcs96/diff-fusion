@@ -52,11 +52,9 @@ describe("ports/ancestor", () => {
       async get() {
         return undefined;
       },
-      async put() {},
+      async compareAndPut() {},
     };
-    await expect(
-      store.get(new AncestorKey("T", "id")),
-    ).resolves.toBeUndefined();
+    await expect(store.get(new AncestorKey("T", "id"))).resolves.toBeUndefined();
   });
 });
 
@@ -72,9 +70,7 @@ describe("ports/escalation", () => {
 
   it("EscalationError formats its message", () => {
     const err = new EscalationError("out of capacity");
-    expect(err.message).toBe(
-      "escalation queue backend failure: out of capacity",
-    );
+    expect(err.message).toBe("escalation queue backend failure: out of capacity");
     expect(err.name).toBe("EscalationError");
   });
 

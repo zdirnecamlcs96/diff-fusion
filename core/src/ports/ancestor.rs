@@ -149,6 +149,15 @@ mod hex32 {
 pub enum AncestorStoreError {
     #[error("ancestor store backend failure: {0}")]
     Backend(String),
+
+    /// [`AncestorStore::compare_and_put`] found a different `seq` than the
+    /// caller expected (`None` = missing). Another writer got there first;
+    /// re-read and retry.
+    #[error("sync state changed concurrently (expected seq {expected:?}, found {actual:?})")]
+    Conflict {
+        expected: Option<u64>,
+        actual: Option<u64>,
+    },
 }
 
 /// Read/write interface for sync states. Synchronous — persistence adapters
@@ -156,5 +165,15 @@ pub enum AncestorStoreError {
 pub trait AncestorStore: Send + Sync {
     fn get(&self, key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError>;
 
-    fn put(&self, key: AncestorKey, state: SyncState) -> Result<(), AncestorStoreError>;
+    /// Write `state` only if the stored state's `seq` equals `expected_seq`
+    /// (`None` = the key must not exist). Otherwise write nothing and return
+    /// [`AncestorStoreError::Conflict`]. The check and the write are atomic
+    /// with respect to other `compare_and_put` calls on the same key (plan
+    /// § 1.3). The store does not change `state.seq`; the caller sets it.
+    fn compare_and_put(
+        &self,
+        key: AncestorKey,
+        expected_seq: Option<u64>,
+        state: SyncState,
+    ) -> Result<(), AncestorStoreError>;
 }

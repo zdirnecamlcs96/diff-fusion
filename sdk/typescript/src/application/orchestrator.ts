@@ -20,26 +20,20 @@
  */
 
 import type { JsonValue } from "../domain/types.js";
-import {
-  type Changelog,
-  threeWayDiffSplit,
-} from "../domain/diff/threeWay.js";
+import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
 import { setAtPath } from "../domain/jsonPath.js";
 import {
   AncestorKey,
+  AncestorStoreConflict,
   AncestorStoreError,
   type AncestorStore,
   jsonEqual,
   type Pending,
   SyncState,
 } from "../ports/ancestor.js";
-import {
-  EscalationError,
-  EscalationItem,
-  type EscalationQueue,
-} from "../ports/escalation.js";
+import { EscalationError, EscalationItem, type EscalationQueue } from "../ports/escalation.js";
 import type { ExternalRef, SystemPort } from "../ports/system.js";
 import {
   MergeContext,
@@ -133,11 +127,7 @@ export class Orchestrator {
    * Execute one full cycle. `nowMs` is the wall-clock timestamp stamped
    * onto the sync state; tests pass a fixed value.
    */
-  async runCycleAt(
-    entityType: string,
-    canonicalId: string,
-    nowMs: number,
-  ): Promise<CycleOutcome> {
+  async runCycleAt(entityType: string, canonicalId: string, nowMs: number): Promise<CycleOutcome> {
     const key = new AncestorKey(entityType, canonicalId);
 
     // TLA+: ReadState. The state is read BEFORE either side; reading it
@@ -197,7 +187,9 @@ export class Orchestrator {
     if (unchanged) return { kind: "NoOp" };
     next.seq = (stored?.seq ?? 0) + 1;
     next.updatedAtMs = nowMs;
-    await this.putState(key, next);
+    // Compare-and-swap (plan § 1.3): if another cycle committed since
+    // ReadState, this one lost; it pushes nothing and reports StaleWrite.
+    await this.putState(key, stored?.seq, next);
 
     // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted; a
     // failed side keeps its pending write for the next cycle.
@@ -225,25 +217,27 @@ export class Orchestrator {
     }
 
     // TLA+: Confirm (plan § 1.2 step 6): base_x = confirmed value, clear
-    // pending_x. Skipped if another cycle wrote meanwhile; the next cycle's
-    // echo check then confirms via the idempotency key.
+    // pending_x, compare-and-swap on our own commit. Skipped if another
+    // cycle wrote meanwhile; the next cycle's echo check then confirms via
+    // the idempotency key.
     if (confirmed.length > 0) {
-      const current = await this.getState(key);
-      if (current?.seq === next.seq) {
-        const done = next.clone();
-        for (const { side, pending } of confirmed) {
-          const keep = (p: Pending) =>
-            !Buffer.from(p.idempotencyKey).equals(Buffer.from(pending.idempotencyKey));
-          if (side === "a") {
-            done.baseA = pending.value;
-            done.pendingA = done.pendingA.filter(keep);
-          } else {
-            done.baseB = pending.value;
-            done.pendingB = done.pendingB.filter(keep);
-          }
+      const done = next.clone();
+      for (const { side, pending } of confirmed) {
+        const keep = (p: Pending) =>
+          !Buffer.from(p.idempotencyKey).equals(Buffer.from(pending.idempotencyKey));
+        if (side === "a") {
+          done.baseA = pending.value;
+          done.pendingA = done.pendingA.filter(keep);
+        } else {
+          done.baseB = pending.value;
+          done.pendingB = done.pendingB.filter(keep);
         }
-        done.seq += 1;
-        await this.putState(key, done);
+      }
+      done.seq += 1;
+      try {
+        await this.putState(key, next.seq, done);
+      } catch (e) {
+        if (!(e instanceof SyncError && e.kind === "StaleWrite")) throw e;
       }
     }
 
@@ -252,10 +246,7 @@ export class Orchestrator {
   }
 
   /** Shadow mode — reports what a cycle would do without writing anywhere. */
-  async runShadow(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<ShadowReport> {
+  async runShadow(entityType: string, canonicalId: string): Promise<ShadowReport> {
     const stored = await this.getState(new AncestorKey(entityType, canonicalId));
     const views = await this.readSides(entityType, canonicalId);
     const state = stored?.clone() ?? new SyncState(views.viewA, 0);
@@ -276,15 +267,10 @@ export class Orchestrator {
       };
     }
 
-    const ctx = new MergeContext(
-      this.sideA.systemType(),
-      this.sideB.systemType(),
-    );
+    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
     const resolution = resolve(changelog, this.policies, ctx);
 
-    const wouldWrite = resolution.isClean()
-      ? applyResolution(state.agreed, resolution)
-      : undefined;
+    const wouldWrite = resolution.isClean() ? applyResolution(state.agreed, resolution) : undefined;
 
     return {
       changelog,
@@ -304,10 +290,7 @@ export class Orchestrator {
     changelog: Changelog,
     nowMs: number,
   ): Promise<Decision> {
-    const ctx = new MergeContext(
-      this.sideA.systemType(),
-      this.sideB.systemType(),
-    );
+    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
     const resolution = resolve(changelog, this.policies, ctx);
 
     if (!resolution.isClean()) {
@@ -335,9 +318,7 @@ export class Orchestrator {
       }
       default: {
         const _exhaustive: never = outcome;
-        throw new Error(
-          `unreachable InvariantOutcome: ${JSON.stringify(_exhaustive)}`,
-        );
+        throw new Error(`unreachable InvariantOutcome: ${JSON.stringify(_exhaustive)}`);
       }
     }
   }
@@ -380,9 +361,13 @@ export class Orchestrator {
     }
   }
 
-  private async putState(key: AncestorKey, state: SyncState): Promise<void> {
+  private async putState(
+    key: AncestorKey,
+    expectedSeq: number | undefined,
+    state: SyncState,
+  ): Promise<void> {
     try {
-      await this.ancestor.put(key, state);
+      await this.ancestor.compareAndPut(key, expectedSeq, state);
     } catch (e) {
       throw storeError(e);
     }
@@ -395,9 +380,7 @@ export class Orchestrator {
     nowMs: number,
   ): Promise<void> {
     try {
-      await this.escalation.push(
-        new EscalationItem(entityType, canonicalId, conflicts, nowMs),
-      );
+      await this.escalation.push(new EscalationItem(entityType, canonicalId, conflicts, nowMs));
     } catch (e) {
       if (e instanceof EscalationError) {
         throw SyncError.transient(e.message);
@@ -406,21 +389,14 @@ export class Orchestrator {
     }
   }
 
-  private async readSides(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<SideViews> {
+  private async readSides(entityType: string, canonicalId: string): Promise<SideViews> {
     const refA = await this.sideA.findByCanonicalId(entityType, canonicalId);
     if (refA === undefined) {
-      throw SyncError.transient(
-        `entity ${canonicalId} not found on ${this.sideA.systemType()}`,
-      );
+      throw SyncError.transient(`entity ${canonicalId} not found on ${this.sideA.systemType()}`);
     }
     const refB = await this.sideB.findByCanonicalId(entityType, canonicalId);
     if (refB === undefined) {
-      throw SyncError.transient(
-        `entity ${canonicalId} not found on ${this.sideB.systemType()}`,
-      );
+      throw SyncError.transient(`entity ${canonicalId} not found on ${this.sideB.systemType()}`);
     }
 
     const fetchedA = await this.sideA.fetch(entityType, refA);
@@ -446,13 +422,7 @@ function newPending(
 ): Pending {
   return {
     value: merged,
-    idempotencyKey: idempotencyKey(
-      canonicalId,
-      side.systemType(),
-      "upsert",
-      fresh.version,
-      merged,
-    ),
+    idempotencyKey: idempotencyKey(canonicalId, side.systemType(), "upsert", fresh.version, merged),
     expectVersion: fresh.version,
   };
 }
@@ -509,7 +479,14 @@ function sameContent(old: SyncState, next: SyncState): boolean {
   );
 }
 
+/**
+ * A lost compare-and-swap means another actor moved first: StaleWrite
+ * (restart the cycle). Anything else is a transient backend failure.
+ */
 function storeError(e: unknown): SyncError {
+  if (e instanceof AncestorStoreConflict) {
+    return SyncError.staleWrite({ system: "sync_state", message: e.message });
+  }
   if (e instanceof AncestorStoreError) return SyncError.transient(e.message);
   return SyncError.transient(describeError(e));
 }
@@ -525,10 +502,7 @@ export function nowMs(): number {
  * output). Intermediate objects are created when missing so resolutions onto
  * previously-unset nested fields work.
  */
-export function applyResolution(
-  base: JsonValue,
-  resolution: Resolution,
-): JsonValue {
+export function applyResolution(base: JsonValue, resolution: Resolution): JsonValue {
   const out = deepClone(base);
   for (const [path, value] of resolution.resolved) {
     setAtPath(out, path, value);

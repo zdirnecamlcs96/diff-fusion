@@ -171,12 +171,12 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
         canonical: Value,
     ) -> Self {
         let store = self.ensure_default_ancestor();
+        let key = AncestorKey::new(entity_type, canonical_id);
+        // Seeding overwrites: expect whatever seq is there now.
+        let current = store.get(&key).expect("in-memory store does not fail").map(|s| s.seq);
         store
-            .put(
-                AncestorKey::new(entity_type, canonical_id),
-                SyncState::new(canonical, 0),
-            )
-            .expect("in-memory store does not fail");
+            .compare_and_put(key, current, SyncState::new(canonical, 0))
+            .expect("builder is the only writer");
         self
     }
 

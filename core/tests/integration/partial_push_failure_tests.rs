@@ -120,8 +120,8 @@ async fn partial_failure_commits_decision_and_keeps_b_pending() {
 
     let ancestor = Arc::new(InMemoryAncestorStore::new());
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -173,8 +173,8 @@ async fn partial_failure_side_a_still_carries_its_write() {
 
     let ancestor = Arc::new(InMemoryAncestorStore::new());
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"qty": 10}), NOW - 1),
         )
         .unwrap();
@@ -241,8 +241,8 @@ async fn replay_after_partial_failure_converges_b() {
 
     let ancestor = Arc::new(InMemoryAncestorStore::new());
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -372,7 +372,7 @@ fn qty(v: &Value) -> f64 {
 fn seeded_ancestor(canonical: Value) -> Arc<InMemoryAncestorStore> {
     let ancestor = Arc::new(InMemoryAncestorStore::new());
     ancestor
-        .put(AncestorKey::new(ENTITY, ID), SyncState::new(canonical, NOW - 1))
+        .compare_and_put(AncestorKey::new(ENTITY, ID), None, SyncState::new(canonical, NOW - 1))
         .unwrap();
     ancestor
 }

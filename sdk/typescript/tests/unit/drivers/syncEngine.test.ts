@@ -57,10 +57,7 @@ describe("builder API", () => {
     const builder = SyncEngine.builder(a, b);
     expect(builder).toBeInstanceOf(SyncEngineBuilder);
 
-    const chained = builder
-      .policy("x", new OwnedBy("a"))
-      .oneWay()
-      .seedAncestor("e", "1", { v: 1 });
+    const chained = builder.policy("x", new OwnedBy("a")).oneWay().seedAncestor("e", "1", { v: 1 });
     expect(chained).toBe(builder);
   });
 
@@ -81,9 +78,7 @@ describe("outcome flattening", () => {
     const b = new TestMemoryAdapter("b");
     a.seed("e", "1", { x: 1 });
     b.seed("e", "1", { x: 1 });
-    const engine = SyncEngine.builder(a, b)
-      .seedAncestor("e", "1", { x: 1 })
-      .build();
+    const engine = SyncEngine.builder(a, b).seedAncestor("e", "1", { x: 1 }).build();
     const out = await engine.sync("e", "1");
     expect(out.kind).toBe("NoOp");
 
@@ -117,9 +112,7 @@ describe("outcome flattening", () => {
     const b = new TestMemoryAdapter("b");
     a.seed("e", "1", { x: 2 });
     b.seed("e", "1", { x: 3 });
-    const engine = SyncEngine.builder(a, b)
-      .seedAncestor("e", "1", { x: 1 })
-      .build();
+    const engine = SyncEngine.builder(a, b).seedAncestor("e", "1", { x: 1 }).build();
     const out = await engine.sync("e", "1");
     expect(out.kind).toBe("Escalated");
     if (out.kind === "Escalated") {
@@ -140,8 +133,9 @@ describe("custom store + queue wiring", () => {
     async get(): Promise<undefined> {
       return undefined;
     }
-    async put(
+    async compareAndPut(
       key: { entityType: string; canonicalId: string },
+      _expectedSeq: number | undefined,
       state: { agreed: JsonValue },
     ): Promise<void> {
       this.entries.set(`${key.entityType}/${key.canonicalId}`, state.agreed);

@@ -9,11 +9,7 @@ import {
   hashId,
   sanitize,
 } from "../../../src/adapters/filesystemAncestor.js";
-import {
-  SyncState,
-  AncestorKey,
-  AncestorStoreError,
-} from "../../../src/ports/ancestor.js";
+import { SyncState, AncestorKey, AncestorStoreError } from "../../../src/ports/ancestor.js";
 
 // Keep a list of temp dirs to clean up on suite exit; a test crash shouldn't
 // leave ballast under $TMPDIR.
@@ -43,7 +39,7 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const key = new AncestorKey("purchase_order", "PO-1");
     const entry = new SyncState({ total: 100 }, 1_700_000_000_000);
 
-    await store.put(key, entry);
+    await store.compareAndPut(key, undefined, entry);
     const got = await store.get(key);
     expect(got).toBeDefined();
     expect(got!.agreed).toEqual({ total: 100 });
@@ -65,7 +61,7 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
 
     {
       const store = await FilesystemAncestorStore.open(dir);
-      await store.put(key, entry);
+      await store.compareAndPut(key, undefined, entry);
     }
 
     // Fresh store instance pointing at the same directory.
@@ -83,8 +79,8 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const k1 = new AncestorKey("purchase_order", "X");
     const k2 = new AncestorKey("invoice", "X");
 
-    await store.put(k1, new SyncState({ kind: "po" }, 1));
-    await store.put(k2, new SyncState({ kind: "inv" }, 2));
+    await store.compareAndPut(k1, undefined, new SyncState({ kind: "po" }, 1));
+    await store.compareAndPut(k2, undefined, new SyncState({ kind: "inv" }, 2));
 
     expect((await store.get(k1))!.agreed).toEqual({ kind: "po" });
     expect((await store.get(k2))!.agreed).toEqual({ kind: "inv" });
@@ -95,8 +91,8 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
     const store = await FilesystemAncestorStore.open(dir);
 
     const key = new AncestorKey("item", "SKU-1");
-    await store.put(key, new SyncState({ v: 1 }, 1));
-    await store.put(key, new SyncState({ v: 2 }, 2));
+    await store.compareAndPut(key, undefined, new SyncState({ v: 1 }, 1));
+    await store.compareAndPut(key, 0, new SyncState({ v: 2 }, 2));
 
     expect((await store.get(key))!.agreed).toEqual({ v: 2 });
   });
@@ -107,7 +103,7 @@ describe("FilesystemAncestorStore — ported Rust integration tests", () => {
 
     const key = new AncestorKey("thing", "customer/42:abc");
     const entry = new SyncState({ ok: true }, 1);
-    await store.put(key, entry);
+    await store.compareAndPut(key, undefined, entry);
     const got = await store.get(key);
     expect(got).toBeDefined();
     expect(got!.agreed).toEqual({ ok: true });
@@ -200,7 +196,10 @@ describe("cross-language filename vectors", () => {
       const abs = store.pathFor(key);
       // Strip the store root + platform separator; compare the rest against
       // the fixture's forward-slash canonical form.
-      const rel = abs.slice(dir.length + 1).split(/[/\\]/).join("/");
+      const rel = abs
+        .slice(dir.length + 1)
+        .split(/[/\\]/)
+        .join("/");
       expect(rel).toBe(vec.expectedRelPath);
     }
   });
@@ -217,7 +216,7 @@ describe("on-disk JSON format", () => {
 
     const key = new AncestorKey("purchase_order", "PO-9");
     const entry = new SyncState({ total: 42 }, 1_234_567);
-    await store.put(key, entry);
+    await store.compareAndPut(key, undefined, entry);
 
     const path = store.pathFor(key);
     const parsed = JSON.parse(await readFile(path, "utf8")) as {
@@ -305,7 +304,7 @@ describe("atomic write", () => {
     const dir = await freshDir("stale-tmp");
     const store = await FilesystemAncestorStore.open(dir);
     const key = new AncestorKey("item", "SKU-stale");
-    await store.put(key, new SyncState({ v: 1 }, 1));
+    await store.compareAndPut(key, undefined, new SyncState({ v: 1 }, 1));
 
     // Simulate a crash mid-write: drop a bogus `.json.tmp` next to the real file.
     const path = store.pathFor(key);
@@ -320,7 +319,7 @@ describe("atomic write", () => {
     const dir = await freshDir("no-leftover");
     const store = await FilesystemAncestorStore.open(dir);
     const key = new AncestorKey("item", "SKU-clean");
-    await store.put(key, new SyncState({ v: 1 }, 1));
+    await store.compareAndPut(key, undefined, new SyncState({ v: 1 }, 1));
 
     const path = store.pathFor(key);
     const files = await readdir(dirname(path));
@@ -346,9 +345,9 @@ describe("error wrapping", () => {
     await writeFile(entityDir, "blocker");
 
     const key = new AncestorKey("item", "SKU-err");
-    await expect(
-      store.put(key, new SyncState({}, 1)),
-    ).rejects.toBeInstanceOf(AncestorStoreError);
+    await expect(store.compareAndPut(key, undefined, new SyncState({}, 1))).rejects.toBeInstanceOf(
+      AncestorStoreError,
+    );
   });
 });
 
@@ -380,7 +379,9 @@ describe("plan § 1.2 migration of pre-0.2 files", () => {
     const { store, key, path } = await legacyStore("legacy-migrate");
     expect(await store.migrateLegacyFiles()).toBe(1);
     expect(await store.migrateLegacyFiles()).toBe(0);
-    expect(JSON.parse(await readFile(path, "utf8")).state.agreed).toEqual({ qty: 7 });
+    expect(JSON.parse(await readFile(path, "utf8")).state.agreed).toEqual({
+      qty: 7,
+    });
     expect(await store.get(key)).toEqual(new SyncState({ qty: 7 }, 42));
   });
 });

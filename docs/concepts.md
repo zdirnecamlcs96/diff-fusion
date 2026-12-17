@@ -80,6 +80,15 @@ migrate_legacy_files` rewrites old files. Two shipped implementations:
 `InMemoryAncestorStore` (tests, ephemeral) and `FilesystemAncestorStore`
 (durable, atomic JSON-file writes, `adapters::filesystem_ancestor`).
 
+Writes go through `compare_and_put(key, expected_seq, state)` (plan
+§ 1.3): the write happens only if the stored `seq` still equals
+`expected_seq` (`None` = must not exist), else `Conflict`. Two cycles on
+one entity cannot both commit; the loser's cycle fails with `StaleWrite`
+before pushing anything, and a retry converges. The in-memory store uses
+a mutex; the filesystem store takes an exclusive `<file>.json.lock`, so it
+is **single-host only**. `ports::conformance::assert_ancestor_store_contract`
+checks any store against this contract.
+
 ## Merge policies
 
 Per-field strategies, dispatched by path from a `Changelog` entry. Most

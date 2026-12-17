@@ -19,7 +19,7 @@
 //! the push and ancestor update. Use it to let a new adapter run alongside
 //! production for a week and review the changelog it *would* have applied.
 
-use crate::ports::ancestor::{AncestorKey, AncestorStore, Pending, SyncState};
+use crate::ports::ancestor::{AncestorKey, AncestorStore, AncestorStoreError, Pending, SyncState};
 use crate::domain::diff::{Changelog, three_way_diff_split};
 use crate::domain::error::SyncError;
 use crate::ports::escalation::{EscalationItem, EscalationQueue};
@@ -195,9 +195,14 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         if unchanged {
             return Ok(CycleOutcome::NoOp);
         }
-        next.seq = stored.as_ref().map_or(0, |s| s.seq) + 1;
+        let expected_seq = stored.as_ref().map(|s| s.seq);
+        next.seq = expected_seq.map_or(0, |s| s) + 1;
         next.updated_at_ms = now_ms;
-        self.ancestor.put(key.clone(), next.clone()).map_err(store_err)?;
+        // Compare-and-swap (plan § 1.3): if another cycle committed since
+        // ReadState, this one lost; it pushes nothing and reports StaleWrite.
+        self.ancestor
+            .compare_and_put(key.clone(), expected_seq, next.clone())
+            .map_err(store_err)?;
 
         // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted;
         // a failed side keeps its pending write for the next cycle.
@@ -222,22 +227,23 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         }
 
         // TLA+: Confirm (plan § 1.2 step 6): base_x = confirmed value, clear
-        // pending_x. Skipped if another cycle wrote meanwhile; the next
-        // cycle's echo check then confirms via the idempotency key.
+        // pending_x, compare-and-swap on our own commit. Skipped if another
+        // cycle wrote meanwhile; the next cycle's echo check then confirms
+        // via the idempotency key.
         if !confirmed.is_empty() {
-            let current = self.ancestor.get(&key).map_err(store_err)?;
-            if current.as_ref().map(|c| c.seq) == Some(next.seq) {
-                let mut done = next;
-                for (side, pending) in &confirmed {
-                    let (base, list) = match side {
-                        Side::A => (&mut done.base_a, &mut done.pending_a),
-                        Side::B => (&mut done.base_b, &mut done.pending_b),
-                    };
-                    *base = pending.value.clone();
-                    list.retain(|p| p.idempotency_key != pending.idempotency_key);
-                }
-                done.seq += 1;
-                self.ancestor.put(key, done).map_err(store_err)?;
+            let mut done = next.clone();
+            for (side, pending) in &confirmed {
+                let (base, list) = match side {
+                    Side::A => (&mut done.base_a, &mut done.pending_a),
+                    Side::B => (&mut done.base_b, &mut done.pending_b),
+                };
+                *base = pending.value.clone();
+                list.retain(|p| p.idempotency_key != pending.idempotency_key);
+            }
+            done.seq += 1;
+            match self.ancestor.compare_and_put(key, Some(next.seq), done) {
+                Ok(()) | Err(AncestorStoreError::Conflict { .. }) => {}
+                Err(e) => return Err(store_err(e)),
             }
         }
 
@@ -414,8 +420,13 @@ struct SideViews {
     ref_b: ExternalRef,
 }
 
-fn store_err(e: impl std::fmt::Display) -> SyncError {
-    SyncError::transient(e.to_string())
+/// A lost compare-and-swap means another actor moved first: StaleWrite
+/// (restart the cycle). Anything else is a transient backend failure.
+fn store_err(e: AncestorStoreError) -> SyncError {
+    match e {
+        AncestorStoreError::Conflict { .. } => SyncError::stale("sync_state", None, e.to_string()),
+        AncestorStoreError::Backend(_) => SyncError::transient(e.to_string()),
+    }
 }
 
 /// "This cycle changes nothing": same decision, bases and pending writes.
@@ -597,7 +608,6 @@ mod tests {
     // Minimal stubs (never invoked) so an Orchestrator can be constructed
     // without depending on the adapters layer.
 
-    use crate::ports::ancestor::AncestorStoreError;
     use crate::ports::escalation::{EscalationError, EscalationItem};
     use crate::ports::policy_store::PolicyStoreError;
 
@@ -638,7 +648,12 @@ mod tests {
         fn get(&self, _key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError> {
             unimplemented!()
         }
-        fn put(&self, _key: AncestorKey, _entry: SyncState) -> Result<(), AncestorStoreError> {
+        fn compare_and_put(
+            &self,
+            _key: AncestorKey,
+            _expected_seq: Option<u64>,
+            _entry: SyncState,
+        ) -> Result<(), AncestorStoreError> {
             unimplemented!()
         }
     }

@@ -261,7 +261,7 @@ flowchart TB
   C2 -->|no| S5
 
   subgraph S5["5 · CommitDecision"]
-    L5[agreed = merged · bases = read<br/>pending_x for each side ≠ merged<br/>unchanged → NoOp]
+    L5[agreed = merged · bases = read<br/>pending_x for each side ≠ merged<br/>unchanged → NoOp<br/>compare_and_put on seq · lost → StaleWrite]
   end
 
   S5 --> S6
@@ -273,7 +273,7 @@ flowchart TB
   S6 --> S7
 
   subgraph S7["7 · Confirm"]
-    L7[base_x = pushed value · clear pending_x<br/>skipped if seq moved]
+    L7[base_x = pushed value · clear pending_x<br/>compare_and_put · skipped if seq moved]
   end
 
   S7 --> Synced([Synced { pushed_to }])

@@ -29,11 +29,21 @@ impl AncestorStore for InMemoryAncestorStore {
             .cloned())
     }
 
-    fn put(&self, key: AncestorKey, entry: SyncState) -> Result<(), AncestorStoreError> {
-        self.inner
+    fn compare_and_put(
+        &self,
+        key: AncestorKey,
+        expected_seq: Option<u64>,
+        entry: SyncState,
+    ) -> Result<(), AncestorStoreError> {
+        let mut map = self
+            .inner
             .lock()
-            .map_err(|e| AncestorStoreError::Backend(e.to_string()))?
-            .insert(key, entry);
+            .map_err(|e| AncestorStoreError::Backend(e.to_string()))?;
+        let actual = map.get(&key).map(|s| s.seq);
+        if actual != expected_seq {
+            return Err(AncestorStoreError::Conflict { expected: expected_seq, actual });
+        }
+        map.insert(key, entry);
         Ok(())
     }
 
@@ -50,7 +60,7 @@ mod tests {
         let key = AncestorKey::new("purchase_order", "PO-1");
         let entry = SyncState::new(json!({"total": 100}), 1_700_000_000_000);
 
-        store.put(key.clone(), entry.clone()).unwrap();
+        store.compare_and_put(key.clone(), None, entry.clone()).unwrap();
 
         assert_eq!(store.get(&key).unwrap(), Some(entry));
     }
@@ -69,10 +79,10 @@ mod tests {
         let key = AncestorKey::new("item", "SKU-1");
 
         store
-            .put(key.clone(), SyncState::new(json!({"v": 1}), 1))
+            .compare_and_put(key.clone(), None, SyncState::new(json!({"v": 1}), 1))
             .unwrap();
         store
-            .put(key.clone(), SyncState::new(json!({"v": 2}), 2))
+            .compare_and_put(key.clone(), Some(0), SyncState::new(json!({"v": 2}), 2))
             .unwrap();
 
         assert_eq!(store.get(&key).unwrap().unwrap().agreed, json!({"v": 2}));
@@ -85,10 +95,10 @@ mod tests {
         let k2 = AncestorKey::new("invoice", "ID-1");
 
         store
-            .put(k1.clone(), SyncState::new(json!({"kind": "po"}), 1))
+            .compare_and_put(k1.clone(), None, SyncState::new(json!({"kind": "po"}), 1))
             .unwrap();
         store
-            .put(k2.clone(), SyncState::new(json!({"kind": "inv"}), 2))
+            .compare_and_put(k2.clone(), None, SyncState::new(json!({"kind": "inv"}), 2))
             .unwrap();
 
         assert_eq!(store.get(&k1).unwrap().unwrap().agreed, json!({"kind": "po"}));

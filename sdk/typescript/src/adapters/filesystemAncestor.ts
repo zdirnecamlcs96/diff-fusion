@@ -30,7 +30,13 @@
  *
  * Files in the pre-0.2 `{ key, entry: { canonical, updated_at_ms } }` shape
  * are read as a settled state (`agreed = base_a = base_b = canonical`).
- * {@link FilesystemAncestorStore.migrateLegacyFiles} rewrites them in place. Verified by cross-language fixtures in
+ * {@link FilesystemAncestorStore.migrateLegacyFiles} rewrites them in place.
+ *
+ * # Compare-and-swap (plan § 1.3)
+ *
+ * `compareAndPut` takes an exclusive `<file>.json.lock` (`O_EXCL`), re-reads
+ * `seq`, then does the atomic write below. **Single host only:** the lock
+ * is not reliable on network filesystems. Verified by cross-language fixtures in
  * `spec/vectors/filesystem-filenames.json`.
  *
  * # Atomicity
@@ -50,6 +56,7 @@ import { z } from "zod";
 import { jsonValueSchema } from "../domain/types.js";
 import {
   type AncestorKey,
+  AncestorStoreConflict,
   AncestorStoreError,
   type AncestorStore,
   type Pending,
@@ -95,10 +102,21 @@ export class FilesystemAncestorStore implements AncestorStore {
     return parseOnDisk(bytes).state;
   }
 
-  async put(key: AncestorKey, state: SyncState): Promise<void> {
+  async compareAndPut(
+    key: AncestorKey,
+    expectedSeq: number | undefined,
+    state: SyncState,
+  ): Promise<void> {
     const path = this.pathFor(key);
     await ensureParent(path);
-    await writeAtomic(path, toOnDisk(key.entityType, key.canonicalId, state));
+    const release = await acquireLock(path);
+    try {
+      const actual = (await this.get(key))?.seq;
+      if (actual !== expectedSeq) throw new AncestorStoreConflict(expectedSeq, actual);
+      await writeAtomic(path, toOnDisk(key.entityType, key.canonicalId, state));
+    } finally {
+      await release();
+    }
   }
 
   /**
@@ -131,38 +149,70 @@ export class FilesystemAncestorStore implements AncestorStore {
 }
 
 /**
+ * Exclusive per-entity lock: `<file>.json.lock`, created with `O_EXCL`
+ * (`wx`) and removed on release. The Rust store uses the same file, so
+ * writers from both runtimes exclude each other. Single host only.
+ */
+// ponytail: spin with a fixed budget; a crashed writer leaves a stale lock
+// that must be removed by hand (the error names the file).
+const LOCK_WAIT_MS = 5_000;
+
+async function acquireLock(path: string): Promise<() => Promise<void>> {
+  const lock = `${path}.lock`;
+  const start = Date.now();
+  for (;;) {
+    try {
+      await (await open(lock, "wx")).close();
+      return async () => {
+        await rm(lock, { force: true });
+      };
+    } catch (e) {
+      if (!(typeof e === "object" && e !== null && (e as { code?: string }).code === "EEXIST")) {
+        throw wrapIo(e);
+      }
+      if (Date.now() - start > LOCK_WAIT_MS) {
+        throw new AncestorStoreError(
+          `lock ${lock} held for over ${LOCK_WAIT_MS}ms; remove it if no writer is running`,
+        );
+      }
+      await new Promise((r) => setTimeout(r, 2));
+    }
+  }
+}
+
+/**
  * Atomic write: write to a sibling `.json.tmp`, fsync, then rename.
  * `rename` is atomic on POSIX; on Windows this is best-effort within a
  * single volume (see module doc).
  */
 async function writeAtomic(path: string, payload: unknown): Promise<void> {
-    let bytes: string;
-    try {
-      bytes = JSON.stringify(payload);
-    } catch (e) {
-      throw wrapSerde(e);
-    }
+  let bytes: string;
+  try {
+    bytes = JSON.stringify(payload);
+  } catch (e) {
+    throw wrapSerde(e);
+  }
 
-    const tmp = `${path}.tmp`;
+  const tmp = `${path}.tmp`;
+  try {
+    await writeFile(tmp, bytes);
+    // fsync so the rename can't expose a truncated file on power loss.
+    const handle = await open(tmp, "r+");
     try {
-      await writeFile(tmp, bytes);
-      // fsync so the rename can't expose a truncated file on power loss.
-      const handle = await open(tmp, "r+");
-      try {
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      await rename(tmp, path);
-    } catch (e) {
-      // Best-effort cleanup of the temp file; ignore secondary failures.
-      try {
-        await rm(tmp, { force: true });
-      } catch {
-        // swallow — primary error below is what the caller cares about
-      }
-      throw wrapIo(e);
+      await handle.sync();
+    } finally {
+      await handle.close();
     }
+    await rename(tmp, path);
+  } catch (e) {
+    // Best-effort cleanup of the temp file; ignore secondary failures.
+    try {
+      await rm(tmp, { force: true });
+    } catch {
+      // swallow — primary error below is what the caller cares about
+    }
+    throw wrapIo(e);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +267,10 @@ function isAsciiAlnumOrDashUnderscore(ch: string): boolean {
   );
 }
 
-const keySchema = z.object({ entity_type: z.string(), canonical_id: z.string() });
+const keySchema = z.object({
+  entity_type: z.string(),
+  canonical_id: z.string(),
+});
 const versionSchema = z.string().nullable().optional();
 const pendingSchema = z.object({
   value: jsonValueSchema,
@@ -270,7 +323,12 @@ function parseOnDisk(bytes: Buffer): Parsed {
     state.versionA = d.version_a ?? undefined;
     state.versionB = d.version_b ?? undefined;
     state.seq = d.seq;
-    return { entityType: key.entity_type, canonicalId: key.canonical_id, state, legacy: false };
+    return {
+      entityType: key.entity_type,
+      canonicalId: key.canonical_id,
+      state,
+      legacy: false,
+    };
   }
   const legacy = legacySchema.safeParse(raw);
   if (legacy.success) {
@@ -330,10 +388,7 @@ async function ensureParent(path: string): Promise<void> {
 
 function isNotFound(e: unknown): boolean {
   return (
-    typeof e === "object" &&
-    e !== null &&
-    "code" in e &&
-    (e as { code: unknown }).code === "ENOENT"
+    typeof e === "object" && e !== null && "code" in e && (e as { code: unknown }).code === "ENOENT"
   );
 }
 

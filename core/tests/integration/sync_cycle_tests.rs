@@ -59,8 +59,8 @@ async fn identical_views_are_noop() {
     b.seed(ENTITY, ID, json!({"qty": 5}));
     // Pre-seed ancestor so three-way diff sees no change.
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 5}), NOW - 1),
         )
         .unwrap();
@@ -79,8 +79,8 @@ async fn owned_field_propagates_one_way() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -120,8 +120,8 @@ async fn additive_counters_accumulate_and_push_both_sides() {
     a.seed(ENTITY, ID, json!({"qty": 13})); // +3 on A
     b.seed(ENTITY, ID, json!({"qty": 12})); // +2 on B
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 10}), NOW - 1),
         )
         .unwrap();
@@ -153,8 +153,8 @@ async fn unresolvable_conflict_routes_to_escalation_and_blocks_writes() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 20}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -225,8 +225,8 @@ async fn one_way_mode_propagates_source_and_reverts_target_drift() {
     side_a.seed(ENTITY, ID, json!({"price": 20}));    // source moved
     side_b.seed(ENTITY, ID, json!({"price": 99}));    // target drifted
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -311,8 +311,8 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
     side_a.seed(ENTITY, ID, json!({"must_fail": true, "other": "a-val"}));
     side_b.seed(ENTITY, ID, json!({"must_fail": false, "other": "b-val"}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(
                 json!({"must_fail": false, "other": "anc-val"}),
                 NOW - 1,
@@ -409,8 +409,8 @@ async fn invariant_transform_rewrites_pushed_value() {
     side_a.seed(ENTITY, ID, json!({"qty": 120}));
     side_b.seed(ENTITY, ID, json!({"qty": 130}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 100}), NOW - 1),
         )
         .unwrap();
@@ -476,8 +476,8 @@ async fn invariant_pass_is_a_noop() {
     side_a.seed(ENTITY, ID, json!({"price": 15}));
     side_b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -526,8 +526,8 @@ async fn shadow_mode_reports_without_writing() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
             diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
@@ -584,7 +584,7 @@ impl SystemPort for GatedAdapter {
         use std::sync::atomic::Ordering;
         if self
             .remaining
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             self.gate.wait().await;

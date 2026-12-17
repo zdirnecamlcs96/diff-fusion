@@ -20,6 +20,10 @@
 //! interrupted write can't leave a half-written ancestor on disk. This
 //! matches the "ancestor is load-bearing" invariant — the store must
 //! never observe partial state.
+//!
+//! `compare_and_put` (plan § 1.3) takes an exclusive `<file>.json.lock`
+//! (`O_EXCL`), re-reads `seq`, writes the temp file and renames it.
+//! **Single host only:** the lock is not reliable on network filesystems.
 
 use crate::ports::ancestor::{
     AncestorKey, AncestorStore, AncestorStoreError, LegacyAncestorEntry, SyncState,
@@ -88,9 +92,19 @@ impl AncestorStore for FilesystemAncestorStore {
         }
     }
 
-    fn put(&self, key: AncestorKey, state: SyncState) -> Result<(), AncestorStoreError> {
+    fn compare_and_put(
+        &self,
+        key: AncestorKey,
+        expected_seq: Option<u64>,
+        state: SyncState,
+    ) -> Result<(), AncestorStoreError> {
         let path = self.path_for(&key);
         Self::ensure_parent(&path)?;
+        let _lock = FileLock::acquire(&path)?;
+        let actual = self.get(&key)?.map(|s| s.seq);
+        if actual != expected_seq {
+            return Err(AncestorStoreError::Conflict { expected: expected_seq, actual });
+        }
         write_atomic(&path, &OnDisk { key, state })
     }
 }
@@ -122,6 +136,45 @@ impl FilesystemAncestorStore {
             }
         }
         Ok(migrated)
+    }
+}
+
+/// Exclusive per-entity lock: `<file>.lock`, created with `O_EXCL`
+/// (`create_new`) and removed on drop. The TypeScript store uses the same
+/// file, so writers from both runtimes exclude each other. Single host only:
+/// `O_EXCL` is not reliable on network filesystems.
+struct FileLock(PathBuf);
+
+impl FileLock {
+    // ponytail: spin with a fixed budget; a crashed writer leaves a stale
+    // lock that must be removed by hand (the error names the file).
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn acquire(path: &Path) -> Result<Self, AncestorStoreError> {
+        let lock = path.with_extension("json.lock");
+        let start = std::time::Instant::now();
+        loop {
+            match fs::OpenOptions::new().write(true).create_new(true).open(&lock) {
+                Ok(_) => return Ok(Self(lock)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if start.elapsed() > Self::WAIT {
+                        return Err(AncestorStoreError::Backend(format!(
+                            "lock {} held for over {:?}; remove it if no writer is running",
+                            lock.display(),
+                            Self::WAIT
+                        )));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                Err(e) => return Err(io(e)),
+            }
+        }
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
     }
 }
 

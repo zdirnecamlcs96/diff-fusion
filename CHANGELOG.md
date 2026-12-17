@@ -52,3 +52,21 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   - Adapters that can look up idempotency keys should implement
     `was_applied`; without it, the echo check compares values (best
     effort).
+
+- **Compare-and-swap store writes (plan 1.3).** `AncestorStore::put` is
+  replaced by `compare_and_put(key, expected_seq, state)` (TS
+  `compareAndPut`). It writes only when the stored `seq` equals
+  `expected_seq` (`None` / `undefined` = must not exist); otherwise it
+  returns `AncestorStoreError::Conflict` (TS `AncestorStoreConflict`).
+
+  *Why:* two cycles on one entity could overwrite each other's state.
+
+  *Behaviour change:* a cycle that loses the race fails with `StaleWrite`
+  (system `sync_state`) before pushing; retry it. The filesystem store
+  takes an exclusive `<file>.json.lock` and is single-host only.
+
+  *Migrate:* replace `store.put(key, s)` with
+  `store.compare_and_put(key, None, s)` for a new key, or pass the `seq`
+  you read. Custom stores must implement the check atomically; verify with
+  `ports::conformance::assert_ancestor_store_contract` (TS
+  `assertAncestorStoreContract`).

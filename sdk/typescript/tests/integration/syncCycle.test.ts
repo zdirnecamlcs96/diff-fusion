@@ -13,10 +13,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/domain/types.js";
-import {
-  SyncState,
-  AncestorKey,
-} from "../../src/ports/ancestor.js";
+import { SyncState, AncestorKey } from "../../src/ports/ancestor.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
@@ -45,11 +42,7 @@ function buildOrchestrator(policies: PolicyMap) {
   return { orch, ancestor, escalation, sideA, sideB };
 }
 
-async function viewOf(
-  side: TestMemoryAdapter,
-  entityType: string,
-  id: string,
-): Promise<JsonValue> {
+async function viewOf(side: TestMemoryAdapter, entityType: string, id: string): Promise<JsonValue> {
   const ref = await side.findByCanonicalId(entityType, id);
   if (ref === undefined) throw new Error(`no ref for ${entityType}/${id}`);
   const { canonical } = await side.fetch(entityType, ref);
@@ -59,13 +52,13 @@ async function viewOf(
 describe("identical_views_are_noop", () => {
   it("returns NoOp when neither side moved from ancestor", async () => {
     const policies = new PolicyMap().with("qty", new Additive());
-    const { orch, ancestor, escalation, sideA, sideB } =
-      buildOrchestrator(policies);
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(policies);
 
     sideA.seed(ENTITY, ID, { qty: 5 });
     sideB.seed(ENTITY, ID, { qty: 5 });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ qty: 5 }, NOW - 1),
     );
 
@@ -78,13 +71,13 @@ describe("identical_views_are_noop", () => {
 describe("owned_field_propagates_one_way", () => {
   it("owner's change reaches non-owner; ancestor advances", async () => {
     const policies = new PolicyMap().with("price", new OwnedBy("sys_a"));
-    const { orch, ancestor, escalation, sideA, sideB } =
-      buildOrchestrator(policies);
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(policies);
 
     sideA.seed(ENTITY, ID, { price: 15 });
     sideB.seed(ENTITY, ID, { price: 10 });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
 
@@ -109,13 +102,13 @@ describe("owned_field_propagates_one_way", () => {
 describe("additive_counters_accumulate_and_push_both_sides", () => {
   it("both deltas accumulate; both sides stale so both pushed", async () => {
     const policies = new PolicyMap().with("qty", new Additive());
-    const { orch, ancestor, escalation, sideA, sideB } =
-      buildOrchestrator(policies);
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(policies);
 
     sideA.seed(ENTITY, ID, { qty: 13 }); // +3 on A
     sideB.seed(ENTITY, ID, { qty: 12 }); // +2 on B
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ qty: 10 }, NOW - 1),
     );
 
@@ -137,13 +130,13 @@ describe("additive_counters_accumulate_and_push_both_sides", () => {
 describe("unresolvable_conflict_routes_to_escalation_and_blocks_writes", () => {
   it("escalates, leaves ancestor frozen, does not push", async () => {
     const policies = new PolicyMap();
-    const { orch, ancestor, escalation, sideA, sideB } =
-      buildOrchestrator(policies);
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(policies);
 
     sideA.seed(ENTITY, ID, { price: 15 });
     sideB.seed(ENTITY, ID, { price: 20 });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
 
@@ -197,8 +190,9 @@ describe("one_way_mode_propagates_source_and_reverts_target_drift", () => {
 
     sideA.seed(ENTITY, ID, { price: 20 }); // source moved
     sideB.seed(ENTITY, ID, { price: 99 }); // target drifted
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
 
@@ -244,21 +238,18 @@ describe("invariant_reject_blocks_pushes_and_escalates", () => {
 
     sideA.seed(ENTITY, ID, { must_fail: true, other: "a-val" });
     sideB.seed(ENTITY, ID, { must_fail: false, other: "b-val" });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ must_fail: false, other: "anc-val" }, NOW - 1),
     );
 
     const policies = new PolicyMap().withDefault(new OwnedBy("sys_a"));
     const invariants = new InvariantSet().with(new RejectIfMarked());
 
-    const orch = new Orchestrator(
-      sideA,
-      sideB,
-      ancestor,
-      policies,
-      escalation,
-    ).withInvariants(invariants);
+    const orch = new Orchestrator(sideA, sideB, ancestor, policies, escalation).withInvariants(
+      invariants,
+    );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
     expect(outcome.kind).toBe("Escalated");
@@ -287,11 +278,7 @@ class CapQtyAt100 implements Invariant {
     return "cap_qty_at_100";
   }
   check(_previous: JsonValue, candidate: JsonValue): InvariantOutcome {
-    if (
-      typeof candidate !== "object" ||
-      candidate === null ||
-      Array.isArray(candidate)
-    ) {
+    if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
       return { kind: "Pass" };
     }
     const q = (candidate as { qty?: JsonValue }).qty;
@@ -314,21 +301,18 @@ describe("invariant_transform_rewrites_pushed_value", () => {
 
     sideA.seed(ENTITY, ID, { qty: 120 });
     sideB.seed(ENTITY, ID, { qty: 130 });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ qty: 100 }, NOW - 1),
     );
 
     const policies = new PolicyMap().with("qty", new Additive());
     const invariants = new InvariantSet().with(new CapQtyAt100());
 
-    const orch = new Orchestrator(
-      sideA,
-      sideB,
-      ancestor,
-      policies,
-      escalation,
-    ).withInvariants(invariants);
+    const orch = new Orchestrator(sideA, sideB, ancestor, policies, escalation).withInvariants(
+      invariants,
+    );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
     expect(outcome.kind).toBe("Synced");
@@ -361,21 +345,18 @@ describe("invariant_pass_is_a_noop", () => {
 
     sideA.seed(ENTITY, ID, { price: 15 });
     sideB.seed(ENTITY, ID, { price: 10 });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
 
     const policies = new PolicyMap().with("price", new OwnedBy("sys_a"));
     const invariants = new InvariantSet().with(new AlwaysPass());
 
-    const orch = new Orchestrator(
-      sideA,
-      sideB,
-      ancestor,
-      policies,
-      escalation,
-    ).withInvariants(invariants);
+    const orch = new Orchestrator(sideA, sideB, ancestor, policies, escalation).withInvariants(
+      invariants,
+    );
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
     expect(outcome.kind).toBe("Synced");
@@ -396,13 +377,13 @@ describe("invariant_pass_is_a_noop", () => {
 describe("shadow_mode_reports_without_writing", () => {
   it("runShadow produces a report but never touches adapters or ancestor", async () => {
     const policies = new PolicyMap().with("price", new OwnedBy("sys_a"));
-    const { orch, ancestor, escalation, sideA, sideB } =
-      buildOrchestrator(policies);
+    const { orch, ancestor, escalation, sideA, sideB } = buildOrchestrator(policies);
 
     sideA.seed(ENTITY, ID, { price: 15 });
     sideB.seed(ENTITY, ID, { price: 10 });
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
 
@@ -489,7 +470,11 @@ describe("concurrent_cycles_exactly_one_commit_wins", () => {
     innerA.seed(ENTITY, ID, { qty: 12 });
     sideB.seed(ENTITY, ID, { qty: 13 });
     const ancestor = new InMemoryAncestorStore();
-    await ancestor.compareAndPut(new AncestorKey(ENTITY, ID), undefined, new SyncState({ qty: 10 }, NOW - 1));
+    await ancestor.compareAndPut(
+      new AncestorKey(ENTITY, ID),
+      undefined,
+      new SyncState({ qty: 10 }, NOW - 1),
+    );
     const orch = new Orchestrator(
       new GatedAdapter(innerA),
       sideB,
@@ -507,7 +492,9 @@ describe("concurrent_cycles_exactly_one_commit_wins", () => {
     expect(loser.reason).toBeInstanceOf(SyncError);
     expect(loser.reason).toMatchObject({ kind: "StaleWrite" });
 
-    expect(await orch.runCycleAt(ENTITY, ID, NOW + 1)).toEqual({ kind: "NoOp" });
+    expect(await orch.runCycleAt(ENTITY, ID, NOW + 1)).toEqual({
+      kind: "NoOp",
+    });
     expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 15 });
     expect(await viewOf(sideB, ENTITY, ID)).toEqual({ qty: 15 });
   });

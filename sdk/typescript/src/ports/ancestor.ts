@@ -144,6 +144,22 @@ export class AncestorStoreError extends Error {
 }
 
 /**
+ * `compareAndPut` found a different `seq` than the caller expected
+ * (`undefined` = missing). Another writer got there first; re-read and retry.
+ * Mirrors Rust `AncestorStoreError::Conflict`.
+ */
+export class AncestorStoreConflict extends AncestorStoreError {
+  readonly expected: number | undefined;
+  readonly actual: number | undefined;
+
+  constructor(expected: number | undefined, actual: number | undefined) {
+    super(`sync state changed concurrently (expected seq ${expected}, found ${actual})`);
+    this.expected = expected;
+    this.actual = actual;
+  }
+}
+
+/**
  * Read/write interface for sync states. All methods are async.
  *
  * Implementations MUST:
@@ -154,5 +170,12 @@ export class AncestorStoreError extends Error {
  */
 export interface AncestorStore {
   get(key: AncestorKey): Promise<SyncState | undefined>;
-  put(key: AncestorKey, state: SyncState): Promise<void>;
+  /**
+   * Write `state` only if the stored state's `seq` equals `expectedSeq`
+   * (`undefined` = the key must not exist). Otherwise write nothing and
+   * throw {@link AncestorStoreConflict}. The check and the write are atomic
+   * with respect to other `compareAndPut` calls on the same key (plan
+   * § 1.3). The store does not change `state.seq`; the caller sets it.
+   */
+  compareAndPut(key: AncestorKey, expectedSeq: number | undefined, state: SyncState): Promise<void>;
 }

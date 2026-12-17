@@ -35,7 +35,7 @@ fn put_then_get_roundtrips() {
     let key = AncestorKey::new("purchase_order", "PO-1");
     let entry = SyncState::new(json!({"total": 100}), 1_700_000_000_000);
 
-    store.put(key.clone(), entry.clone()).unwrap();
+    store.compare_and_put(key.clone(), None, entry.clone()).unwrap();
 
     assert_eq!(store.get(&key).unwrap(), Some(entry));
 }
@@ -58,7 +58,7 @@ fn state_survives_reopen() {
 
     {
         let store = FilesystemAncestorStore::open(&dir).unwrap();
-        store.put(key.clone(), entry.clone()).unwrap();
+        store.compare_and_put(key.clone(), None, entry.clone()).unwrap();
     }
 
     // Fresh store instance pointing at the same directory.
@@ -75,10 +75,10 @@ fn different_entity_types_do_not_collide() {
     let k2 = AncestorKey::new("invoice", "X");
 
     store
-        .put(k1.clone(), SyncState::new(json!({"kind": "po"}), 1))
+        .compare_and_put(k1.clone(), None, SyncState::new(json!({"kind": "po"}), 1))
         .unwrap();
     store
-        .put(k2.clone(), SyncState::new(json!({"kind": "inv"}), 2))
+        .compare_and_put(k2.clone(), None, SyncState::new(json!({"kind": "inv"}), 2))
         .unwrap();
 
     assert_eq!(
@@ -98,10 +98,10 @@ fn put_overwrites_existing_entry() {
 
     let key = AncestorKey::new("item", "SKU-1");
     store
-        .put(key.clone(), SyncState::new(json!({"v": 1}), 1))
+        .compare_and_put(key.clone(), None, SyncState::new(json!({"v": 1}), 1))
         .unwrap();
     store
-        .put(key.clone(), SyncState::new(json!({"v": 2}), 2))
+        .compare_and_put(key.clone(), Some(0), SyncState::new(json!({"v": 2}), 2))
         .unwrap();
 
     assert_eq!(
@@ -119,14 +119,14 @@ fn ids_with_path_unsafe_chars_are_handled() {
 
     let key = AncestorKey::new("thing", "customer/42:abc");
     let entry = SyncState::new(json!({"ok": true}), 1);
-    store.put(key.clone(), entry.clone()).unwrap();
+    store.compare_and_put(key.clone(), None, entry.clone()).unwrap();
 
     assert_eq!(store.get(&key).unwrap(), Some(entry));
 }
 
 /// Overwrite the single file the store wrote with a pre-0.2 `{key, entry}` body.
 fn write_legacy_file(dir: &std::path::Path, store: &FilesystemAncestorStore, key: &AncestorKey) {
-    store.put(key.clone(), SyncState::new(json!({}), 0)).unwrap();
+    store.compare_and_put(key.clone(), None, SyncState::new(json!({}), 0)).unwrap();
     let entity_dir = std::fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
     let file = std::fs::read_dir(&entity_dir).unwrap().next().unwrap().unwrap().path();
     let legacy = json!({

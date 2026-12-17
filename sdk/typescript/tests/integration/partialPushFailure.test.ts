@@ -15,14 +15,8 @@ import { SyncError } from "../../src/domain/error.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
-import {
-  SyncState,
-  AncestorKey,
-} from "../../src/ports/ancestor.js";
-import {
-  type ExternalRef,
-  type SystemPort,
-} from "../../src/ports/system.js";
+import { SyncState, AncestorKey } from "../../src/ports/ancestor.js";
+import { type ExternalRef, type SystemPort } from "../../src/ports/system.js";
 import { PolicyMap } from "../../src/application/policy/index.js";
 import { Additive } from "../../src/application/policy/additive.js";
 import { Append } from "../../src/application/policy/append.js";
@@ -70,13 +64,7 @@ class FailingUpsertAdapter implements SystemPort {
         expected: "forced",
       });
     }
-    return this.inner.upsert(
-      entityType,
-      canonicalId,
-      canonical,
-      expectVersion,
-      idempotencyKey,
-    );
+    return this.inner.upsert(entityType, canonicalId, canonical, expectVersion, idempotencyKey);
   }
 
   async wasApplied(entityType: string, canonicalId: string, idempotencyKey: Uint8Array) {
@@ -84,11 +72,7 @@ class FailingUpsertAdapter implements SystemPort {
   }
 }
 
-async function viewOf(
-  side: TestMemoryAdapter,
-  entityType: string,
-  id: string,
-): Promise<JsonValue> {
+async function viewOf(side: TestMemoryAdapter, entityType: string, id: string): Promise<JsonValue> {
   const ref = (await side.findByCanonicalId(entityType, id))!;
   const { canonical } = await side.fetch(entityType, ref);
   return canonical;
@@ -104,20 +88,15 @@ describe("partial_failure_commits_decision_and_keeps_b_pending", () => {
     const sideB = new FailingUpsertAdapter(innerB);
 
     const ancestor = new InMemoryAncestorStore();
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
     const escalation = new InMemoryEscalationQueue();
 
     const policies = new PolicyMap().with("price", new OwnedBy("sys_a"));
-    const orch = new Orchestrator(
-      innerA,
-      sideB,
-      ancestor,
-      policies,
-      escalation,
-    );
+    const orch = new Orchestrator(innerA, sideB, ancestor, policies, escalation);
 
     // (1) StaleWrite surfaces to the caller.
     await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toMatchObject({
@@ -143,25 +122,18 @@ describe("partial_failure_side_a_still_carries_its_write", () => {
     const sideB = new FailingUpsertAdapter(innerB);
 
     const ancestor = new InMemoryAncestorStore();
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ qty: 10 }, NOW - 1),
     );
     const escalation = new InMemoryEscalationQueue();
 
     const policies = new PolicyMap().with("qty", new Additive());
-    const orch = new Orchestrator(
-      innerA,
-      sideB,
-      ancestor,
-      policies,
-      escalation,
-    );
+    const orch = new Orchestrator(innerA, sideB, ancestor, policies, escalation);
 
     // Push to A succeeds, push to B throws; orchestrator propagates the throw.
-    await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(
-      SyncError,
-    );
+    await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(SyncError);
 
     // Merged value = 10 + 3 + 2 = 15. A got pushed first; B's push failed.
     expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 15 });
@@ -179,20 +151,15 @@ describe("replay_after_partial_failure_converges_b", () => {
     const sideB = new FailingUpsertAdapter(innerB);
 
     const ancestor = new InMemoryAncestorStore();
-    await ancestor.put(
+    await ancestor.compareAndPut(
       new AncestorKey(ENTITY, ID),
+      undefined,
       new SyncState({ price: 10 }, NOW - 1),
     );
     const escalation = new InMemoryEscalationQueue();
 
     const policies = new PolicyMap().with("price", new OwnedBy("sys_a"));
-    const orch = new Orchestrator(
-      innerA,
-      sideB,
-      ancestor,
-      policies,
-      escalation,
-    );
+    const orch = new Orchestrator(innerA, sideB, ancestor, policies, escalation);
 
     // First cycle: B fails, ancestor stays at 10.
     await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toMatchObject({
@@ -267,7 +234,11 @@ class LostResponseAdapter implements SystemPort {
 
 async function seededAncestor(canonical: JsonValue): Promise<InMemoryAncestorStore> {
   const ancestor = new InMemoryAncestorStore();
-  await ancestor.put(new AncestorKey(ENTITY, ID), new SyncState(canonical, NOW - 1));
+  await ancestor.compareAndPut(
+    new AncestorKey(ENTITY, ID),
+    undefined,
+    new SyncState(canonical, NOW - 1),
+  );
   return ancestor;
 }
 
