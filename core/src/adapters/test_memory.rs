@@ -22,7 +22,9 @@
 //! reference, not a framework.
 
 use crate::domain::error::SyncError;
-use crate::ports::system::{ExternalRef, SystemPort, UpsertOutcome, UpsertPayload};
+use crate::ports::system::{
+    Capabilities, ConditionalWrites, ExternalRef, SystemPort, UpsertOutcome, UpsertPayload,
+};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -51,6 +53,7 @@ struct Inner {
 pub struct TestMemoryAdapter {
     system_type: String,
     inner: Arc<Mutex<Inner>>,
+    conditional_writes: ConditionalWrites,
 }
 
 impl TestMemoryAdapter {
@@ -58,7 +61,16 @@ impl TestMemoryAdapter {
         Self {
             system_type: system_type.into(),
             inner: Arc::new(Mutex::new(Inner::default())),
+            // The version check and the write run under one lock.
+            conditional_writes: ConditionalWrites::Strong,
         }
+    }
+
+    /// Declare a different conditional-write strength (plan § 1.7). Only
+    /// the declaration changes; the adapter still checks versions.
+    pub fn with_conditional_writes(mut self, strength: ConditionalWrites) -> Self {
+        self.conditional_writes = strength;
+        self
     }
 
     /// Seed an entity directly — bypasses the normal upsert path, useful
@@ -93,6 +105,10 @@ impl TestMemoryAdapter {
 impl SystemPort for TestMemoryAdapter {
     fn system_type(&self) -> &str {
         &self.system_type
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { conditional_writes: self.conditional_writes }
     }
 
     async fn fetch(

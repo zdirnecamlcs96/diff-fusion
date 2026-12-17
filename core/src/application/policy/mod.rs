@@ -132,6 +132,23 @@ impl PolicyMap {
     /// (the structure with a top-level `cif_schema` object). Returns an
     /// aggregated list of problems with each entry prefixed by its path.
     /// An empty vec means everything lines up.
+    /// Paths whose policy can write to both sides (any policy but
+    /// `owned_by`), sorted, with the policy name. The default policy is
+    /// listed as `"*"` (plan § 1.7).
+    pub fn shared_fields(&self) -> Vec<(String, &'static str)> {
+        let mut out: Vec<(String, &'static str)> = self
+            .by_path
+            .iter()
+            .filter(|(_, p)| p.name() != "owned_by")
+            .map(|(path, p)| (path.clone(), p.name()))
+            .collect();
+        out.sort();
+        if let Some(p) = self.default.as_ref().filter(|p| p.name() != "owned_by") {
+            out.push(("*".into(), p.name()));
+        }
+        out
+    }
+
     pub fn validate_against_schema(&self, schema: &Value) -> Vec<String> {
         let mut errors = Vec::new();
         let cif_schema = schema.get("cif_schema");

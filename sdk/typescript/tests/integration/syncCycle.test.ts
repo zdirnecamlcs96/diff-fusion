@@ -436,6 +436,9 @@ class GatedAdapter implements SystemPort {
   systemType(): string {
     return this.inner.systemType();
   }
+  capabilities() {
+    return this.inner.capabilities();
+  }
   async fetch(entityType: string, ext: ExternalRef) {
     return this.inner.fetch(entityType, ext);
   }
@@ -522,6 +525,9 @@ class NormalizingAdapter implements SystemPort {
   systemType(): string {
     return this.inner.systemType();
   }
+  capabilities() {
+    return this.inner.capabilities();
+  }
   async fetch(entityType: string, ext: ExternalRef) {
     return this.inner.fetch(entityType, ext);
   }
@@ -598,6 +604,9 @@ class RacingOwnerAdapter implements SystemPort {
 
   systemType(): string {
     return this.inner.systemType();
+  }
+  capabilities() {
+    return this.inner.capabilities();
   }
   async fetch(entityType: string, ext: ExternalRef) {
     return this.inner.fetch(entityType, ext);

@@ -55,6 +55,10 @@ impl SystemPort for FailingUpsertAdapter {
         self.inner.system_type()
     }
 
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
+    }
+
     async fn fetch(
         &self,
         entity_type: &str,
@@ -134,7 +138,7 @@ async fn partial_failure_commits_decision_and_keeps_b_pending() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     let result = orch.run_cycle_at(ENTITY, ID, NOW).await;
 
@@ -188,7 +192,7 @@ async fn partial_failure_side_a_still_carries_its_write() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     let _ = orch.run_cycle_at(ENTITY, ID, NOW).await;
 
@@ -255,7 +259,7 @@ async fn replay_after_partial_failure_converges_b() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     // First cycle: B fails, ancestor stays at 10.
     let first = orch.run_cycle_at(ENTITY, ID, NOW).await;
@@ -312,6 +316,10 @@ struct LostResponseAdapter {
 impl SystemPort for LostResponseAdapter {
     fn system_type(&self) -> &str {
         self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
     }
 
     async fn fetch(
@@ -393,7 +401,7 @@ async fn additive_retry_after_partial_failure_does_not_double_apply() {
         seeded_ancestor(json!({"qty": 10})) as Arc<dyn AncestorStore>,
         PolicyMap::new().with("qty", Box::new(diff_fusion::application::policy::Additive)),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
     side_b.allow_upsert();
@@ -418,7 +426,7 @@ async fn append_retry_after_partial_failure_keeps_each_item_once() {
         seeded_ancestor(json!({"notes": ["x"]})) as Arc<dyn AncestorStore>,
         PolicyMap::new().with("notes", Box::new(diff_fusion::application::policy::Append)),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
     side_b.allow_upsert();
@@ -448,7 +456,7 @@ async fn lost_response_is_not_counted_as_a_user_change() {
         seeded_ancestor(json!({"qty": 10})) as Arc<dyn AncestorStore>,
         PolicyMap::new().with("qty", Box::new(diff_fusion::application::policy::Additive)),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
     assert_eq!(qty(&view(&inner_b).await), 15.0, "B's write landed");
@@ -475,7 +483,7 @@ async fn user_edit_between_failed_push_and_retry_is_merged_once() {
         seeded_ancestor(json!({"qty": 10})) as Arc<dyn AncestorStore>,
         PolicyMap::new().with("qty", Box::new(diff_fusion::application::policy::Additive)),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
 

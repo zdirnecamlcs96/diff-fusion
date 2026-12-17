@@ -16,8 +16,11 @@
  *
  * Every {@link SystemPort.upsert} takes an `expectVersion`. If the external
  * system moved since the orchestrator last fetched, the adapter throws a
- * {@link SyncError} with `kind: "StaleWrite"` and the cycle restarts. Adapters
- * against systems without native OCC fake it with a read-before-write check.
+ * {@link SyncError} with `kind: "StaleWrite"` and the cycle restarts. Only a
+ * check the system makes atomically with the write is safe (`"Strong"`). A
+ * read-before-write check in the adapter is best effort (`"Weak"`): another
+ * writer can land between the read and the write. Declare what the system
+ * really does in `SystemPort.capabilities` (plan § 1.7).
  *
  * # Idempotency
  *
@@ -67,6 +70,20 @@ export function applyUpsertPayload(payload: UpsertPayload, current: JsonValue): 
   const out = structuredClone(current);
   for (const [path, value] of payload.changes) setAtPath(out, path, value);
   return out;
+}
+
+/**
+ * How a system enforces `expectVersion` on writes (plan § 1.7). Mirrors Rust
+ * `ConditionalWrites`.
+ * - `Strong`: the system rejects a stale version atomically with the write.
+ * - `Weak`: the adapter reads the version, then writes: best effort.
+ * - `None`: `expectVersion` is ignored.
+ */
+export type ConditionalWrites = "Strong" | "Weak" | "None";
+
+/** What a system supports. See `SystemPort.capabilities`. */
+export interface Capabilities {
+  readonly conditionalWrites: ConditionalWrites;
 }
 
 /** Result of `SystemPort.upsert` (plan § 1.4). Mirrors Rust `UpsertOutcome`. */
@@ -136,6 +153,13 @@ export interface SystemPort {
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ): Promise<UpsertOutcome>;
+
+  /**
+   * What this system supports. Omitted: no conditional writes. The
+   * orchestrator refuses a shared (non-`OwnedBy`) field unless both sides
+   * are `"Strong"` (plan § 1.7).
+   */
+  capabilities?(): Capabilities;
 
   /**
    * True when this system can only write whole documents; the orchestrator

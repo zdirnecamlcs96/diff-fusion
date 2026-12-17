@@ -31,7 +31,7 @@ use crate::application::policy::{
 };
 use crate::domain::compare::compare_json;
 use crate::domain::json_path::{get_at_path, set_at_path};
-use crate::ports::system::{ExternalRef, SystemPort, UpsertPayload};
+use crate::ports::system::{ConditionalWrites, ExternalRef, SystemPort, UpsertPayload};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -58,6 +58,47 @@ pub struct ShadowReport {
     /// Canonical value the cycle would have written, or `None` if it would
     /// have escalated.
     pub would_write: Option<Value>,
+}
+
+/// Construction options (plan § 1.7).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OrchestratorOptions {
+    /// Allow shared (non-`OwnedBy`) fields on a side without
+    /// [`ConditionalWrites::Strong`]. Such fields are then best effort: a
+    /// concurrent write on that side can be lost.
+    pub allow_best_effort_shared_fields: bool,
+}
+
+/// A shared field targets a side without strong conditional writes, and
+/// [`OrchestratorOptions::allow_best_effort_shared_fields`] is not set.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "field '{path}' uses policy '{policy}', which writes to both sides, but system \
+     '{system}' declares {strength:?} conditional writes; a concurrent write there can \
+     be lost. Use a Strong adapter, make the field OwnedBy, or set \
+     allow_best_effort_shared_fields"
+)]
+pub struct CapabilityError {
+    pub path: String,
+    pub policy: &'static str,
+    pub system: String,
+    pub strength: ConditionalWrites,
+}
+
+/// Refuse the first shared field when a side is not Strong (plan § 1.7).
+fn check_capabilities(
+    policies: &PolicyMap,
+    sides: [(&str, ConditionalWrites); 2],
+) -> Result<(), CapabilityError> {
+    let Some((path, policy)) = policies.shared_fields().into_iter().next() else {
+        return Ok(());
+    };
+    match sides.into_iter().find(|(_, s)| *s != ConditionalWrites::Strong) {
+        Some((system, strength)) => {
+            Err(CapabilityError { path, policy, system: system.into(), strength })
+        }
+        None => Ok(()),
+    }
 }
 
 /// What a cycle does with a conflict it cannot resolve (plan § 1.8).
@@ -91,7 +132,40 @@ pub struct Orchestrator<A: SystemPort, B: SystemPort> {
 }
 
 impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
+    /// Fails when a shared field targets a side without strong conditional
+    /// writes (plan § 1.7); see [`Orchestrator::with_options`].
     pub fn new(
+        side_a: A,
+        side_b: B,
+        ancestor: Arc<dyn AncestorStore>,
+        policies: PolicyMap,
+        escalation: Arc<dyn EscalationQueue>,
+    ) -> Result<Self, CapabilityError> {
+        Self::with_options(side_a, side_b, ancestor, policies, escalation, OrchestratorOptions::default())
+    }
+
+    /// [`Orchestrator::new`] with options.
+    pub fn with_options(
+        side_a: A,
+        side_b: B,
+        ancestor: Arc<dyn AncestorStore>,
+        policies: PolicyMap,
+        escalation: Arc<dyn EscalationQueue>,
+        options: OrchestratorOptions,
+    ) -> Result<Self, CapabilityError> {
+        if !options.allow_best_effort_shared_fields {
+            check_capabilities(
+                &policies,
+                [
+                    (side_a.system_type(), side_a.capabilities().conditional_writes),
+                    (side_b.system_type(), side_b.capabilities().conditional_writes),
+                ],
+            )?;
+        }
+        Ok(Self::unchecked(side_a, side_b, ancestor, policies, escalation))
+    }
+
+    fn unchecked(
         side_a: A,
         side_b: B,
         ancestor: Arc<dyn AncestorStore>,
@@ -154,7 +228,8 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
     ) -> Self {
         let source_name = side_a.system_type().to_string();
         let policies = PolicyMap::new().with_default(Box::new(OwnedBy::new(source_name)));
-        Self::new(side_a, side_b, ancestor, policies, escalation)
+        // Only OwnedBy: nothing to check.
+        Self::unchecked(side_a, side_b, ancestor, policies, escalation)
     }
 
     /// Execute one full cycle. `now_ms` is the wall-clock timestamp
@@ -795,7 +870,7 @@ mod tests {
             Arc::new(StubAncestor),
             PolicyMap::new(),
             Arc::new(crate::adapters::in_memory_escalation::InMemoryEscalationQueue::new()),
-        )
+        ).unwrap()
     }
 
     #[test]

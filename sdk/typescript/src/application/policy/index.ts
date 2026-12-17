@@ -142,6 +142,22 @@ export class PolicyMap {
    * list of problems with each entry prefixed by its path. An empty array
    * means everything lines up.
    */
+  /**
+   * Paths whose policy can write to both sides (any policy but `owned_by`),
+   * sorted, with the policy name. The default policy is listed as `"*"`
+   * (plan § 1.7). Mirrors Rust `shared_fields`.
+   */
+  sharedFields(): Array<[path: string, policy: string]> {
+    const out: Array<[string, string]> = [...this.byPath]
+      .filter(([, p]) => p.name() !== "owned_by")
+      .map(([path, p]): [string, string] => [path, p.name()])
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+    if (this.default_ !== undefined && this.default_.name() !== "owned_by") {
+      out.push(["*", this.default_.name()]);
+    }
+    return out;
+  }
+
   validateAgainstSchema(schema: JsonValue): string[] {
     const errors: string[] = [];
     const cifSchema = isPlainObject(schema)

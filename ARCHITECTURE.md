@@ -471,9 +471,9 @@ Three common "how do I add ___?" answers.
 1. Create `src/adapters/my_system.rs`.
 2. Implement `SystemPort` — at minimum `system_type`, `capabilities`,
    `fetch`, `find_by_canonical_id`, `upsert`.
-3. Declare `Capabilities` honestly. If the system does not support OCC
-   natively, implement a read-before-write check inside `upsert` and
-   leave `supports_optimistic_concurrency: false`.
+3. Declare `capabilities()` honestly: `Strong` only when the system
+   rejects a stale version atomically with the write; a read-before-write
+   check in the adapter is `Weak` (best effort); no check is `None`.
 4. Implement bidirectional transformation (external ↔ canonical) inside
    the adapter — nothing above the port sees the external shape.
 5. Wire it into `tests/integration/contract_tests.rs` by adding a driver:
@@ -569,7 +569,10 @@ and the `TLA+` CI job must pass.
    an X → Y → X flip reuse a key and lose the third write.
 6. **Every push uses optimistic concurrency.** `upsert` asserts the
    previous external version; mismatch → `StaleWrite` → restart cycle.
-   Adapters without native OCC fake it with a read-before-write check.
+   Only a check the system makes atomically with the write is safe
+   (`ConditionalWrites::Strong`). A read-before-write check in the adapter
+   is best effort (`Weak`), and the orchestrator refuses shared fields on
+   such a side unless `allow_best_effort_shared_fields` is set (plan § 1.7).
 
 ### Conflict taxonomy
 

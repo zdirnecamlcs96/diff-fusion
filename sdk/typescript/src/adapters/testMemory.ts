@@ -23,6 +23,8 @@ import { SyncError } from "../domain/error.js";
 import type { JsonValue } from "../domain/types.js";
 import {
   applyUpsertPayload,
+  type Capabilities,
+  type ConditionalWrites,
   ExternalRef,
   type SystemPort,
   type UpsertOutcome,
@@ -78,6 +80,8 @@ export class TestMemoryAdapter implements SystemPort {
   private nextVersion = 0;
   /** Hex of every idempotency key an upsert was applied with. */
   private readonly appliedKeys = new Set<string>();
+  /** The version check and the write run in one synchronous step. */
+  private conditionalWrites: ConditionalWrites = "Strong";
 
   constructor(systemType: string) {
     this._systemType = systemType;
@@ -105,6 +109,19 @@ export class TestMemoryAdapter implements SystemPort {
 
   systemType(): string {
     return this._systemType;
+  }
+
+  capabilities(): Capabilities {
+    return { conditionalWrites: this.conditionalWrites };
+  }
+
+  /**
+   * Declare a different conditional-write strength (plan § 1.7). Only the
+   * declaration changes; the adapter still checks versions.
+   */
+  withConditionalWrites(strength: ConditionalWrites): this {
+    this.conditionalWrites = strength;
+    return this;
   }
 
   private makeRef(externalId: string, version: number): ExternalRef {

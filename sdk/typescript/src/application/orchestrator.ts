@@ -39,7 +39,12 @@ import {
   type EscalationKey,
   type EscalationQueue,
 } from "../ports/escalation.js";
-import type { ExternalRef, SystemPort, UpsertPayload } from "../ports/system.js";
+import type {
+  ConditionalWrites,
+  ExternalRef,
+  SystemPort,
+  UpsertPayload,
+} from "../ports/system.js";
 import { kernelCompareJson } from "../kernel.js";
 import {
   MergeContext,
@@ -80,6 +85,50 @@ type Decision =
   | { kind: "Merged"; value: JsonValue; blocked: string[]; chosen: string[] }
   | { kind: "Escalated"; conflicts: UnresolvedConflict[] };
 
+/** Construction options (plan § 1.7). */
+export interface OrchestratorOptions {
+  /**
+   * Allow shared (non-`OwnedBy`) fields on a side without `"Strong"`
+   * conditional writes. Such fields are then best effort: a concurrent write
+   * on that side can be lost.
+   */
+  readonly allowBestEffortSharedFields?: boolean | undefined;
+}
+
+/**
+ * A shared field targets a side without strong conditional writes, and
+ * `allowBestEffortSharedFields` is not set. Mirrors Rust `CapabilityError`.
+ */
+export class CapabilityError extends Error {
+  override readonly name = "CapabilityError";
+
+  constructor(
+    readonly path: string,
+    readonly policy: string,
+    readonly system: string,
+    readonly strength: ConditionalWrites,
+  ) {
+    super(
+      `field '${path}' uses policy '${policy}', which writes to both sides, but system ` +
+        `'${system}' declares ${strength} conditional writes; a concurrent write there can ` +
+        "be lost. Use a Strong adapter, make the field OwnedBy, or set " +
+        "allowBestEffortSharedFields",
+    );
+  }
+}
+
+/** Refuse the first shared field when a side is not Strong (plan § 1.7). */
+function checkCapabilities(policies: PolicyMap, sides: readonly SystemPort[]): void {
+  const first = policies.sharedFields()[0];
+  if (first === undefined) return;
+  for (const side of sides) {
+    const strength = side.capabilities?.().conditionalWrites ?? "None";
+    if (strength !== "Strong") {
+      throw new CapabilityError(first[0], first[1], side.systemType(), strength);
+    }
+  }
+}
+
 /**
  * What a cycle does with a conflict it cannot resolve (plan § 1.8).
  * - `BlockEntity` (default): nothing is committed or pushed for the entity
@@ -110,7 +159,13 @@ export class Orchestrator {
     ancestor: AncestorStore,
     policies: PolicyMap,
     escalation: EscalationQueue,
+    options: OrchestratorOptions = {},
   ) {
+    // Plan § 1.7: throws CapabilityError unless every shared field can be
+    // written safely, or the caller opts into best effort.
+    if (options.allowBestEffortSharedFields !== true) {
+      checkCapabilities(policies, [sideA, sideB]);
+    }
     this.sideA = sideA;
     this.sideB = sideB;
     this.ancestor = ancestor;

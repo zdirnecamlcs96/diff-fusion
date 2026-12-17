@@ -15,8 +15,12 @@
 //!
 //! Every [`SystemPort::upsert`] takes an `expect_version`. If the external
 //! system moved since the orchestrator last fetched, the adapter returns
-//! [`SyncError::StaleWrite`] and the cycle restarts. Adapters against
-//! systems without native OCC fake it with a read-before-write check.
+//! [`SyncError::StaleWrite`] and the cycle restarts. Only a check the
+//! system makes atomically with the write is safe
+//! ([`ConditionalWrites::Strong`]). A read-before-write check in the adapter
+//! is best effort ([`ConditionalWrites::Weak`]): another writer can land
+//! between the read and the write. Declare what the system really does in
+//! [`SystemPort::capabilities`] (plan § 1.7).
 //!
 //! # Idempotency
 //!
@@ -87,6 +91,26 @@ impl UpsertPayload {
     }
 }
 
+/// How a system enforces `expect_version` on writes (plan § 1.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConditionalWrites {
+    /// The system rejects a stale version atomically with the write (ETag /
+    /// `If-Match`, a `rev` field, a version column checked in one
+    /// statement).
+    Strong,
+    /// The adapter reads the version, then writes: best effort. Another
+    /// writer can land in between.
+    Weak,
+    /// `expect_version` is ignored.
+    None,
+}
+
+/// What a system supports. See [`SystemPort::capabilities`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capabilities {
+    pub conditional_writes: ConditionalWrites,
+}
+
 /// Result of [`SystemPort::upsert`] (plan § 1.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpsertOutcome {
@@ -148,6 +172,13 @@ pub trait SystemPort: Send + Sync {
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<UpsertOutcome, SyncError>;
+
+    /// What this system supports. Default: no conditional writes. The
+    /// orchestrator refuses a shared (non-`OwnedBy`) field unless both
+    /// sides are [`ConditionalWrites::Strong`] (plan § 1.7).
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { conditional_writes: ConditionalWrites::None }
+    }
 
     /// True when this system can only write whole documents; the
     /// orchestrator then sends [`UpsertPayload::Full`]. Default: patches.

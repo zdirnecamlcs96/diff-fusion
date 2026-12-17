@@ -7,6 +7,28 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
 
 ### Breaking
 
+- **Conditional-write strength (plan 1.7).** New
+  `SystemPort::capabilities() -> Capabilities { conditional_writes:
+  Strong | Weak | None }`, default `None` (TS optional `capabilities?()`).
+  `Orchestrator::new` now returns `Result<Self, CapabilityError>`, and so
+  does `SyncEngineBuilder::build` (TS: the constructor and `build()`
+  throw `CapabilityError`). Construction fails when a shared field (any
+  policy but `OwnedBy`, including the default policy) meets a side that
+  is not `Strong`. Opt in with `Orchestrator::with_options(..,
+  OrchestratorOptions { allow_best_effort_shared_fields: true })`,
+  `SyncEngineBuilder::allow_best_effort_shared_fields()` or TS
+  `{ allowBestEffortSharedFields: true }`. `TestMemoryAdapter` declares
+  `Strong`, and `with_conditional_writes` changes the declaration.
+
+  *Why:* a read-before-write check is not atomic, so a shared field
+  could lose a concurrent write while the docs said it was safe.
+
+  *Migrate:* declare `capabilities()` in each adapter: `Strong` only for
+  an atomic version check. Handle the new `Result` (`?` / `.unwrap()`).
+  Wrappers that forward to an inner adapter forward `capabilities()` as
+  well. Policy maps loaded from a `PolicyStore` at run time are not
+  checked.
+
 - **Idempotency key inputs (plan 1.5).** `idempotency_key` /
   `idempotencyKey` now take `(canonical_id, target_system, operation,
   expect_version, payload)`. Every key value changes, and

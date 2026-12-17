@@ -46,7 +46,7 @@ fn build_orchestrator(
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
     (orch, ancestor, escalation, side_a, side_b)
 }
 
@@ -330,7 +330,7 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    )
+    ).unwrap()
     .with_invariants(invariants);
 
     let outcome = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
@@ -424,7 +424,7 @@ async fn invariant_transform_rewrites_pushed_value() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    )
+    ).unwrap()
     .with_invariants(invariants);
 
     let outcome = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
@@ -491,7 +491,7 @@ async fn invariant_pass_is_a_noop() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    )
+    ).unwrap()
     .with_invariants(invariants);
 
     let outcome = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
@@ -566,6 +566,10 @@ struct GatedAdapter {
 impl SystemPort for GatedAdapter {
     fn system_type(&self) -> &str {
         self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
     }
 
     async fn fetch(
@@ -643,7 +647,7 @@ async fn concurrent_cycles_exactly_one_commit_wins() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         PolicyMap::new().with("qty", Box::new(Additive)),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     let (r1, r2) = tokio::join!(
         orch.run_cycle_at(ENTITY, ID, NOW),
@@ -701,6 +705,10 @@ struct NormalizingAdapter {
 impl SystemPort for NormalizingAdapter {
     fn system_type(&self) -> &str {
         self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
     }
 
     async fn fetch(
@@ -772,7 +780,7 @@ async fn reformatting_side_converges(reports: Reports) {
         ancestor as Arc<dyn AncestorStore>,
         PolicyMap::new().with_default(Box::new(OwnedBy::new("sys_a"))),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     let first = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
     assert!(matches!(first, CycleOutcome::Synced { .. }), "{first:?}");
@@ -803,6 +811,10 @@ struct RacingOwnerAdapter {
 impl SystemPort for RacingOwnerAdapter {
     fn system_type(&self) -> &str {
         self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
     }
 
     async fn fetch(
@@ -860,7 +872,7 @@ async fn push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives() {
             .with("x", Box::new(OwnedBy::new("sys_a")))
             .with("y", Box::new(OwnedBy::new("sys_b"))),
         Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
 
     orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
 

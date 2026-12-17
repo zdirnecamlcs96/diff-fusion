@@ -122,6 +122,7 @@ export class SyncEngineBuilder {
    */
   private defaultAncestor: InMemoryAncestorStore | undefined;
   private escalation: EscalationQueue | undefined;
+  private allowBestEffort = false;
 
   constructor(sideA: SystemPort, sideB: SystemPort) {
     this.sideA = sideA;
@@ -213,6 +214,19 @@ export class SyncEngineBuilder {
     return { ok: false, errors };
   }
 
+  /**
+   * Allow shared (non-`OwnedBy`) fields on a side without strong conditional
+   * writes; they are then best effort (plan § 1.7).
+   */
+  allowBestEffortSharedFields(): this {
+    this.allowBestEffort = true;
+    return this;
+  }
+
+  /**
+   * Throws `CapabilityError` when a shared field targets a side without
+   * strong conditional writes (plan § 1.7).
+   */
   build(): SyncEngine {
     const ancestor = this.ancestor ?? new InMemoryAncestorStore();
     const escalation = this.escalation ?? new InMemoryEscalationQueue();
@@ -223,6 +237,7 @@ export class SyncEngineBuilder {
       ancestor,
       this.policies,
       escalation,
+      { allowBestEffortSharedFields: this.allowBestEffort },
     ).withInvariants(this.invariants);
 
     return new SyncEngine(orchestrator, escalation);

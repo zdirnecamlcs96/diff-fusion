@@ -20,7 +20,7 @@
 //!     )
 //!     .policy("price",    Box::new(OwnedBy::new("erp")))
 //!     .policy("qty_recv", Box::new(Additive))
-//!     .build();
+//!     .build().unwrap();
 //!
 //! let outcome = engine.sync("purchase_order", "PO-42").await.unwrap();
 //! # }
@@ -38,7 +38,9 @@
 
 use crate::adapters::in_memory_ancestor::InMemoryAncestorStore;
 use crate::adapters::in_memory_escalation::InMemoryEscalationQueue;
-use crate::application::orchestrator::{CycleOutcome, Orchestrator, ShadowReport, now_ms};
+use crate::application::orchestrator::{
+    CapabilityError, CycleOutcome, Orchestrator, OrchestratorOptions, ShadowReport, now_ms,
+};
 use crate::application::policy::{Invariant, InvariantSet, MergePolicy, OwnedBy, PolicyMap};
 use crate::domain::error::SyncError;
 use crate::ports::ancestor::{SyncState, AncestorKey, AncestorStore};
@@ -100,6 +102,7 @@ pub struct SyncEngineBuilder<A: SystemPort, B: SystemPort> {
     default_ancestor: Option<Arc<InMemoryAncestorStore>>,
     escalation: Option<Arc<dyn EscalationQueue>>,
     policy_store: Option<Arc<dyn PolicyStore>>,
+    options: OrchestratorOptions,
 }
 
 impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
@@ -113,7 +116,15 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
             default_ancestor: None,
             escalation: None,
             policy_store: None,
+            options: OrchestratorOptions::default(),
         }
+    }
+
+    /// Allow shared (non-`OwnedBy`) fields on a side without strong
+    /// conditional writes; they are then best effort (plan § 1.7).
+    pub fn allow_best_effort_shared_fields(mut self) -> Self {
+        self.options.allow_best_effort_shared_fields = true;
+        self
     }
 
     /// Install a per-path merge policy.
@@ -209,7 +220,9 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
         }
     }
 
-    pub fn build(mut self) -> SyncEngine<A, B> {
+    /// Fails when a shared field targets a side without strong conditional
+    /// writes (plan § 1.7); see [`Self::allow_best_effort_shared_fields`].
+    pub fn build(mut self) -> Result<SyncEngine<A, B>, CapabilityError> {
         let ancestor = self.ancestor.take().unwrap_or_else(|| {
             let fresh = Arc::new(InMemoryAncestorStore::new());
             fresh as Arc<dyn AncestorStore>
@@ -219,22 +232,23 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
             .take()
             .unwrap_or_else(|| Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>);
 
-        let mut orchestrator = Orchestrator::new(
+        let mut orchestrator = Orchestrator::with_options(
             self.side_a,
             self.side_b,
             ancestor,
             self.policies,
             escalation.clone(),
-        )
+            self.options,
+        )?
         .with_invariants(self.invariants);
         if let Some(store) = self.policy_store.take() {
             orchestrator = orchestrator.with_policy_store(store);
         }
 
-        SyncEngine {
+        Ok(SyncEngine {
             orchestrator,
             escalation,
-        }
+        })
     }
 }
 
@@ -256,7 +270,7 @@ mod tests {
         let engine = SyncEngine::builder(a, b)
             .policy("q", Box::new(Additive))
             .seed_ancestor("e", "1", json!({"q": 10}))
-            .build();
+            .build().unwrap();
 
         let out = engine.sync("e", "1").await.unwrap();
         assert!(matches!(out, CycleOutcome::Synced { .. }));
@@ -269,7 +283,7 @@ mod tests {
         a.seed("e", "1", json!({"x": 42}));
         b.seed("e", "1", json!({"x": 99}));
 
-        let engine = SyncEngine::builder(a, b).one_way().build();
+        let engine = SyncEngine::builder(a, b).one_way().build().unwrap();
         let out = engine.sync("e", "1").await.unwrap();
         assert!(matches!(out, CycleOutcome::Synced { .. }));
     }
@@ -291,7 +305,7 @@ mod tests {
         let engine = SyncEngine::builder(a, b)
             .policy_store(store)
             .seed_ancestor("e", "1", json!({"q": 10}))
-            .build();
+            .build().unwrap();
 
         let out = engine.sync("e", "1").await.unwrap();
         assert!(matches!(out, CycleOutcome::Synced { .. }));

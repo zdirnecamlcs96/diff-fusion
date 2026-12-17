@@ -64,7 +64,7 @@ async fn main() {
             ])),
         )
         .seed_ancestor(ENTITY, PO_ID, starting.clone())
-        .build();
+        .build().unwrap();
 
     // ---------------------------------------------------------------
     // Shadow run first (dry run) — the facade calls it `preview`.

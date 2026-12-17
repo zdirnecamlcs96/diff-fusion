@@ -41,7 +41,7 @@ fn build_orchestrator(
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
     (orch, ancestor, escalation, side_a, side_b)
 }
 

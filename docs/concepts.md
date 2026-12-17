@@ -204,6 +204,15 @@ survives even on a system without conditional writes. An adapter that can
 only write whole documents returns `true` from `wants_full_document` and
 gets `UpsertPayload::Full`; so does a side that differs at the root.
 
+**Conditional-write strength (plan § 1.7).** Each adapter declares
+`capabilities().conditional_writes`: `Strong` (the system rejects a stale
+version atomically), `Weak` (read-before-write in the adapter, best
+effort) or `None` (the default). A shared field (any policy but `OwnedBy`)
+can lose a concurrent write on a side that is not `Strong`, so
+construction fails with `CapabilityError` unless the caller sets
+`allow_best_effort_shared_fields`. `OwnedBy` fields need nothing: since
+1.6, a push never names a field the target side owns.
+
 **Exact comparison (plan § 1.9).** The diff reports a missing key and a
 key set to `null` as different (`{}` vs `{"x": null}` is a change).
 Numbers are equal only when they have the same value: `5` equals `5.0`,
