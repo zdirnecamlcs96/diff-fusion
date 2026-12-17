@@ -11,9 +11,14 @@ on:
       - "scripts/bench-gate.mjs"
       - ".github/workflows/bench.yml"
 
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bench:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,25 +37,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.0"
-          cache-dependency-path: head/sdk/golang/go.sum
-
       - name: Run benchmarks (PR)
         run: |
           npm --prefix head/sdk/typescript ci
           npm --prefix head/sdk/typescript run bench:kernel
           npm --prefix head/sdk/typescript run bench:e2e
           cargo run --release --manifest-path head/core/Cargo.toml --example bench_batch
-          cargo bench --manifest-path head/core/Cargo.toml --bench kernel
-          go -C head/sdk/golang test -run '^$' -bench . ./kernel | tee head/bench-results/go-kernel.txt
+          # Criterion (cargo bench --bench kernel) and the Go benches stay
+          # local: they are slow and only feed soft, noisy numbers.
 
       # The base branch may predate the runners; then there is nothing to
       # compare, and only the absolute gates apply.
       - name: Run benchmarks (base)
         continue-on-error: true
         run: |
+          [ -f base/sdk/typescript/tests/bench/e2e.ts ] || { echo "base has no bench runners"; exit 0; }
           npm --prefix base/sdk/typescript ci
           npm --prefix base/sdk/typescript run bench:kernel
           npm --prefix base/sdk/typescript run bench:e2e

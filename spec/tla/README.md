@@ -12,8 +12,9 @@ scripts/tlc.sh spec/tla/SyncCycle.cfg   # one config
 ```
 
 A config whose first line is `\* EXPECT-VIOLATION: <Name>` passes only when
-TLC finds that violation. CI (`.github/workflows/tla.yml`) runs one job per
-config.
+TLC finds that violation. CI (`.github/workflows/tla.yml`) runs every small
+config in one job on PRs; `SyncCycle_Deep` and `SyncCycle_NoneOwner` (minutes
+each) run weekly and on manual dispatch.
 
 ## Models
 

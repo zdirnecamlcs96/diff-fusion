@@ -365,8 +365,9 @@ runtimes.
   `tests/bench/kernel.ts` runs the kernel scenarios and the decide-batch gate.
   Each writes `bench-results/<runtime>/<scenario>.json` with the commit and
   the machine.
-- `.github/workflows/bench.yml` runs them on the PR and its base and
-  applies `scripts/bench-gate.mjs`. Numbers live in the artifact, not in
+- `.github/workflows/bench.yml` runs the TS kernel and both e2e runners on
+  the PR and its base (criterion and Go benches stay local) and applies
+  `scripts/bench-gate.mjs`. Numbers live in the artifact, not in
   code comments.
 
 ## § 05 — Data flow · three-way diff
