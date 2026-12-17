@@ -666,3 +666,119 @@ async fn concurrent_cycles_exactly_one_commit_wins() {
         assert_eq!(qty, 15.0);
     }
 }
+
+// -- plan § 1.4: store confirmed values, not sent values -----------------
+
+/// Trims strings and rounds numbers to 2 places on write, like a vendor
+/// that reformats what it receives.
+fn vendor_normalize(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(s.trim().to_string()),
+        Value::Number(n) => json!((n.as_f64().unwrap() * 100.0).round() / 100.0),
+        Value::Array(a) => Value::Array(a.iter().map(vendor_normalize).collect()),
+        Value::Object(o) => {
+            Value::Object(o.iter().map(|(k, v)| (k.clone(), vendor_normalize(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reports {
+    /// `upsert` returns the saved record.
+    Confirmed,
+    /// `upsert` returns nothing; `normalize` predicts the saved form.
+    Normalize,
+}
+
+#[derive(Clone)]
+struct NormalizingAdapter {
+    inner: TestMemoryAdapter,
+    reports: Reports,
+}
+
+#[async_trait::async_trait]
+impl SystemPort for NormalizingAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &diff_fusion::ports::system::ExternalRef,
+    ) -> Result<(Value, diff_fusion::ports::system::ExternalRef), diff_fusion::domain::error::SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<diff_fusion::ports::system::ExternalRef>, diff_fusion::domain::error::SyncError> {
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        canonical: &Value,
+        expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
+        let saved = vendor_normalize(canonical);
+        let out = self
+            .inner
+            .upsert(entity_type, canonical_id, &saved, expect_version, idempotency_key)
+            .await?;
+        Ok(diff_fusion::ports::system::UpsertOutcome {
+            ext_ref: out.ext_ref,
+            confirmed: (self.reports == Reports::Confirmed).then_some(saved),
+        })
+    }
+
+    fn normalize(&self, value: &Value) -> Value {
+        match self.reports {
+            Reports::Normalize => vendor_normalize(value),
+            Reports::Confirmed => value.clone(),
+        }
+    }
+}
+
+async fn reformatting_side_converges(reports: Reports) {
+    let side_a = TestMemoryAdapter::new("sys_a");
+    let inner_b = TestMemoryAdapter::new("sys_b");
+    side_a.seed(ENTITY, ID, json!({"name": "Widget  ", "price": 10.129}));
+    inner_b.seed(ENTITY, ID, json!({"name": "Old", "price": 1.0}));
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"name": "Old", "price": 1.0}), NOW - 1),
+        )
+        .unwrap();
+    let orch = Orchestrator::new(
+        side_a,
+        NormalizingAdapter { inner: inner_b, reports },
+        ancestor as Arc<dyn AncestorStore>,
+        PolicyMap::new().with_default(Box::new(OwnedBy::new("sys_a"))),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    let first = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
+    assert!(matches!(first, CycleOutcome::Synced { .. }), "{first:?}");
+    let second = orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+    assert_eq!(second, CycleOutcome::NoOp, "B's reformatting is not a change");
+}
+
+#[tokio::test]
+async fn confirmed_value_from_upsert_is_the_new_base() {
+    reformatting_side_converges(Reports::Confirmed).await;
+}
+
+#[tokio::test]
+async fn normalize_predicts_the_saved_value_when_upsert_returns_none() {
+    reformatting_side_converges(Reports::Normalize).await;
+}

@@ -499,3 +499,74 @@ describe("concurrent_cycles_exactly_one_commit_wins", () => {
     expect(await viewOf(sideB, ENTITY, ID)).toEqual({ qty: 15 });
   });
 });
+
+// -- plan § 1.4: store confirmed values, not sent values -----------------
+
+/** Trims strings and rounds numbers to 2 places, like a reformatting vendor. */
+function vendorNormalize(v: JsonValue): JsonValue {
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number") return Math.round(v * 100) / 100;
+  if (Array.isArray(v)) return v.map(vendorNormalize);
+  if (v !== null && typeof v === "object") {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, vendorNormalize(x)]));
+  }
+  return v;
+}
+
+class NormalizingAdapter implements SystemPort {
+  constructor(
+    private readonly inner: TestMemoryAdapter,
+    private readonly reports: "confirmed" | "normalize",
+  ) {}
+
+  systemType(): string {
+    return this.inner.systemType();
+  }
+  async fetch(entityType: string, ext: ExternalRef) {
+    return this.inner.fetch(entityType, ext);
+  }
+  async findByCanonicalId(entityType: string, canonicalId: string) {
+    return this.inner.findByCanonicalId(entityType, canonicalId);
+  }
+  async upsert(
+    entityType: string,
+    canonicalId: string,
+    canonical: JsonValue,
+    expectVersion: string | undefined,
+    idempotencyKey: Uint8Array,
+  ) {
+    const saved = vendorNormalize(canonical);
+    const out = await this.inner.upsert(entityType, canonicalId, saved, expectVersion, idempotencyKey);
+    return this.reports === "confirmed" ? { extRef: out.extRef, confirmed: saved } : { extRef: out.extRef };
+  }
+  normalize(value: JsonValue): JsonValue {
+    return this.reports === "normalize" ? vendorNormalize(value) : value;
+  }
+}
+
+describe("plan § 1.4: a reformatting side converges", () => {
+  for (const reports of ["confirmed", "normalize"] as const) {
+    it(`next cycle is NoOp (${reports})`, async () => {
+      const sideA = new TestMemoryAdapter("sys_a");
+      const innerB = new TestMemoryAdapter("sys_b");
+      sideA.seed(ENTITY, ID, { name: "Widget  ", price: 10.129 });
+      innerB.seed(ENTITY, ID, { name: "Old", price: 1 });
+      const ancestor = new InMemoryAncestorStore();
+      await ancestor.compareAndPut(
+        new AncestorKey(ENTITY, ID),
+        undefined,
+        new SyncState({ name: "Old", price: 1 }, NOW - 1),
+      );
+      const orch = new Orchestrator(
+        sideA,
+        new NormalizingAdapter(innerB, reports),
+        ancestor,
+        new PolicyMap().withDefault(new OwnedBy("sys_a")),
+        new InMemoryEscalationQueue(),
+      );
+
+      expect((await orch.runCycleAt(ENTITY, ID, NOW)).kind).toBe("Synced");
+      expect(await orch.runCycleAt(ENTITY, ID, NOW + 1)).toEqual({ kind: "NoOp" });
+    });
+  }
+});
