@@ -1,0 +1,2218 @@
+{
+  "name": "e2e-flaky",
+  "plan": "5.1",
+  "description": "e2e-flaky at small scale (100 records, batch size 10): 10% edits per side, 2% item failures, 1% timeouts. Converges in two runs with no duplicates.",
+  "orchestrator": "batch",
+  "entityType": "rec",
+  "policies": {
+    "fields": {
+      "qty": {
+        "kind": "additive"
+      },
+      "price": {
+        "kind": "owned_by",
+        "system": "sys_a"
+      },
+      "note": {
+        "kind": "owned_by",
+        "system": "sys_b"
+      }
+    }
+  },
+  "batchSize": 10,
+  "seed": [
+    {
+      "id": "r-000",
+      "a": {
+        "qty": 0,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 0,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 0,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-001",
+      "a": {
+        "qty": 1,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 1,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 1,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-002",
+      "a": {
+        "qty": 2,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 2,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 2,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-003",
+      "a": {
+        "qty": 3,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 3,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 3,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-004",
+      "a": {
+        "qty": 4,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 4,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 4,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-005",
+      "a": {
+        "qty": 5,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 5,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 5,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-006",
+      "a": {
+        "qty": 6,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 6,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 6,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-007",
+      "a": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-008",
+      "a": {
+        "qty": 8,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 8,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 8,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-009",
+      "a": {
+        "qty": 9,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 9,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 9,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-010",
+      "a": {
+        "qty": 10,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 10,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 10,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-011",
+      "a": {
+        "qty": 11,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 11,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 11,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-012",
+      "a": {
+        "qty": 12,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 12,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 12,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-013",
+      "a": {
+        "qty": 13,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 13,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 13,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-014",
+      "a": {
+        "qty": 14,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 14,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 14,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-015",
+      "a": {
+        "qty": 15,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 15,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 15,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-016",
+      "a": {
+        "qty": 16,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 16,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 16,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-017",
+      "a": {
+        "qty": 17,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 17,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 17,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-018",
+      "a": {
+        "qty": 18,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 18,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 18,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-019",
+      "a": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-020",
+      "a": {
+        "qty": 20,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 20,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 20,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-021",
+      "a": {
+        "qty": 21,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 21,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 21,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-022",
+      "a": {
+        "qty": 22,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 22,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 22,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-023",
+      "a": {
+        "qty": 23,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 23,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 23,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-024",
+      "a": {
+        "qty": 24,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 24,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 24,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-025",
+      "a": {
+        "qty": 25,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 25,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 25,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-026",
+      "a": {
+        "qty": 26,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 26,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 26,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-027",
+      "a": {
+        "qty": 27,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 27,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 27,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-028",
+      "a": {
+        "qty": 28,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 28,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 28,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-029",
+      "a": {
+        "qty": 29,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 29,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 29,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-030",
+      "a": {
+        "qty": 30,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 30,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 30,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-031",
+      "a": {
+        "qty": 31,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 31,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 31,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-032",
+      "a": {
+        "qty": 32,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 32,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 32,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-033",
+      "a": {
+        "qty": 33,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 33,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 33,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-034",
+      "a": {
+        "qty": 34,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 34,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 34,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-035",
+      "a": {
+        "qty": 35,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 35,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 35,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-036",
+      "a": {
+        "qty": 36,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 36,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 36,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-037",
+      "a": {
+        "qty": 37,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 37,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 37,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-038",
+      "a": {
+        "qty": 38,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 38,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 38,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-039",
+      "a": {
+        "qty": 39,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 39,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 39,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-040",
+      "a": {
+        "qty": 40,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 40,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 40,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-041",
+      "a": {
+        "qty": 41,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 41,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 41,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-042",
+      "a": {
+        "qty": 42,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 42,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 42,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-043",
+      "a": {
+        "qty": 43,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 43,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 43,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-044",
+      "a": {
+        "qty": 44,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 44,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 44,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-045",
+      "a": {
+        "qty": 45,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 45,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 45,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-046",
+      "a": {
+        "qty": 46,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 46,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 46,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-047",
+      "a": {
+        "qty": 47,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 47,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 47,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-048",
+      "a": {
+        "qty": 48,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 48,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 48,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-049",
+      "a": {
+        "qty": 49,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 49,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 49,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-050",
+      "a": {
+        "qty": 50,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 50,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 50,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-051",
+      "a": {
+        "qty": 51,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 51,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 51,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-052",
+      "a": {
+        "qty": 52,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 52,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 52,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-053",
+      "a": {
+        "qty": 53,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 53,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 53,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-054",
+      "a": {
+        "qty": 54,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 54,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 54,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-055",
+      "a": {
+        "qty": 55,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 55,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 55,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-056",
+      "a": {
+        "qty": 56,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 56,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 56,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-057",
+      "a": {
+        "qty": 57,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 57,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 57,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-058",
+      "a": {
+        "qty": 58,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 58,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 58,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-059",
+      "a": {
+        "qty": 59,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 59,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 59,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-060",
+      "a": {
+        "qty": 60,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 60,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 60,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-061",
+      "a": {
+        "qty": 61,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 61,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 61,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-062",
+      "a": {
+        "qty": 62,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 62,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 62,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-063",
+      "a": {
+        "qty": 63,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 63,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 63,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-064",
+      "a": {
+        "qty": 64,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 64,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 64,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-065",
+      "a": {
+        "qty": 65,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 65,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 65,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-066",
+      "a": {
+        "qty": 66,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 66,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 66,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-067",
+      "a": {
+        "qty": 67,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 67,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 67,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-068",
+      "a": {
+        "qty": 68,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 68,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 68,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-069",
+      "a": {
+        "qty": 69,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 69,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 69,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-070",
+      "a": {
+        "qty": 70,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 70,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 70,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-071",
+      "a": {
+        "qty": 71,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 71,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 71,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-072",
+      "a": {
+        "qty": 72,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 72,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 72,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-073",
+      "a": {
+        "qty": 73,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 73,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 73,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-074",
+      "a": {
+        "qty": 74,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 74,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 74,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-075",
+      "a": {
+        "qty": 75,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 75,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 75,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-076",
+      "a": {
+        "qty": 76,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 76,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 76,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-077",
+      "a": {
+        "qty": 77,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 77,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 77,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-078",
+      "a": {
+        "qty": 78,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 78,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 78,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-079",
+      "a": {
+        "qty": 79,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 79,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 79,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-080",
+      "a": {
+        "qty": 80,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 80,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 80,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-081",
+      "a": {
+        "qty": 81,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 81,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 81,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-082",
+      "a": {
+        "qty": 82,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 82,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 82,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-083",
+      "a": {
+        "qty": 83,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 83,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 83,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-084",
+      "a": {
+        "qty": 84,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 84,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 84,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-085",
+      "a": {
+        "qty": 85,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 85,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 85,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-086",
+      "a": {
+        "qty": 86,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 86,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 86,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-087",
+      "a": {
+        "qty": 87,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 87,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 87,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-088",
+      "a": {
+        "qty": 88,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 88,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 88,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-089",
+      "a": {
+        "qty": 89,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 89,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 89,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-090",
+      "a": {
+        "qty": 90,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 90,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 90,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-091",
+      "a": {
+        "qty": 91,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 91,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 91,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-092",
+      "a": {
+        "qty": 92,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 92,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 92,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-093",
+      "a": {
+        "qty": 93,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 93,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 93,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-094",
+      "a": {
+        "qty": 94,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 94,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 94,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-095",
+      "a": {
+        "qty": 95,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 95,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 95,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-096",
+      "a": {
+        "qty": 96,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 96,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 96,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-097",
+      "a": {
+        "qty": 97,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 97,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 97,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-098",
+      "a": {
+        "qty": 98,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 98,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 98,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "r-099",
+      "a": {
+        "qty": 99,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 99,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 99,
+        "price": 1,
+        "note": "x"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "batch",
+      "expect": {
+        "noop": 100
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-000",
+      "set": {
+        "price": 2,
+        "qty": 1
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-005",
+      "set": {
+        "note": "y",
+        "qty": 7
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-010",
+      "set": {
+        "price": 2,
+        "qty": 11
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-015",
+      "set": {
+        "note": "y",
+        "qty": 17
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-020",
+      "set": {
+        "price": 2,
+        "qty": 21
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-025",
+      "set": {
+        "note": "y",
+        "qty": 27
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-030",
+      "set": {
+        "price": 2,
+        "qty": 31
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-035",
+      "set": {
+        "note": "y",
+        "qty": 37
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-040",
+      "set": {
+        "price": 2,
+        "qty": 41
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-045",
+      "set": {
+        "note": "y",
+        "qty": 47
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-050",
+      "set": {
+        "price": 2,
+        "qty": 51
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-055",
+      "set": {
+        "note": "y",
+        "qty": 57
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-060",
+      "set": {
+        "price": 2,
+        "qty": 61
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-065",
+      "set": {
+        "note": "y",
+        "qty": 67
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-070",
+      "set": {
+        "price": 2,
+        "qty": 71
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-075",
+      "set": {
+        "note": "y",
+        "qty": 77
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-080",
+      "set": {
+        "price": 2,
+        "qty": 81
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-085",
+      "set": {
+        "note": "y",
+        "qty": 87
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "r-090",
+      "set": {
+        "price": 2,
+        "qty": 91
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "r-095",
+      "set": {
+        "note": "y",
+        "qty": 97
+      }
+    },
+    {
+      "op": "failUpserts",
+      "side": "b",
+      "ids": [
+        "r-010",
+        "r-030"
+      ]
+    },
+    {
+      "op": "timeoutUpserts",
+      "side": "a",
+      "ids": [
+        "r-045"
+      ]
+    },
+    {
+      "op": "batch",
+      "expect": {
+        "synced": 18,
+        "failed": [
+          "r-010",
+          "r-030"
+        ]
+      }
+    },
+    {
+      "op": "clearFailures",
+      "side": "a"
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "batch",
+      "expect": {
+        "synced": 2,
+        "failed": []
+      }
+    }
+  ],
+  "final": {
+    "r-000": {
+      "a": {
+        "qty": 1,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-005": {
+      "a": {
+        "qty": 7,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-010": {
+      "a": {
+        "qty": 11,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-015": {
+      "a": {
+        "qty": 17,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-020": {
+      "a": {
+        "qty": 21,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-025": {
+      "a": {
+        "qty": 27,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-030": {
+      "a": {
+        "qty": 31,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-035": {
+      "a": {
+        "qty": 37,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-040": {
+      "a": {
+        "qty": 41,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-045": {
+      "a": {
+        "qty": 47,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-050": {
+      "a": {
+        "qty": 51,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-055": {
+      "a": {
+        "qty": 57,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-060": {
+      "a": {
+        "qty": 61,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-065": {
+      "a": {
+        "qty": 67,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-070": {
+      "a": {
+        "qty": 71,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-075": {
+      "a": {
+        "qty": 77,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-080": {
+      "a": {
+        "qty": 81,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-085": {
+      "a": {
+        "qty": 87,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "r-090": {
+      "a": {
+        "qty": 91,
+        "price": 2,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "r-095": {
+      "a": {
+        "qty": 97,
+        "price": 1,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "*": {
+      "settled": true
+    }
+  }
+}

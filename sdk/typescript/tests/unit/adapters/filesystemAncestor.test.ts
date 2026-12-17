@@ -9,6 +9,7 @@ import {
   hashId,
   sanitize,
 } from "../../../src/adapters/filesystemAncestor.js";
+import { assertBatchStoreContract, assertLinkStoreContract } from "../../../src/ports/conformance.js";
 import { SyncState, AncestorKey, AncestorStoreError } from "../../../src/ports/ancestor.js";
 
 // Keep a list of temp dirs to clean up on suite exit; a test crash shouldn't
@@ -387,5 +388,12 @@ describe("plan § 1.2 migration of pre-0.2 files", () => {
       qty: 7,
     });
     expect(await store.get(key)).toEqual(new SyncState({ qty: 7 }, 42));
+  });
+
+  it("migrateLegacyFiles skips lease, checkpoint and link files", async () => {
+    const { store } = await legacyStore("legacy-bookkeeping");
+    await assertBatchStoreContract(store);
+    await assertLinkStoreContract(store);
+    expect(await store.migrateLegacyFiles()).toBe(1);
   });
 });

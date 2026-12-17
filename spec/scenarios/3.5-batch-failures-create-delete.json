@@ -1,0 +1,554 @@
+{
+  "name": "3.5-batch-failures-create-delete",
+  "plan": "3.5",
+  "description": "Batch runs (batch size 5): a create that times out but landed is linked once on the next run; an item failure stays pending and the next run fixes it; a delete is escalated (default) and the survivor is kept.",
+  "orchestrator": "batch",
+  "entityType": "purchase_order",
+  "policies": {
+    "fields": {
+      "qty": {
+        "kind": "additive"
+      },
+      "price": {
+        "kind": "owned_by",
+        "system": "sys_a"
+      },
+      "note": {
+        "kind": "owned_by",
+        "system": "sys_b"
+      }
+    }
+  },
+  "batchSize": 5,
+  "seed": [
+    {
+      "id": "po-00",
+      "a": {
+        "qty": 0,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 0,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 0,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-01",
+      "a": {
+        "qty": 1,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 1,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 1,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-02",
+      "a": {
+        "qty": 2,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 2,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 2,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-03",
+      "a": {
+        "qty": 3,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 3,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 3,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-04",
+      "a": {
+        "qty": 4,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 4,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 4,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-05",
+      "a": {
+        "qty": 5,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 5,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 5,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-06",
+      "a": {
+        "qty": 6,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 6,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 6,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-07",
+      "a": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-08",
+      "a": {
+        "qty": 8,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 8,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 8,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-09",
+      "a": {
+        "qty": 9,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 9,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 9,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-10",
+      "a": {
+        "qty": 10,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 10,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 10,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-11",
+      "a": {
+        "qty": 11,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 11,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 11,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-12",
+      "a": {
+        "qty": 12,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 12,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 12,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-13",
+      "a": {
+        "qty": 13,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 13,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 13,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-14",
+      "a": {
+        "qty": 14,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 14,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 14,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-15",
+      "a": {
+        "qty": 15,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 15,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 15,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-16",
+      "a": {
+        "qty": 16,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 16,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 16,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-17",
+      "a": {
+        "qty": 17,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 17,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 17,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-18",
+      "a": {
+        "qty": 18,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 18,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 18,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "po-19",
+      "a": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      },
+      "state": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    {
+      "id": "new-a",
+      "a": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "timeoutUpserts",
+      "side": "b",
+      "ids": [
+        "new-a"
+      ]
+    },
+    {
+      "op": "batch",
+      "expect": {
+        "seen": 21,
+        "noop": 20,
+        "synced": 0,
+        "failed": [
+          "new-a"
+        ]
+      }
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "po-00",
+      "set": {
+        "price": 2,
+        "qty": 1
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "po-00",
+      "set": {
+        "note": "y",
+        "qty": 2
+      }
+    },
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "po-05",
+      "set": {
+        "price": 3
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "po-07",
+      "set": {
+        "note": "z"
+      }
+    },
+    {
+      "op": "failUpserts",
+      "side": "b",
+      "ids": [
+        "po-05"
+      ]
+    },
+    {
+      "op": "delete",
+      "side": "a",
+      "id": "po-19"
+    },
+    {
+      "op": "batch",
+      "expect": {
+        "synced": 3,
+        "escalated": 1,
+        "failed": [
+          "po-05"
+        ]
+      }
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "batch",
+      "expect": {
+        "synced": 1,
+        "failed": []
+      }
+    },
+    {
+      "op": "batch",
+      "expect": {
+        "synced": 0,
+        "escalated": 0,
+        "failed": []
+      }
+    }
+  ],
+  "final": {
+    "po-00": {
+      "a": {
+        "qty": 3,
+        "price": 2,
+        "note": "y"
+      },
+      "b": {
+        "qty": 3,
+        "price": 2,
+        "note": "y"
+      },
+      "settled": true
+    },
+    "po-05": {
+      "a": {
+        "qty": 5,
+        "price": 3,
+        "note": "x"
+      },
+      "b": {
+        "qty": 5,
+        "price": 3,
+        "note": "x"
+      },
+      "settled": true
+    },
+    "po-07": {
+      "a": {
+        "qty": 7,
+        "price": 1,
+        "note": "z"
+      },
+      "b": {
+        "qty": 7,
+        "price": 1,
+        "note": "z"
+      },
+      "settled": true
+    },
+    "po-19": {
+      "a": null,
+      "b": {
+        "qty": 19,
+        "price": 1,
+        "note": "x"
+      }
+    },
+    "new-a": {
+      "a": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      },
+      "b": {
+        "qty": 7,
+        "price": 1,
+        "note": "x"
+      },
+      "settled": true
+    }
+  }
+}

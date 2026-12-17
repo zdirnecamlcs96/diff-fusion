@@ -1,0 +1,86 @@
+{
+  "name": "1.1-additive-partial-failure",
+  "plan": "1.1",
+  "description": "Additive: ancestor 10, A 12, B 13. The push to B fails; allow B and run again. Both sides end at 15.",
+  "orchestrator": "cycle",
+  "entityType": "purchase_order",
+  "policies": {
+    "fields": {
+      "qty": {
+        "kind": "additive"
+      }
+    }
+  },
+  "seed": [
+    {
+      "id": "PO-1",
+      "a": {
+        "qty": 10
+      },
+      "b": {
+        "qty": 10
+      },
+      "state": {
+        "qty": 10
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "edit",
+      "side": "a",
+      "id": "PO-1",
+      "set": {
+        "qty": 12
+      }
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "PO-1",
+      "set": {
+        "qty": 13
+      }
+    },
+    {
+      "op": "failUpserts",
+      "side": "b",
+      "ids": [
+        "PO-1"
+      ]
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Error"
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Synced"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "NoOp"
+    }
+  ],
+  "final": {
+    "PO-1": {
+      "a": {
+        "qty": 15
+      },
+      "b": {
+        "qty": 15
+      },
+      "agreed": {
+        "qty": 15
+      },
+      "settled": true
+    }
+  }
+}
