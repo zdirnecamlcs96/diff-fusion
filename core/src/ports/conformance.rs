@@ -280,3 +280,95 @@ pub async fn assert_batch_port_contract<P: BatchSystemPort>(port: &P) {
         "B3: a record changed during the read is listed again"
     );
 }
+
+/// Batch store rules (plan § 6.2): `get_many` and `compare_and_put_many`
+/// are positional, lease tokens increase, a stale fence is rejected
+/// (`spec/tla/BatchLease.tla`), and only the lease holder saves a
+/// checkpoint. Mirrors TS `assertBatchStoreContract`.
+pub fn assert_batch_store_contract(store: &dyn crate::ports::ancestor::AncestorStore) {
+    use crate::ports::ancestor::{AncestorKey, AncestorStoreError, CasEntry, Checkpoint, Fence, SyncState};
+
+    let k = |id: &str| AncestorKey::new("batch_store_contract", id);
+    let st = |v: i64, seq: u64| {
+        let mut s = SyncState::new(json!({ "v": v }), 1);
+        s.seq = seq;
+        s
+    };
+    let fence = |token: u64, now_ms: u64| Fence { name: "L".into(), token, now_ms };
+    let entry = |id: &str, expected_seq: Option<u64>, state: SyncState| CasEntry { key: k(id), expected_seq, state };
+    store.compare_and_put(k("1"), None, st(1, 1)).unwrap();
+    store.compare_and_put(k("2"), None, st(2, 1)).unwrap();
+
+    // S7: get_many is positional.
+    let got = store.get_many(&[k("2"), k("missing"), k("1")]).unwrap();
+    assert_eq!(got.len(), 3, "S7: one result per key");
+    assert_eq!(got[0].as_ref().map(|s| &s.agreed), Some(&json!({"v": 2})), "S7: position 0 is key 2");
+    assert!(got[1].is_none(), "S7: a missing key is None");
+    assert_eq!(got[2].as_ref().map(|s| &s.agreed), Some(&json!({"v": 1})), "S7: position 2 is key 1");
+
+    // S8: compare_and_put_many is positional; one conflict fails alone.
+    let res = store
+        .compare_and_put_many(vec![entry("3", None, st(3, 1)), entry("1", Some(7), st(9, 8)), entry("2", Some(1), st(4, 2))], None)
+        .unwrap();
+    assert_eq!(res.len(), 3, "S8: one result per entry");
+    assert!(res[0].is_ok() && res[2].is_ok(), "S8: the other entries are written");
+    assert!(matches!(res[1], Err(AncestorStoreError::Conflict { .. })), "S8: the stale entry conflicts alone");
+    assert_eq!(store.get(&k("1")).unwrap().unwrap().seq, 1, "S8: the stale entry wrote nothing");
+
+    // S9: leases. Tokens increase; only the current, live token commits.
+    let t1 = store.acquire_lease("L", 1000, 0).unwrap().expect("S9: a free lease is granted");
+    assert_eq!(store.acquire_lease("L", 1000, 10).unwrap(), None, "S9: a held lease is refused");
+    let fenced = store.compare_and_put_many(vec![entry("4", None, st(4, 1))], Some(&fence(t1, 20))).unwrap();
+    assert!(fenced[0].is_ok(), "S9: the holder commits");
+    assert!(store.renew_lease("L", t1, 1000, 500).unwrap(), "S9: the holder renews");
+    let t2 = store.acquire_lease("L", 1000, 2000).unwrap().expect("S9: an expired lease is granted");
+    assert!(t2 > t1, "S9: fencing tokens increase");
+    let stale = store.compare_and_put_many(vec![entry("5", None, st(5, 1))], Some(&fence(t1, 2001)));
+    assert!(matches!(stale, Err(AncestorStoreError::LeaseLost(_))), "S9: a stale token is rejected");
+    assert!(store.get(&k("5")).unwrap().is_none(), "S9: a stale token writes nothing");
+    assert!(!store.renew_lease("L", t1, 1000, 2002).unwrap(), "S9: a stale token cannot renew");
+    store.release_lease("L", t2).unwrap();
+    let t3 = store.acquire_lease("L", 1000, 2003).unwrap().expect("S9: a released lease is granted");
+    assert!(t3 > t2, "S9: tokens keep increasing after a release");
+
+    // S10: checkpoints round-trip, and only the lease holder saves one.
+    let point = Checkpoint {
+        a: Some(crate::ports::batch_system::Cursor { opaque: "x:1".into(), read_started_at_ms: 5 }),
+        b: None,
+        retry: vec!["r1".into()],
+    };
+    assert_eq!(store.get_checkpoint("C").unwrap(), None, "S10: no checkpoint yet");
+    store.put_checkpoint("C", &point, &fence(t3, 2004)).unwrap();
+    assert_eq!(store.get_checkpoint("C").unwrap(), Some(point.clone()), "S10: the checkpoint round-trips");
+    let stale = store.put_checkpoint("C", &Checkpoint::default(), &fence(t2, 2005));
+    assert!(matches!(stale, Err(AncestorStoreError::LeaseLost(_))), "S10: a stale token cannot save a checkpoint");
+}
+
+/// Link table rules (plan § 3.3): `get_links` and `compare_and_put_links`
+/// are positional, compare-and-swap on `seq`, and refuse a stale fence.
+/// Mirrors TS `assertLinkStoreContract`.
+pub fn assert_link_store_contract(store: &dyn crate::ports::ancestor::AncestorStore) {
+    use crate::ports::ancestor::{AncestorKey, AncestorStoreError, Fence, Link, LinkEntry, LinkStatus};
+
+    let k = |id: &str| AncestorKey::new("link_contract", id);
+    let token = store.acquire_lease("LL", 1000, 0).unwrap().expect("L1: lease granted");
+    let fence = Fence { name: "LL".into(), token, now_ms: 1 };
+    let pending = Link { a_id: Some("A-1".into()), b_id: None, status: LinkStatus::PendingCreateB, seq: 1 };
+    let put = |key: AncestorKey, expected_seq: Option<u64>, link: Link| LinkEntry { key, expected_seq, link };
+    let r = store.compare_and_put_links(vec![put(k("1"), None, pending.clone())], &fence).unwrap();
+    assert!(r[0].is_ok(), "L1: a new link is written");
+    let got = store.get_links(&[k("missing"), k("1")]).unwrap();
+    assert_eq!(got, vec![None, Some(pending.clone())], "L1: positional; the link round-trips");
+
+    let linked = Link { a_id: Some("A-1".into()), b_id: Some("B-7".into()), status: LinkStatus::Linked, seq: 2 };
+    let res = store
+        .compare_and_put_links(vec![put(k("1"), None, linked.clone()), put(k("1"), Some(1), linked.clone())], &fence)
+        .unwrap();
+    assert!(matches!(res[0], Err(AncestorStoreError::Conflict { .. })), "L2: a stale seq conflicts");
+    assert!(res[1].is_ok(), "L2: the current seq writes");
+    assert_eq!(store.get_links(&[k("1")]).unwrap()[0], Some(linked), "L2: the write is kept");
+
+    let stale = Fence { name: "LL".into(), token: token + 1, now_ms: 2 };
+    let r = store.compare_and_put_links(vec![put(k("2"), None, pending)], &stale);
+    assert!(matches!(r, Err(AncestorStoreError::LeaseLost(_))), "L3: a stale token is rejected");
+}

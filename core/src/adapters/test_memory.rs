@@ -46,6 +46,8 @@ struct StoredEntity {
     last_idempotency_key: Option<[u8; 32]>,
     /// `Inner::write_seq` at the last write; drives `list_changed_since`.
     modified_seq: u64,
+    /// A tombstone: listed as deleted, invisible otherwise.
+    deleted: bool,
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +69,8 @@ struct Inner {
     api_calls: u64,
     /// Canonical ids whose upsert fails.
     failing_upserts: HashSet<String>,
+    /// Canonical ids whose upsert applies, then fails (a lost response).
+    timing_out_upserts: HashSet<String>,
 }
 
 impl Inner {
@@ -128,6 +132,26 @@ impl TestMemoryAdapter {
         inner.failing_upserts.extend(canonical_ids.iter().map(|s| s.to_string()));
     }
 
+    /// Make `upsert` apply the write, then fail (a timeout after the write
+    /// landed).
+    pub fn timeout_upserts_for(&self, canonical_ids: &[&str]) {
+        let mut inner = self.inner.lock().expect("poisoned");
+        inner.timing_out_upserts.extend(canonical_ids.iter().map(|s| s.to_string()));
+    }
+
+    /// Undo `fail_upserts_for` and `timeout_upserts_for`.
+    pub fn clear_injected_failures(&self) {
+        let mut inner = self.inner.lock().expect("poisoned");
+        inner.failing_upserts.clear();
+        inner.timing_out_upserts.clear();
+    }
+
+    /// A user deletes a record (no API call). It is listed as deleted.
+    pub fn delete_record(&self, entity_type: &str, canonical_id: &str) {
+        let mut inner = self.inner.lock().expect("poisoned");
+        delete_locked(&mut inner, entity_type, canonical_id).expect("record exists");
+    }
+
     /// Simulated API calls so far (shared by clones).
     pub fn api_calls(&self) -> u64 {
         self.inner.lock().expect("poisoned").api_calls
@@ -182,6 +206,7 @@ impl TestMemoryAdapter {
             version,
             last_idempotency_key: None,
             modified_seq: 0,
+            deleted: false,
         };
         inner.write_seq += 1;
         let stored = StoredEntity { modified_seq: inner.write_seq, ..stored };
@@ -260,7 +285,7 @@ impl TestMemoryAdapter {
         ext: &ExternalRef,
     ) -> Result<(Value, ExternalRef), SyncError> {
         let key = (entity_type.to_string(), ext.external_id.clone());
-        match inner.entities.get(&key) {
+        match inner.entities.get(&key).filter(|e| !e.deleted) {
             Some(e) => Ok((e.canonical.clone(), self.make_ref(&e.external_id, e.version))),
             None => Err(SyncError::transient(format!(
                 "entity not found: {}/{}",
@@ -358,12 +383,18 @@ impl TestMemoryAdapter {
             version,
             last_idempotency_key: Some(*idempotency_key),
             modified_seq: inner.write_seq + 1,
+            deleted: false,
         };
         inner.write_seq += 1;
         inner
             .entities
             .insert((entity_type.to_string(), external_id.clone()), stored);
         inner.applied_keys.insert(*idempotency_key);
+        if inner.timing_out_upserts.contains(canonical_id) {
+            return Err(SyncError::transient(format!(
+                "injected timeout for {canonical_id} (the write landed)"
+            )));
+        }
 
         Ok(UpsertOutcome::new(self.make_ref(&external_id, version)))
     }
@@ -420,6 +451,7 @@ impl BatchSystemPort for TestMemoryAdapter {
                     .cloned(),
                 canonical: e.canonical.clone(),
                 ext_ref: self.make_ref(&e.external_id, e.version),
+                deleted: e.deleted,
             })
             .collect();
         let next_cursor = if has_more {
@@ -455,6 +487,7 @@ impl BatchSystemPort for TestMemoryAdapter {
                             .cloned(),
                         canonical,
                         ext_ref,
+                        deleted: false,
                     }
                 }));
             }
@@ -508,6 +541,41 @@ impl BatchSystemPort for TestMemoryAdapter {
     fn max_batch_size(&self) -> usize {
         self.max_batch_size
     }
+
+    async fn delete_many(&self, entity_type: &str, refs: &[ExternalRef]) -> Vec<Result<(), SyncError>> {
+        let mut inner = self.inner.lock().expect("poisoned");
+        let mut out = Vec::with_capacity(refs.len());
+        for chunk in refs.chunks(self.max_batch_size) {
+            if let Err(e) = self.call(&mut inner) {
+                out.extend(chunk.iter().map(|_| Err(e.clone())));
+                continue;
+            }
+            for r in chunk {
+                let cid = inner.canonical_of.get(&(entity_type.to_string(), r.external_id.clone())).cloned();
+                out.push(match cid {
+                    Some(cid) => delete_locked(&mut inner, entity_type, &cid),
+                    None => Err(SyncError::transient(format!("entity not found: {}", r.external_id))),
+                });
+            }
+        }
+        out
+    }
+}
+
+/// Remove the record from the canonical index and leave a tombstone that
+/// `list_changed_since` reports.
+fn delete_locked(inner: &mut Inner, entity_type: &str, canonical_id: &str) -> Result<(), SyncError> {
+    let not_found = || SyncError::transient(format!("entity not found: {entity_type}/{canonical_id}"));
+    let ext = inner
+        .canonical_index
+        .remove(&(entity_type.to_string(), canonical_id.to_string()))
+        .ok_or_else(not_found)?;
+    inner.write_seq += 1;
+    let seq = inner.write_seq;
+    let e = inner.entities.get_mut(&(entity_type.to_string(), ext)).ok_or_else(not_found)?;
+    e.deleted = true;
+    e.modified_seq = seq;
+    Ok(())
 }
 
 /// Shallow-merge `patch`'s top-level keys onto `base`. Non-object values

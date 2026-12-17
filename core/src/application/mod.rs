@@ -5,6 +5,7 @@
 //! `drivers`.
 
 pub mod capture;
+pub mod batch_orchestrator;
 pub mod decide;
 pub mod orchestrator;
 pub mod policy;

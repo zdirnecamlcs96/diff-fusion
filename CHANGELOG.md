@@ -2,6 +2,20 @@
 
 ## Unreleased (0.3.0)
 
+### Migration (Rust, PR 14)
+
+- `AncestorStoreError` has two new variants, `LeaseLost(String)` and
+  `Unsupported(String)`. Exhaustive `match`es need an arm for them.
+- `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
+  `deleted: false` (a listing sets `true` for a deleted record).
+
+### Fixed
+
+- `migrateLegacyFiles` / `migrate_legacy_files` skip the `__leases`,
+  `__checkpoints` and `__links` directories. In TS (PR 12) the migration
+  failed once a batch run had written a lease. Entity types whose
+  sanitized name starts with `__` are skipped too.
+
 Plan PRs 10–16 (batch sync).
 
 ### Breaking
@@ -14,6 +28,20 @@ Plan PRs 10–16 (batch sync).
   `RateLimited` means "wait `retry_after_ms`, else back off".
 
 ### Added
+
+- **Rust batch orchestrator (plan 3.1–3.4, PR 14).**
+  `application::batch_orchestrator::BatchOrchestrator::run_batch`, with
+  `BatchClock`, `RateLimiter` / `TokenBucketRateLimiter`, `RetryPolicy`,
+  `DeletePolicy`, `with_depends_on` and a `BatchReport`. `AncestorStore`
+  gains `get_many`, `compare_and_put_many`, leases, checkpoints and links
+  (default methods), implemented by both bundled stores and checked by
+  `assert_batch_store_contract` / `assert_link_store_contract`.
+  `BatchSystemPort::delete_many` (default: unsupported).
+  `TestMemoryAdapter::{timeout_upserts_for, clear_injected_failures,
+  delete_record}`.
+- **Shared scenarios (plan 6.4).** `spec/scenarios/*.json` (1.1 ×4, 1.3,
+  3.5, e2e-flaky at small scale), run by `core/tests/scenario_tests.rs`
+  and `tests/integration/scenarios.test.ts`.
 
 - **Create, link and delete in batch runs (plan 3.3).** Link table on the
   store (`getLinks`, `compareAndPutLinks`; filesystem: `__links/`),

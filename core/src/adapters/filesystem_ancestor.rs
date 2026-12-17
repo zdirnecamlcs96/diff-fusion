@@ -26,7 +26,8 @@
 //! **Single host only:** the lock is not reliable on network filesystems.
 
 use crate::ports::ancestor::{
-    AncestorKey, AncestorStore, AncestorStoreError, LegacyAncestorEntry, SyncState,
+    AncestorKey, AncestorStore, AncestorStoreError, CasEntry, Checkpoint, Fence, LeaseRow,
+    LegacyAncestorEntry, Link, LinkEntry, LinkStatus, SyncState, fence_ok,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -107,6 +108,182 @@ impl AncestorStore for FilesystemAncestorStore {
         }
         write_atomic(&path, &OnDisk { key, state })
     }
+
+    /// With a fence, the lease file stays locked for the whole batch, so the
+    /// lease cannot change hands between the fence check and the writes.
+    fn compare_and_put_many(
+        &self,
+        entries: Vec<CasEntry>,
+        fence: Option<&Fence>,
+    ) -> Result<Vec<Result<(), AncestorStoreError>>, AncestorStoreError> {
+        let run = || -> Result<Vec<Result<(), AncestorStoreError>>, AncestorStoreError> {
+            let mut out = Vec::with_capacity(entries.len());
+            for e in entries {
+                match self.compare_and_put(e.key, e.expected_seq, e.state) {
+                    Err(c @ AncestorStoreError::Conflict { .. }) => out.push(Err(c)),
+                    other => out.push(Ok(other?)),
+                }
+            }
+            Ok(out)
+        };
+        match fence {
+            None => run(),
+            Some(f) => self.with_lease(&f.name, |row| {
+                check_fence(row, f)?;
+                Ok((run()?, row))
+            }),
+        }
+    }
+
+    fn acquire_lease(&self, name: &str, ttl_ms: u64, now_ms: u64) -> Result<Option<u64>, AncestorStoreError> {
+        self.with_lease(name, |row| {
+            if row.is_some_and(|r| r.expires_at_ms > now_ms) {
+                return Ok((None, row));
+            }
+            let token = row.map_or(0, |r| r.token) + 1;
+            Ok((Some(token), Some(LeaseRow { token, expires_at_ms: now_ms + ttl_ms })))
+        })
+    }
+
+    fn renew_lease(&self, name: &str, token: u64, ttl_ms: u64, now_ms: u64) -> Result<bool, AncestorStoreError> {
+        self.with_lease(name, |row| {
+            let fence = Fence { name: name.into(), token, now_ms };
+            if !fence_ok(row.as_ref(), &fence) {
+                return Ok((false, row));
+            }
+            Ok((true, Some(LeaseRow { token, expires_at_ms: now_ms + ttl_ms })))
+        })
+    }
+
+    fn release_lease(&self, name: &str, token: u64) -> Result<(), AncestorStoreError> {
+        self.with_lease(name, |row| match row {
+            Some(r) if r.token == token => Ok(((), Some(LeaseRow { token, expires_at_ms: 0 }))),
+            _ => Ok(((), row)),
+        })
+    }
+
+    fn get_checkpoint(&self, name: &str) -> Result<Option<Checkpoint>, AncestorStoreError> {
+        read_json(&self.bookkeeping("__checkpoints", name))
+    }
+
+    fn put_checkpoint(&self, name: &str, checkpoint: &Checkpoint, fence: &Fence) -> Result<(), AncestorStoreError> {
+        let path = self.bookkeeping("__checkpoints", name);
+        Self::ensure_parent(&path)?;
+        self.with_lease(&fence.name, |row| {
+            check_fence(row, fence)?;
+            write_atomic(&path, checkpoint)?;
+            Ok(((), row))
+        })
+    }
+
+    fn get_links(&self, keys: &[AncestorKey]) -> Result<Vec<Option<Link>>, AncestorStoreError> {
+        keys.iter()
+            .map(|k| Ok(read_json::<LinkOnDisk>(&self.link_path(k))?.map(Link::from)))
+            .collect()
+    }
+
+    fn compare_and_put_links(
+        &self,
+        entries: Vec<LinkEntry>,
+        fence: &Fence,
+    ) -> Result<Vec<Result<(), AncestorStoreError>>, AncestorStoreError> {
+        self.with_lease(&fence.name, |row| {
+            check_fence(row, fence)?;
+            let mut out = Vec::with_capacity(entries.len());
+            for LinkEntry { key, expected_seq, link } in entries {
+                let path = self.link_path(&key);
+                Self::ensure_parent(&path)?;
+                let _lock = FileLock::acquire(&path)?;
+                let actual = read_json::<LinkOnDisk>(&path)?.map(|l| l.seq);
+                if actual != expected_seq {
+                    out.push(Err(AncestorStoreError::Conflict { expected: expected_seq, actual }));
+                    continue;
+                }
+                write_atomic(
+                    &path,
+                    &LinkOnDisk {
+                        entity_type: key.entity_type,
+                        canonical_id: key.canonical_id,
+                        a_id: link.a_id,
+                        b_id: link.b_id,
+                        status: link.status,
+                        seq: link.seq,
+                    },
+                )?;
+                out.push(Ok(()));
+            }
+            Ok((out, row))
+        })
+    }
+}
+
+/// A link file: `__links/<entity>/<hash>.json`, shared with the TS store.
+#[derive(Serialize, Deserialize)]
+struct LinkOnDisk {
+    entity_type: String,
+    canonical_id: String,
+    a_id: Option<String>,
+    b_id: Option<String>,
+    status: LinkStatus,
+    seq: u64,
+}
+
+impl From<LinkOnDisk> for Link {
+    fn from(l: LinkOnDisk) -> Self {
+        Link { a_id: l.a_id, b_id: l.b_id, status: l.status, seq: l.seq }
+    }
+}
+
+fn check_fence(row: Option<LeaseRow>, fence: &Fence) -> Result<(), AncestorStoreError> {
+    if fence_ok(row.as_ref(), fence) {
+        Ok(())
+    } else {
+        Err(AncestorStoreError::LeaseLost(fence.name.clone()))
+    }
+}
+
+/// `None` when the file does not exist.
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, AncestorStoreError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).map_err(serde)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io(e)),
+    }
+}
+
+impl FilesystemAncestorStore {
+    /// `<root>/<dir>/<name>.json` for leases and checkpoints.
+    fn bookkeeping(&self, dir: &str, name: &str) -> PathBuf {
+        self.root.join(dir).join(format!("{}.json", sanitize(name)))
+    }
+
+    /// Links live in `<root>/__links/<entity>/<hash>.json`, like the states.
+    fn link_path(&self, key: &AncestorKey) -> PathBuf {
+        self.root
+            .join("__links")
+            .join(sanitize(&key.entity_type))
+            .join(format!("{}.json", hash_id(&key.canonical_id)))
+    }
+
+    /// Run `f` on the lease row `name` under its lock; write the row `f`
+    /// returns if it changed.
+    fn with_lease<T>(
+        &self,
+        name: &str,
+        f: impl FnOnce(Option<LeaseRow>) -> Result<(T, Option<LeaseRow>), AncestorStoreError>,
+    ) -> Result<T, AncestorStoreError> {
+        let path = self.bookkeeping("__leases", name);
+        Self::ensure_parent(&path)?;
+        let _lock = FileLock::acquire(&path)?;
+        let row = read_json::<LeaseRow>(&path)?;
+        let (out, next) = f(row)?;
+        if let Some(next) = next
+            && Some(next) != row
+        {
+            write_atomic(&path, &next)?;
+        }
+        Ok(out)
+    }
 }
 
 impl FilesystemAncestorStore {
@@ -118,7 +295,9 @@ impl FilesystemAncestorStore {
         let mut migrated = 0;
         for dir in fs::read_dir(&self.root).map_err(io)? {
             let dir = dir.map_err(io)?.path();
-            if !dir.is_dir() {
+            // `__leases`, `__checkpoints`, `__links`: batch bookkeeping.
+            let bookkeeping = dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("__"));
+            if !dir.is_dir() || bookkeeping {
                 continue;
             }
             for file in fs::read_dir(&dir).map_err(io)? {
@@ -180,7 +359,7 @@ impl Drop for FileLock {
 
 /// Atomic write: write to a temp file in the same dir, fsync, then rename.
 /// Readers never see a half-written file.
-fn write_atomic(path: &Path, payload: &OnDisk) -> Result<(), AncestorStoreError> {
+fn write_atomic(path: &Path, payload: &impl Serialize) -> Result<(), AncestorStoreError> {
     let bytes = serde_json::to_vec(payload).map_err(serde)?;
     let tmp = path.with_extension("json.tmp");
     {

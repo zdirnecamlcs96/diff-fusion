@@ -149,8 +149,9 @@ signals another actor moved first.
 
 ## Batch runs
 
-`BatchOrchestrator.runBatch(entityType, input)` (TypeScript; plan § 3)
-syncs many records per run. `input` is `{ kind: "ChangedSince" }`, which
+`BatchOrchestrator.runBatch(entityType, input)` (plan § 3) syncs many
+records per run. It exists in TypeScript and in Rust
+(`application::batch_orchestrator`, `run_batch`). `input` is `{ kind: "ChangedSince" }`, which
 uses the stored cursors, or `{ kind: "Ids", ids }`.
 
 1. **Lease.** The run takes the lease `batch:<entityType>` from the store.
@@ -205,6 +206,14 @@ with `deleted: true`.
   (`deleteMany`), then writes the tombstone. `Ignore` and `Escalate`
   write the tombstone and keep the survivor; `Escalate` also counts it in
   `escalated`. A `Deleted` record is never re-created.
+
+Both runtimes run the shared scenarios in `spec/scenarios/` and must
+produce the same report counts. Differences in the Rust version:
+- Chunks run one at a time; TypeScript runs up to 4 per side.
+- `SystemClock::sleep` blocks the thread. Under an async runtime, pass a
+  `BatchClock` that uses the runtime's sleep.
+- A stale fence fails the whole `compare_and_put_many` call with
+  `LeaseLost`. TypeScript returns `LeaseLost` for each entry.
 
 Limits in this version:
 - Unresolved conflicts block the record and are counted in `escalated`.

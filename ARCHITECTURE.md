@@ -346,7 +346,11 @@ link and delete (plan § 3.3) add a link table (`getLinks`,
 `compareAndPutLinks`, `assertLinkStoreContract`), `deleted` on listed
 records, optional `BatchSystemPort.deleteMany` and `DeletePolicy`. The
 create protocol is model-checked in `spec/tla/CreateLink.tla`. The Rust
-port follows in PR 14.
+port is `core/src/application/batch_orchestrator.rs`. The same store
+methods are on the `AncestorStore` trait (with defaults that loop or
+return `Unsupported`) and are checked by `assert_batch_store_contract` and
+`assert_link_store_contract`. `spec/scenarios/*.json` runs in both
+runtimes.
 
 ## § 05 — Data flow · three-way diff
 

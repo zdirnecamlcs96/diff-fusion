@@ -86,6 +86,14 @@ fn adapters() -> (TestMemoryAdapter, TestMemoryAdapter) {
     )
 }
 
+/// Equality as the diff sees it: `3` equals `3.0` (Additive yields floats).
+fn same(x: Option<Value>, y: Option<Value>) -> bool {
+    match (x, y) {
+        (Some(x), Some(y)) => diff_fusion::domain::compare::compare_json(&x, &y).is_empty(),
+        (x, y) => x == y,
+    }
+}
+
 async fn doc(side: &TestMemoryAdapter, cid: &str) -> Option<Value> {
     let r = side.find_by_canonical_id(ET, cid).await.unwrap()?;
     Some(side.fetch(ET, &r).await.unwrap().0)
@@ -115,8 +123,8 @@ async fn edit_ten_percent(w: &World) -> Vec<String> {
 async fn expect_converged(w: &World, ids: &[String]) {
     for cid in ids {
         let state = w.store.get(&AncestorKey::new(ET, cid.clone())).unwrap().unwrap();
-        assert_eq!(doc(&w.a, cid).await, Some(state.agreed.clone()), "{cid} on A");
-        assert_eq!(doc(&w.b, cid).await, Some(state.agreed.clone()), "{cid} on B");
+        assert!(same(doc(&w.a, cid).await, Some(state.agreed.clone())), "{cid} on A");
+        assert!(same(doc(&w.b, cid).await, Some(state.agreed.clone())), "{cid} on B");
         assert!(state.pending_a.is_empty() && state.pending_b.is_empty(), "{cid} pending");
     }
 }
@@ -134,7 +142,7 @@ async fn thousand_records_converge_in_one_run_under_point_two_calls() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(report.synced, touched.len());
     expect_converged(&w, &touched).await;
-    assert_eq!(doc(&w.a, &id(0)).await, Some(json!({"qty": 3, "price": 2, "note": "y"})));
+    assert!(same(doc(&w.a, &id(0)).await, Some(json!({"qty": 3, "price": 2, "note": "y"}))));
     assert_eq!((report.api_calls.a, report.api_calls.b), (ca, cb));
     assert!((ca as f64) / (w.n as f64) < 0.2);
     assert!((cb as f64) / (w.n as f64) < 0.2);
@@ -263,11 +271,11 @@ async fn a_record_on_a_only_is_created_on_b_once_and_linked() {
     let report = s.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap();
     assert!(report.failed.is_empty());
     assert_eq!(report.synced, 1);
-    assert_eq!(doc(&s.b, "po-1").await, Some(json!({"qty": 1})));
+    assert!(same(doc(&s.b, "po-1").await, Some(json!({"qty": 1}))));
     assert_eq!(s.link_status("po-1"), Some(LinkStatus::Linked));
     patch(&s.a, "po-1", vec![("qty", json!(3))], 1).await;
     assert_eq!(s.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap().synced, 1);
-    assert_eq!(doc(&s.b, "po-1").await, Some(json!({"qty": 3})));
+    assert!(same(doc(&s.b, "po-1").await, Some(json!({"qty": 3}))));
     assert_eq!(count(&s.b).await, 1);
 }
 
@@ -276,7 +284,7 @@ async fn a_record_on_b_only_is_created_on_a() {
     let s = Setup::new();
     s.b.seed(ET, "po-2", json!({"qty": 2}));
     assert!(s.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap().failed.is_empty());
-    assert_eq!(doc(&s.a, "po-2").await, Some(json!({"qty": 2})));
+    assert!(same(doc(&s.a, "po-2").await, Some(json!({"qty": 2}))));
 }
 
 #[tokio::test]
@@ -304,10 +312,10 @@ async fn a_create_that_times_out_but_landed_leaves_exactly_one_record() {
     assert_eq!(count(&s.b).await, 1);
     assert_eq!(s.link_status("po-4"), Some(LinkStatus::Linked));
     let state = s.store.get(&AncestorKey::new(ET, "po-4")).unwrap().unwrap();
-    assert_eq!(state.agreed, json!({"qty": 4}));
+    assert!(same(Some(state.agreed), Some(json!({"qty": 4}))));
     patch(&s.b, "po-4", vec![("qty", json!(5))], 4).await;
     s.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap();
-    assert_eq!(doc(&s.a, "po-4").await, Some(json!({"qty": 5})));
+    assert!(same(doc(&s.a, "po-4").await, Some(json!({"qty": 5}))));
 }
 
 #[tokio::test]
@@ -353,7 +361,7 @@ async fn delete_default_escalate_keeps_the_survivor_and_never_recreates() {
     let (s, orch) = linked_pair(None).await;
     let report = orch.run_batch(ET, BatchInput::ChangedSince).await.unwrap();
     assert_eq!(report.escalated, 1);
-    assert_eq!(doc(&s.b, "po-9").await, Some(json!({"qty": 9})));
+    assert!(same(doc(&s.b, "po-9").await, Some(json!({"qty": 9}))));
     assert_eq!(s.link_status("po-9"), Some(LinkStatus::Deleted));
     patch(&s.b, "po-9", vec![("qty", json!(10))], 9).await;
     orch.run_batch(ET, BatchInput::ChangedSince).await.unwrap();
@@ -374,5 +382,5 @@ async fn delete_ignore_keeps_the_survivor_without_escalating() {
     let (s, orch) = linked_pair(Some(DeletePolicy::Ignore)).await;
     let report = orch.run_batch(ET, BatchInput::ChangedSince).await.unwrap();
     assert_eq!(report.escalated, 0);
-    assert_eq!(doc(&s.b, "po-9").await, Some(json!({"qty": 9})));
+    assert!(same(doc(&s.b, "po-9").await, Some(json!({"qty": 9}))));
 }

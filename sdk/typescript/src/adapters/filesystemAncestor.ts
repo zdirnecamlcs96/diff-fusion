@@ -322,7 +322,8 @@ export class FilesystemAncestorStore implements AncestorStore {
     let migrated = 0;
     try {
       for (const dir of await readdir(this.root, { withFileTypes: true })) {
-        if (!dir.isDirectory()) continue;
+        // `__leases`, `__checkpoints`, `__links`: batch bookkeeping, not states.
+        if (!dir.isDirectory() || dir.name.startsWith("__")) continue;
         const dirPath = join(this.root, dir.name);
         for (const file of await readdir(dirPath)) {
           if (!file.endsWith(".json")) continue;

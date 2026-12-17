@@ -27,10 +27,12 @@ pub struct FetchedRecord {
     pub canonical_id: Option<String>,
     pub canonical: Value,
     pub ext_ref: ExternalRef,
+    /// A listing reports a deleted record with `deleted: true` (plan § 3.3).
+    pub deleted: bool,
 }
 
 /// Where a listing resumes. Opaque to callers; store it between runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cursor {
     pub opaque: String,
     /// When the read this cursor belongs to began.
@@ -85,6 +87,7 @@ pub trait BatchSystemPort: SystemPort {
                 canonical_id: None,
                 canonical,
                 ext_ref,
+                deleted: false,
             }));
         }
         out
@@ -129,6 +132,13 @@ pub trait BatchSystemPort: SystemPort {
     /// Vendor batch limit, e.g. 100 or 200 records per call.
     fn max_batch_size(&self) -> usize {
         1
+    }
+
+    /// Delete many records (`DeletePolicy::Propagate`); one result per
+    /// input. Default: unsupported.
+    async fn delete_many(&self, _entity_type: &str, refs: &[ExternalRef]) -> Vec<Result<(), SyncError>> {
+        let e = SyncError::unsupported(format!("{} cannot delete", self.system_type()));
+        refs.iter().map(|_| Err(e.clone())).collect()
     }
 }
 

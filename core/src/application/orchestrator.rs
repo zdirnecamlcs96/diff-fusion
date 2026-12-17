@@ -595,13 +595,15 @@ struct SideViews {
 fn store_err(e: AncestorStoreError) -> SyncError {
     match e {
         AncestorStoreError::Conflict { .. } => SyncError::stale("sync_state", None, e.to_string()),
-        AncestorStoreError::Backend(_) => SyncError::transient(e.to_string()),
+        AncestorStoreError::Backend(_)
+        | AncestorStoreError::LeaseLost(_)
+        | AncestorStoreError::Unsupported(_) => SyncError::transient(e.to_string()),
     }
 }
 
 /// "This cycle changes nothing": same decision, bases and pending writes.
 /// Recorded versions alone do not justify a write.
-fn same_content(old: &SyncState, new: &SyncState) -> bool {
+pub(crate) fn same_content(old: &SyncState, new: &SyncState) -> bool {
     old.agreed == new.agreed
         && old.base_a == new.base_a
         && old.base_b == new.base_b
@@ -613,7 +615,7 @@ fn same_content(old: &SyncState, new: &SyncState) -> bool {
 
 /// The write a side needs: the full merged value (field-level patches come
 /// with plan § 1.6), asserting the version just read.
-fn new_pending<P: SystemPort>(
+pub(crate) fn new_pending<P: SystemPort + ?Sized>(
     side: &P,
     canonical_id: &str,
     merged: &Value,
@@ -635,7 +637,7 @@ fn new_pending<P: SystemPort>(
 
 /// Equality as the diff sees it (`compare_json`: `5` equals `5.0`), so a
 /// side the diff considers unchanged is not pushed again.
-fn same(x: &Value, y: &Value) -> bool {
+pub(crate) fn same(x: &Value, y: &Value) -> bool {
     compare_json(x, y).is_empty()
 }
 
@@ -650,17 +652,7 @@ async fn push<P: SystemPort>(
     view: &Value,
     pending: &Pending,
 ) -> Result<Value, SyncError> {
-    let changes: Vec<(String, Value)> = compare_json(view, &pending.value)
-        .into_iter()
-        .map(|(path, (_, new))| (path, new))
-        .collect();
-    // A root-level difference (a side that is not an object) has no path
-    // to patch; send the whole document.
-    let payload = if side.wants_full_document() || changes.iter().any(|(p, _)| p.is_empty()) {
-        UpsertPayload::Full(pending.value.clone())
-    } else {
-        UpsertPayload::Patch(changes)
-    };
+    let payload = payload_for(side, view, &pending.value);
     let out = side
         .upsert(
             entity_type,
@@ -673,6 +665,20 @@ async fn push<P: SystemPort>(
     Ok(out.confirmed.unwrap_or_else(|| side.normalize(&pending.value)))
 }
 
+/// What to send a side (plan § 1.6): only the paths where it (as read)
+/// differs from `value`, unless it wants whole documents. A root-level
+/// difference (a side that is not an object) has no path to patch; send
+/// the whole document.
+pub(crate) fn payload_for<P: SystemPort + ?Sized>(side: &P, view: &Value, value: &Value) -> UpsertPayload {
+    let changes: Vec<(String, Value)> =
+        compare_json(view, value).into_iter().map(|(path, (_, new))| (path, new)).collect();
+    if side.wants_full_document() || changes.iter().any(|(p, _)| p.is_empty()) {
+        UpsertPayload::Full(value.clone())
+    } else {
+        UpsertPayload::Patch(changes)
+    }
+}
+
 /// Plan § 1.2 step 2, as model-checked in `spec/tla/SyncCycle.tla`.
 ///
 /// For each pending write to this side:
@@ -682,7 +688,7 @@ async fn push<P: SystemPort>(
 /// - it did not land and the side's version still equals the version the
 ///   write asserted: it may still land, keep it;
 /// - otherwise it can never land: drop it.
-async fn echo_check<P: SystemPort>(
+pub(crate) async fn echo_check<P: SystemPort + ?Sized>(
     side: &P,
     entity_type: &str,
     canonical_id: &str,
