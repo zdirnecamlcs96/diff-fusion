@@ -1,0 +1,69 @@
+name: Bench
+
+# Plan § 5.4: end-to-end and kernel benchmarks on every PR that touches the
+# library. Results are uploaded as the `bench-results` artifact; the gates
+# compare them with the same runners on the PR's base branch.
+on:
+  pull_request:
+    paths:
+      - "core/**"
+      - "sdk/**"
+      - "scripts/bench-gate.mjs"
+      - ".github/workflows/bench.yml"
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            head/core
+            base/core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.0"
+          cache-dependency-path: head/sdk/golang/go.sum
+
+      - name: Run benchmarks (PR)
+        run: |
+          npm --prefix head/sdk/typescript ci
+          npm --prefix head/sdk/typescript run bench:kernel
+          npm --prefix head/sdk/typescript run bench:e2e
+          cargo run --release --manifest-path head/core/Cargo.toml --example bench_batch
+          cargo bench --manifest-path head/core/Cargo.toml --bench kernel
+          go -C head/sdk/golang test -run '^$' -bench . ./kernel | tee head/bench-results/go-kernel.txt
+
+      # The base branch may predate the runners; then there is nothing to
+      # compare, and only the absolute gates apply.
+      - name: Run benchmarks (base)
+        continue-on-error: true
+        run: |
+          npm --prefix base/sdk/typescript ci
+          npm --prefix base/sdk/typescript run bench:kernel
+          npm --prefix base/sdk/typescript run bench:e2e
+          cargo run --release --manifest-path base/core/Cargo.toml --example bench_batch
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: head/bench-results/
+
+      # Hard gates fail the job: API calls per record rose, duplicates were
+      # created, or records did not converge after run 2. Kernel p50 more
+      # than 20% slower than base is a warning only (shared runners are noisy).
+      - name: Gates
+        run: node head/scripts/bench-gate.mjs head/bench-results base/bench-results >> "$GITHUB_STEP_SUMMARY"

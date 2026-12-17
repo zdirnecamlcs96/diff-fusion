@@ -35,3 +35,6 @@ sdk/typescript/.git-detached/
 
 # TLC trace files (scripts/tlc.sh writes its output outside the repo)
 spec/tla/*_TTrace_*
+
+# Benchmark output (published as the bench.yml artifact)
+bench-results/
