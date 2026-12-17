@@ -86,3 +86,19 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   values. Callers of `upsert` read `.ext_ref` (TS `.extRef`). Stored states
   without the new fields read them as `false`, which costs at most one
   extra push per entity.
+
+- **`upsert` takes an `UpsertPayload` (plan 1.6).** The third argument is
+  now `UpsertPayload::Patch(Vec<(path, Value)>)` with only the paths where
+  the side differs from the decision, or `UpsertPayload::Full(Value)` for
+  adapters that return `true` from the new `wants_full_document` (TS
+  `{ kind: "Patch", changes }` / `{ kind: "Full", value }`,
+  `wantsFullDocument?()`).
+
+  *Why:* writing the whole merged document could overwrite a concurrent
+  edit by the owner of another field on systems without conditional writes.
+
+  *Migrate:* apply a patch with `UpsertPayload::apply_to(&current)` (TS
+  `applyUpsertPayload(payload, current)`), or send each path as a partial
+  update if the API supports it. An adapter that can only write whole
+  documents overrides `wants_full_document` to return `true`. Direct
+  callers wrap the document: `&UpsertPayload::Full(doc)`.

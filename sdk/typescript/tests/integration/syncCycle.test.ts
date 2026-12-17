@@ -452,7 +452,7 @@ class GatedAdapter implements SystemPort {
   async upsert(
     entityType: string,
     canonicalId: string,
-    canonical: JsonValue,
+    canonical: UpsertPayload,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ) {
@@ -531,13 +531,28 @@ class NormalizingAdapter implements SystemPort {
   async upsert(
     entityType: string,
     canonicalId: string,
-    canonical: JsonValue,
+    canonical: UpsertPayload,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ) {
-    const saved = vendorNormalize(canonical);
-    const out = await this.inner.upsert(entityType, canonicalId, saved, expectVersion, idempotencyKey);
-    return this.reports === "confirmed" ? { extRef: out.extRef, confirmed: saved } : { extRef: out.extRef };
+    const normalized: UpsertPayload =
+      canonical.kind === "Full"
+        ? { kind: "Full", value: vendorNormalize(canonical.value) }
+        : {
+            kind: "Patch",
+            changes: canonical.changes.map(([path, v]) => [path, vendorNormalize(v)]),
+          };
+    const out = await this.inner.upsert(
+      entityType,
+      canonicalId,
+      normalized,
+      expectVersion,
+      idempotencyKey,
+    );
+    const saved = (await this.inner.fetch(entityType, out.extRef)).canonical;
+    return this.reports === "confirmed"
+      ? { extRef: out.extRef, confirmed: saved }
+      : { extRef: out.extRef };
   }
   normalize(value: JsonValue): JsonValue {
     return this.reports === "normalize" ? vendorNormalize(value) : value;

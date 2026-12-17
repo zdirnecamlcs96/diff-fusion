@@ -21,7 +21,13 @@
 
 import { SyncError } from "../domain/error.js";
 import type { JsonValue } from "../domain/types.js";
-import { ExternalRef, type SystemPort, type UpsertOutcome } from "../ports/system.js";
+import {
+  applyUpsertPayload,
+  ExternalRef,
+  type SystemPort,
+  type UpsertOutcome,
+  type UpsertPayload,
+} from "../ports/system.js";
 
 interface StoredEntity {
   externalId: string;
@@ -130,7 +136,7 @@ export class TestMemoryAdapter implements SystemPort {
   async upsert(
     entityType: string,
     canonicalId: string,
-    canonical: JsonValue,
+    payload: UpsertPayload,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ): Promise<UpsertOutcome> {
@@ -183,7 +189,12 @@ export class TestMemoryAdapter implements SystemPort {
     // state) survive the push instead of being wiped by replace.
     // ponytail: top-level shallow merge; deep path-merge if nested local fields ever needed
     const mergedCanonical =
-      existingCanonical !== undefined ? shallowMerge(existingCanonical, canonical) : canonical;
+      payload.kind === "Patch"
+        ? // A patch (plan § 1.6) sets only the paths it names.
+          applyUpsertPayload(payload, existingCanonical ?? {})
+        : existingCanonical !== undefined
+          ? shallowMerge(existingCanonical, payload.value)
+          : payload.value;
 
     const stored: StoredEntity = {
       externalId,

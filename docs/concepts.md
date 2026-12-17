@@ -197,6 +197,13 @@ The sequence for one pass of `Orchestrator::run_cycle_at` (plan § 1.2):
    a user edit, and a side that already holds the decision in its own
    form (`holds_agreed_a/b`) is not pushed again.
 
+**Patches (plan § 1.6).** A push sends `UpsertPayload::Patch`: only the
+paths where that side, as read, differs from the decision. Fields it does
+not name are left alone, so an owner's concurrent edit to another field
+survives even on a system without conditional writes. An adapter that can
+only write whole documents returns `true` from `wants_full_document` and
+gets `UpsertPayload::Full`; so does a side that differs at the root.
+
 Each change is merged exactly once: a side's change is measured against
 its own base, and a base moves only when that side is known to hold the
 value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step

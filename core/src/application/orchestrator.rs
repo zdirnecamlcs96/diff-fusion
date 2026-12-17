@@ -29,7 +29,8 @@ use crate::application::policy::{
     InvariantOutcome, InvariantSet, MergeContext, OwnedBy, PolicyMap, Resolution,
     UnresolvedConflict, resolve,
 };
-use crate::ports::system::{ExternalRef, SystemPort};
+use crate::domain::compare::compare_json;
+use crate::ports::system::{ExternalRef, SystemPort, UpsertPayload};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -174,7 +175,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         // unchanged, the decision is unchanged and it already held `agreed`
         // in its own (possibly reformatted) form (plan § 1.4).
         let holds = |view: &Value, base: &Value, held: bool| {
-            *view == merged || (merged == state.agreed && view == base && held)
+            same(view, &merged) || (same(&merged, &state.agreed) && same(view, base) && held)
         };
         let holds_a = holds(&views.a, &state.base_a, state.holds_agreed_a);
         let holds_b = holds(&views.b, &state.base_b, state.holds_agreed_b);
@@ -219,8 +220,8 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         for (side, pending) in [(Side::A, push_a), (Side::B, push_b)] {
             let Some(pending) = pending else { continue };
             let result = match side {
-                Side::A => push(&self.side_a, entity_type, canonical_id, &pending).await,
-                Side::B => push(&self.side_b, entity_type, canonical_id, &pending).await,
+                Side::A => push(&self.side_a, entity_type, canonical_id, &views.a, &pending).await,
+                Side::B => push(&self.side_b, entity_type, canonical_id, &views.b, &pending).await,
             };
             match result {
                 Ok(saved) => {
@@ -483,20 +484,39 @@ fn new_pending<P: SystemPort>(
     }
 }
 
-/// Push a pending write. Returns the value the side saved: the confirmed
-/// value when the side reports it, else `normalize` of the sent value
-/// (plan § 1.4).
+/// Equality as the diff sees it (`compare_json`: `5` equals `5.0`), so a
+/// side the diff considers unchanged is not pushed again.
+fn same(x: &Value, y: &Value) -> bool {
+    compare_json(x, y).is_empty()
+}
+
+/// Push a pending write. Sends only the paths where the side (as read,
+/// `view`) differs from the decision (plan § 1.6), unless the side wants
+/// whole documents. Returns the value the side saved: the confirmed value
+/// when the side reports it, else `normalize` of the decision (plan § 1.4).
 async fn push<P: SystemPort>(
     side: &P,
     entity_type: &str,
     canonical_id: &str,
+    view: &Value,
     pending: &Pending,
 ) -> Result<Value, SyncError> {
+    let changes: Vec<(String, Value)> = compare_json(view, &pending.value)
+        .into_iter()
+        .map(|(path, (_, new))| (path, new))
+        .collect();
+    // A root-level difference (a side that is not an object) has no path
+    // to patch; send the whole document.
+    let payload = if side.wants_full_document() || changes.iter().any(|(p, _)| p.is_empty()) {
+        UpsertPayload::Full(pending.value.clone())
+    } else {
+        UpsertPayload::Patch(changes)
+    };
     let out = side
         .upsert(
             entity_type,
             canonical_id,
-            &pending.value,
+            &payload,
             pending.expect_version.as_deref(),
             &pending.idempotency_key,
         )
@@ -533,10 +553,10 @@ async fn echo_check<P: SystemPort>(
         {
             Some(applied) => applied,
             // Best effort (see SystemPort::was_applied).
-            None => *view == saved,
+            None => same(view, &saved),
         };
         if landed {
-            *holds_agreed = p.value == *agreed;
+            *holds_agreed = same(&p.value, agreed);
             *base = saved;
         } else if fresh.version.is_some() && fresh.version == p.expect_version {
             kept.push(p);
@@ -665,7 +685,7 @@ mod tests {
             &self,
             _entity_type: &str,
             _canonical_id: &str,
-            _canonical: &Value,
+            _canonical: &crate::ports::system::UpsertPayload,
             _expect_version: Option<&str>,
             _idempotency_key: &[u8; 32],
         ) -> Result<crate::ports::system::UpsertOutcome, SyncError> {

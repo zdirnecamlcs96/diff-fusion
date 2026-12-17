@@ -43,7 +43,7 @@ export function runContractSuite(
       const inserted = (await port.upsert(
         "contract_entity",
         "contract_id_1",
-        payload,
+        { kind: "Full", value: payload },
         undefined,
         k,
       )).extRef;
@@ -67,7 +67,7 @@ export function runContractSuite(
       const r = (await port.upsert(
         "contract_entity",
         "contract_id_fetch",
-        payload,
+        { kind: "Full", value: payload },
         undefined,
         k,
       )).extRef;
@@ -83,7 +83,7 @@ export function runContractSuite(
         port.upsert(
           "contract_entity",
           "contract_id_no_record",
-          payload,
+          { kind: "Full", value: payload },
           "1",
           k,
         ),

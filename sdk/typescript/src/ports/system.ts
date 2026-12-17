@@ -27,6 +27,7 @@
  * when not.
  */
 
+import { setAtPath } from "../domain/jsonPath.js";
 import type { JsonValue } from "../domain/types.js";
 
 /**
@@ -46,6 +47,26 @@ export class ExternalRef {
     this.externalId = externalId;
     this.version = version;
   }
+}
+
+/**
+ * What `SystemPort.upsert` writes (plan § 1.6). Mirrors Rust `UpsertPayload`.
+ * - `Full`: the whole canonical document; sent only to adapters that declare
+ *   `wantsFullDocument()`.
+ * - `Patch`: only the dotted paths where the side differs from the decision.
+ *   Fields not named are left alone, so a concurrent edit to them survives
+ *   even without conditional writes.
+ */
+export type UpsertPayload =
+  | { kind: "Full"; value: JsonValue }
+  | { kind: "Patch"; changes: Array<[path: string, value: JsonValue]> };
+
+/** The document after applying `payload` onto `current` (`Full` replaces it). */
+export function applyUpsertPayload(payload: UpsertPayload, current: JsonValue): JsonValue {
+  if (payload.kind === "Full") return payload.value;
+  const out = structuredClone(current);
+  for (const [path, value] of payload.changes) setAtPath(out, path, value);
+  return out;
 }
 
 /** Result of `SystemPort.upsert` (plan § 1.4). Mirrors Rust `UpsertOutcome`. */
@@ -111,10 +132,16 @@ export interface SystemPort {
   upsert(
     entityType: string,
     canonicalId: string,
-    canonical: JsonValue,
+    payload: UpsertPayload,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
   ): Promise<UpsertOutcome>;
+
+  /**
+   * True when this system can only write whole documents; the orchestrator
+   * then sends a `Full` payload. Omitted: patches.
+   */
+  wantsFullDocument?(): boolean;
 
   /**
    * The canonical value this system would save for `value` (plan § 1.4).

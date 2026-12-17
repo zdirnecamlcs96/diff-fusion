@@ -75,7 +75,7 @@ impl SystemPort for FailingUpsertAdapter {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        canonical: &diff_fusion::ports::system::UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<diff_fusion::ports::system::UpsertOutcome, SyncError> {
@@ -334,7 +334,7 @@ impl SystemPort for LostResponseAdapter {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        canonical: &diff_fusion::ports::system::UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<diff_fusion::ports::system::UpsertOutcome, SyncError> {
@@ -481,7 +481,7 @@ async fn user_edit_between_failed_push_and_retry_is_merged_once() {
 
     // User edit on B, outside the sync (no expected version).
     let user_key = [7u8; 32];
-    inner_b.upsert(ENTITY, ID, &json!({"qty": 15}), None, &user_key).await.unwrap();
+    inner_b.upsert(ENTITY, ID, &diff_fusion::ports::system::UpsertPayload::Full(json!({"qty": 15})), None, &user_key).await.unwrap();
 
     side_b.allow_upsert();
     orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();

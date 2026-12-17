@@ -58,6 +58,35 @@ impl ExternalRef {
 
 /// The adapter trait. Implementors are expected to be cheap to clone
 /// (usually `Arc<Inner>`) so the orchestrator can hold one across cycles.
+/// What [`SystemPort::upsert`] writes (plan § 1.6).
+#[derive(Debug, Clone, PartialEq)]
+pub enum UpsertPayload {
+    /// The whole canonical document. Sent only to adapters that declare
+    /// [`SystemPort::wants_full_document`].
+    Full(Value),
+    /// Only the dotted paths where the side differs from the decision,
+    /// with their new values. Fields the push does not name are left alone,
+    /// so a concurrent edit to them survives even without conditional writes.
+    Patch(Vec<(String, Value)>),
+}
+
+impl UpsertPayload {
+    /// The document after applying this payload onto `current`: `Full`
+    /// replaces it; `Patch` sets each path.
+    pub fn apply_to(&self, current: &Value) -> Value {
+        match self {
+            UpsertPayload::Full(v) => v.clone(),
+            UpsertPayload::Patch(changes) => {
+                let mut out = current.clone();
+                for (path, value) in changes {
+                    crate::domain::json_path::set_at_path(&mut out, path, value.clone());
+                }
+                out
+            }
+        }
+    }
+}
+
 /// Result of [`SystemPort::upsert`] (plan § 1.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpsertOutcome {
@@ -115,10 +144,16 @@ pub trait SystemPort: Send + Sync {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        payload: &UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<UpsertOutcome, SyncError>;
+
+    /// True when this system can only write whole documents; the
+    /// orchestrator then sends [`UpsertPayload::Full`]. Default: patches.
+    fn wants_full_document(&self) -> bool {
+        false
+    }
 
     /// The canonical value this system would save for `value` (plan § 1.4).
     /// Used when `upsert` returns no confirmed value. Default: identity.

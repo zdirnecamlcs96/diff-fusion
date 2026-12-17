@@ -34,7 +34,8 @@ import {
   SyncState,
 } from "../ports/ancestor.js";
 import { EscalationError, EscalationItem, type EscalationQueue } from "../ports/escalation.js";
-import type { ExternalRef, SystemPort } from "../ports/system.js";
+import type { ExternalRef, SystemPort, UpsertPayload } from "../ports/system.js";
+import { kernelCompareJson } from "../kernel.js";
 import {
   MergeContext,
   PolicyMap,
@@ -167,7 +168,7 @@ export class Orchestrator {
     // the decision is unchanged and it already held `agreed` in its own
     // (possibly reformatted) form (plan § 1.4).
     const holds = (view: JsonValue, base: JsonValue, held: boolean) =>
-      jsonEqual(view, merged) || (jsonEqual(merged, state.agreed) && jsonEqual(view, base) && held);
+      same(view, merged) || (same(merged, state.agreed) && same(view, base) && held);
     const holdsA = holds(views.viewA, state.baseA, state.holdsAgreedA);
     const holdsB = holds(views.viewB, state.baseB, state.holdsAgreedB);
     const next = state.clone();
@@ -200,16 +201,16 @@ export class Orchestrator {
     const pushedTo: string[] = [];
     const confirmed: Array<{ side: "a" | "b"; pending: Pending; saved: JsonValue }> = [];
     let firstErr: unknown;
-    for (const [side, port, pending] of [
-      ["a", this.sideA, pushA],
-      ["b", this.sideB, pushB],
+    for (const [side, port, pending, view] of [
+      ["a", this.sideA, pushA, views.viewA],
+      ["b", this.sideB, pushB, views.viewB],
     ] as const) {
       if (pending === undefined) continue;
       try {
         const out = await port.upsert(
           entityType,
           canonicalId,
-          pending.value,
+          payloadFor(port, view, pending.value),
           pending.expectVersion,
           pending.idempotencyKey,
         );
@@ -463,15 +464,37 @@ async function echoCheck(
     const saved = normalize(side, p.value);
     const applied = await side.wasApplied?.(entityType, canonicalId, p.idempotencyKey);
     // `undefined`: the side cannot tell — best effort (see SystemPort.wasApplied).
-    const landed = applied ?? jsonEqual(view, saved);
+    const landed = applied ?? same(view, saved);
     if (landed) {
-      holdsAgreed = jsonEqual(p.value, agreed);
+      holdsAgreed = same(p.value, agreed);
       base = saved;
     } else if (fresh.version !== undefined && fresh.version === p.expectVersion) {
       kept.push(p);
     }
   }
   return { base, holdsAgreed, pending: kept };
+}
+
+/**
+ * Equality as the diff sees it (kernel `compare_json`), so a side the diff
+ * considers unchanged is not pushed again. Mirrors Rust `same`.
+ */
+function same(x: JsonValue, y: JsonValue): boolean {
+  return kernelCompareJson(x, y).length === 0;
+}
+
+/**
+ * What to send a side (plan § 1.6): only the paths where it (as read) differs
+ * from the decision, unless it wants whole documents or differs at the root.
+ */
+function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): UpsertPayload {
+  const changes = kernelCompareJson(view, value).map(
+    ([path, [, next]]) => [path, next] as [string, JsonValue],
+  );
+  if (side.wantsFullDocument?.() === true || changes.some(([path]) => path === "")) {
+    return { kind: "Full", value };
+  }
+  return { kind: "Patch", changes };
 }
 
 /** The value `side` would save for `value` (plan § 1.4); identity by default. */

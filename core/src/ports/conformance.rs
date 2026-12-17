@@ -18,7 +18,7 @@
 
 use crate::domain::error::SyncError;
 use crate::domain::idempotency::idempotency_key;
-use crate::ports::system::{ExternalRef, SystemPort};
+use crate::ports::system::{ExternalRef, SystemPort, UpsertPayload};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
@@ -63,7 +63,7 @@ async fn assert_c1_preservation<P: SystemPort, R: RawAccess>(port: &P, raw: &R) 
 
     let cif = json!({"shared": "new"});
     let ik = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif);
-    port.upsert(entity_type, canonical_id, &cif, seeded.version.as_deref(), &ik)
+    port.upsert(entity_type, canonical_id, &UpsertPayload::Full(cif.clone()), seeded.version.as_deref(), &ik)
         .await
         .expect("C1 preservation: upsert of a shared-only CIF document must succeed");
 
@@ -91,7 +91,7 @@ async fn assert_c2_version_guard<P: SystemPort>(port: &P) {
     let cif = json!({"shared": "v1"});
     let ik1 = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif);
     let created = port
-        .upsert(entity_type, canonical_id, &cif, None, &ik1)
+        .upsert(entity_type, canonical_id, &UpsertPayload::Full(cif.clone()), None, &ik1)
         .await
         .expect("C2 version guard: initial upsert must succeed");
 
@@ -99,7 +99,7 @@ async fn assert_c2_version_guard<P: SystemPort>(port: &P) {
     let cif2 = json!({"shared": "v2"});
     let ik2 = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif2);
     let err = port
-        .upsert(entity_type, canonical_id, &cif2, Some(&stale), &ik2)
+        .upsert(entity_type, canonical_id, &UpsertPayload::Full(cif2.clone()), Some(&stale), &ik2)
         .await
         .expect_err(
             "C2 version guard violated: upsert with a mismatched expect_version \
@@ -122,11 +122,11 @@ async fn assert_c3_idempotency<P: SystemPort>(port: &P) {
     let ik = idempotency_key(canonical_id, port.system_type(), "upsert", None, &cif);
 
     let r1 = port
-        .upsert(entity_type, canonical_id, &cif, None, &ik)
+        .upsert(entity_type, canonical_id, &UpsertPayload::Full(cif.clone()), None, &ik)
         .await
         .expect("C3 idempotency: first upsert must succeed");
     let r2 = port
-        .upsert(entity_type, canonical_id, &cif, None, &ik)
+        .upsert(entity_type, canonical_id, &UpsertPayload::Full(cif.clone()), None, &ik)
         .await
         .expect("C3 idempotency: repeat upsert with same idempotency key must succeed");
 

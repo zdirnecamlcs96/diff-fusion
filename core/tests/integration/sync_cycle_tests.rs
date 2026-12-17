@@ -596,7 +596,7 @@ impl SystemPort for GatedAdapter {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        canonical: &diff_fusion::ports::system::UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
@@ -723,15 +723,22 @@ impl SystemPort for NormalizingAdapter {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        canonical: &diff_fusion::ports::system::UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
-        let saved = vendor_normalize(canonical);
+        use diff_fusion::ports::system::UpsertPayload;
+        let normalized = match canonical {
+            UpsertPayload::Full(doc) => UpsertPayload::Full(vendor_normalize(doc)),
+            UpsertPayload::Patch(changes) => UpsertPayload::Patch(
+                changes.iter().map(|(p, v)| (p.clone(), vendor_normalize(v))).collect(),
+            ),
+        };
         let out = self
             .inner
-            .upsert(entity_type, canonical_id, &saved, expect_version, idempotency_key)
+            .upsert(entity_type, canonical_id, &normalized, expect_version, idempotency_key)
             .await?;
+        let saved = self.inner.fetch(entity_type, &out.ext_ref).await?.0;
         Ok(diff_fusion::ports::system::UpsertOutcome {
             ext_ref: out.ext_ref,
             confirmed: (self.reports == Reports::Confirmed).then_some(saved),

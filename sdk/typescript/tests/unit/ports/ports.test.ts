@@ -128,7 +128,7 @@ describe("ports/system", () => {
     const upserted = (await port.upsert(
       "T",
       "id",
-      { x: 1 } as JsonValue,
+      { kind: "Full", value: { x: 1 } as JsonValue },
       undefined,
       new Uint8Array(32),
     )).extRef;

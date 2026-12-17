@@ -22,7 +22,7 @@
 //! reference, not a framework.
 
 use crate::domain::error::SyncError;
-use crate::ports::system::{ExternalRef, SystemPort, UpsertOutcome};
+use crate::ports::system::{ExternalRef, SystemPort, UpsertOutcome, UpsertPayload};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -132,7 +132,7 @@ impl SystemPort for TestMemoryAdapter {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        payload: &UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
     ) -> Result<UpsertOutcome, SyncError> {
@@ -196,9 +196,11 @@ impl SystemPort for TestMemoryAdapter {
         // already stored, so fields outside the CIF mapping (native-only
         // local state) survive the push instead of being wiped by replace.
         // ponytail: top-level shallow merge; deep path-merge if nested local fields ever needed
-        let merged_canonical = match &existing_canonical {
-            Some(base) => shallow_merge(base, canonical),
-            None => canonical.clone(),
+        // A patch (plan § 1.6) sets only the paths it names.
+        let merged_canonical = match (payload, &existing_canonical) {
+            (UpsertPayload::Full(doc), Some(base)) => shallow_merge(base, doc),
+            (UpsertPayload::Full(doc), None) => doc.clone(),
+            (patch, base) => patch.apply_to(base.as_ref().unwrap_or(&Value::Object(Default::default()))),
         };
 
         let stored = StoredEntity {
@@ -261,7 +263,7 @@ mod tests {
         let a = TestMemoryAdapter::new("sys_a");
         let payload = json!({"total": 100});
         let r = a
-            .upsert("purchase_order", "PO-1", &payload, None, &key(&payload))
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(payload.clone()), None, &key(&payload))
             .await
             .unwrap().ext_ref;
         assert_eq!(r.system, "sys_a");
@@ -277,11 +279,11 @@ mod tests {
         let payload = json!({"total": 100});
         let k = key(&payload);
         let r1 = a
-            .upsert("purchase_order", "PO-1", &payload, None, &k)
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(payload.clone()), None, &k)
             .await
             .unwrap().ext_ref;
         let r2 = a
-            .upsert("purchase_order", "PO-1", &payload, None, &k)
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(payload.clone()), None, &k)
             .await
             .unwrap().ext_ref;
         assert_eq!(r1, r2, "second upsert should return the same ref");
@@ -293,14 +295,14 @@ mod tests {
         let k1 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 100}));
         let k2 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 200}));
         let r1 = a
-            .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k1)
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(json!({"total": 100})), None, &k1)
             .await
             .unwrap().ext_ref;
         let r2 = a
             .upsert(
                 "purchase_order",
                 "PO-1",
-                &json!({"total": 200}),
+                &UpsertPayload::Full(json!({"total": 200})),
                 r1.version.as_deref(),
                 &k2,
             )
@@ -315,7 +317,7 @@ mod tests {
         let k1 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 100}));
         let k2 = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 200}));
         let _ = a
-            .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k1)
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(json!({"total": 100})), None, &k1)
             .await
             .unwrap().ext_ref;
         // Caller still thinks version is something that moved on.
@@ -323,7 +325,7 @@ mod tests {
             .upsert(
                 "purchase_order",
                 "PO-1",
-                &json!({"total": 200}),
+                &UpsertPayload::Full(json!({"total": 200})),
                 Some("999"),
                 &k2,
             )
@@ -337,7 +339,7 @@ mod tests {
         let a = TestMemoryAdapter::new("sys_a");
         let k = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({}));
         let err = a
-            .upsert("purchase_order", "PO-1", &json!({}), Some("1"), &k)
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(json!({})), Some("1"), &k)
             .await
             .unwrap_err();
         assert!(matches!(err, SyncError::StaleWrite { .. }));
@@ -348,7 +350,7 @@ mod tests {
         let a = TestMemoryAdapter::new("sys_a");
         let k = idempotency_key("PO-1", "sys_a", "upsert", None, &json!({"total": 100}));
         let r = a
-            .upsert("purchase_order", "PO-1", &json!({"total": 100}), None, &k)
+            .upsert("purchase_order", "PO-1", &UpsertPayload::Full(json!({"total": 100})), None, &k)
             .await
             .unwrap().ext_ref;
         let (val, fetched_ref) = a.fetch("purchase_order", &r).await.unwrap();

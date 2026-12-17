@@ -13,5 +13,7 @@ Each entry names the PR or plan item expected to fix it.
   that already matches, and the best-effort echo check misses a write that
   landed. The TS cycle does not have this problem, because JSON parsing
   drops the int/float tag. So the two runtimes can behave differently.
-- **Expected fix:** plan 1.9 (exact comparison, "`5` vs `5.0` is not a
-  change"). Use the kernel's comparison for both checks.
+- **Status:** the orchestrator part is fixed in PR 6 (plan 1.6): it now
+  compares with `compare_json`, because patches made the mismatch break
+  `replayed_cycle_is_idempotent`. `compare_json` itself still uses an f64
+  epsilon; plan 1.9 replaces that with exact decimal comparison.

@@ -302,6 +302,9 @@ flowchart TB
    (`UpsertOutcome::confirmed`, else `SystemPort::normalize` of the sent
    value; plan § 1.4), its pending write is cleared.
 
+A push sends only the changed paths (`UpsertPayload::Patch`, plan § 1.6),
+unless the adapter sets `wants_full_document`.
+
 Each change is merged exactly once: a side's change is measured against
 its own base, and a base moves only when that side is known to hold the
 value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step
