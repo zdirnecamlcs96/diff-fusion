@@ -12,24 +12,34 @@ on:
 jobs:
   tlc:
     runs-on: ubuntu-latest
+    # One job per config keeps each run inside the 10-minute budget
+    # (plan § 0.4); the two largest take about 3 and 6 minutes.
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+          - SyncCycle
+          - SyncCycle_Deep
+          - SyncCycle_NoneOwner
+          - SyncCycle_EchoValue
+          - SyncCycle_None
+          - SyncCycle_StateLast
+          - SyncCycleLegacy
+          - BatchLease
+          - BatchLease_HighestSeen
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Model-check every spec/tla/*.cfg
+      - name: Model-check ${{ matrix.cfg }} (TLC in a container)
         env:
+          CONTAINER: docker
           TLC_OUT: ${{ runner.temp }}/tlc-out
-        run: ./scripts/tlc.sh
+        run: ./scripts/tlc.sh spec/tla/${{ matrix.cfg }}.cfg
 
       - name: Upload TLC output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tlc-output
-          path: |
-            ${{ runner.temp }}/tlc-out/*.log
+          name: tlc-${{ matrix.cfg }}
+          path: ${{ runner.temp }}/tlc-out/*.log

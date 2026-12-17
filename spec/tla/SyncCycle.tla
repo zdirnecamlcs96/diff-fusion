@@ -55,10 +55,11 @@ VARIABLES
     delta,      \* ghost: sum of every user delta on c
     hist,       \* ghost: hist[s][p] = every value field p ever held on s
     ownerWrite, \* ghost: a runner wrote field o to A
-    commits     \* ghost: <<seq, runner>> of every decision commit
+    committed,  \* ghost: every seq a decision commit produced
+    dupCommit   \* ghost: two decision commits produced the same seq
 
 vars == <<sys, st, pc, rd, rs, mine, res, myseq, edits, fails, delta, hist,
-          ownerWrite, commits>>
+          ownerWrite, committed, dupCommit>>
 
 Proj(rec) == [p \in Paths |-> rec[p]]
 Rebase(base, P) == [p \in Paths |-> IF p \in P.paths THEN P.val[p] ELSE base[p]]
@@ -100,10 +101,21 @@ Init ==
     /\ delta = 0
     /\ hist = [s \in Sides |-> [p \in Paths |-> {InitVal[p]}]]
     /\ ownerWrite = FALSE
-    /\ commits = {}
+    /\ committed = {}
+    /\ dupCommit = FALSE
 
 Local == <<mine, res, myseq>>
-Ghost == <<edits, fails, delta, hist, ownerWrite, commits>>
+Ghost == <<edits, fails, delta, hist, ownerWrite, committed, dupCommit>>
+
+\* A runner going idle forgets its snapshot (keeps the state space small;
+\* the next cycle re-reads everything anyway).
+GoIdle(r) ==
+    /\ pc' = [pc EXCEPT ![r] = "idle"]
+    /\ rd' = [rd EXCEPT ![r] = [s \in Sides |-> InitRec]]
+    /\ rs' = [rs EXCEPT ![r] = InitState]
+    /\ mine' = [mine EXCEPT ![r] = [s \in Sides |-> {}]]
+    /\ res' = [res EXCEPT ![r] = [s \in Sides |-> "none"]]
+    /\ myseq' = [myseq EXCEPT ![r] = 0]
 
 NextPc(r) == IF pc[r] = "idle" THEN Steps[1]
              ELSE IF pc[r] = Steps[1] THEN Steps[2]
@@ -149,15 +161,17 @@ Commit(r) ==
               \/ /\ ns.agreed = ss.agreed             \* nothing to write
                  /\ ns.base = ss.base
                  /\ ns.pend = ss.pend
-           THEN /\ pc' = [pc EXCEPT ![r] = "idle"]
-                /\ UNCHANGED <<st, Local, commits>>
+           THEN /\ GoIdle(r)
+                /\ UNCHANGED <<st, committed, dupCommit>>
            ELSE /\ st' = ns
                 /\ mine' = [mine EXCEPT ![r] = [A |-> newA, B |-> newB]]
                 /\ res' = [res EXCEPT ![r] = [s \in Sides |-> "none"]]
                 /\ myseq' = [myseq EXCEPT ![r] = n]
-                /\ commits' = commits \cup {<<n, r>>}
+                /\ committed' = committed \cup {n}
+                /\ dupCommit' = (dupCommit \/ n \in committed)
                 /\ pc' = [pc EXCEPT ![r] = "pushA"]
-    /\ UNCHANGED <<sys, rd, rs, edits, fails, delta, hist, ownerWrite>>
+                /\ UNCHANGED <<rd, rs>>
+    /\ UNCHANGED <<sys, edits, fails, delta, hist, ownerWrite>>
 
 \* TLA+: PushA / PushB (plan § 1.2 step 5, patches from § 1.6)
 Push(r, s, nxt) ==
@@ -186,12 +200,12 @@ Push(r, s, nxt) ==
                      \/ /\ fails < MaxFail                          \* lost response
                         /\ fails' = fails + 1
                         /\ Land /\ Report("fail")
-    /\ UNCHANGED <<st, rd, rs, mine, myseq, edits, delta, commits>>
+    /\ UNCHANGED <<st, rd, rs, mine, myseq, edits, delta, committed, dupCommit>>
 
 \* TLA+: Confirm (plan § 1.2 step 6): base_x = confirmed value, clear pending_x.
 Confirm(r) ==
     /\ pc[r] = "confirm"
-    /\ pc' = [pc EXCEPT ![r] = "idle"]
+    /\ GoIdle(r)
     /\ LET ok == {s \in Sides : res[r][s] = "ok"}
        IN  IF ok # {} /\ st.seq = myseq[r]
            THEN st' = [st EXCEPT
@@ -201,7 +215,7 @@ Confirm(r) ==
                                              ELSE st.pend[s]],
                    !.seq  = st.seq + 1]
            ELSE UNCHANGED st
-    /\ UNCHANGED <<sys, rd, rs, Local, Ghost>>
+    /\ UNCHANGED <<sys, Ghost>>
 
 EditC(s) ==
     /\ edits[s] < MaxEdits
@@ -209,7 +223,7 @@ EditC(s) ==
     /\ hist' = [hist EXCEPT ![s]["c"] = @ \cup {sys[s].c + 1}]
     /\ edits' = [edits EXCEPT ![s] = @ + 1]
     /\ delta' = delta + 1
-    /\ UNCHANGED <<st, pc, rd, rs, Local, fails, ownerWrite, commits>>
+    /\ UNCHANGED <<st, pc, rd, rs, Local, fails, ownerWrite, committed, dupCommit>>
 
 \* Only the owner (A) edits o.
 EditO ==
@@ -217,7 +231,7 @@ EditO ==
     /\ sys' = [sys EXCEPT !["A"].o = @ + 1, !["A"].ver = @ + 1]
     /\ hist' = [hist EXCEPT !["A"]["o"] = @ \cup {sys["A"].o + 1}]
     /\ edits' = [edits EXCEPT !["A"] = @ + 1]
-    /\ UNCHANGED <<st, pc, rd, rs, Local, fails, delta, ownerWrite, commits>>
+    /\ UNCHANGED <<st, pc, rd, rs, Local, fails, delta, ownerWrite, committed, dupCommit>>
 
 RunnerStep(r) ==
     \/ Begin(r) \/ Read(r) \/ Commit(r)
@@ -251,7 +265,11 @@ NoLostOwnerEdit == ~ownerWrite
 HonestBase == \A s \in Sides, p \in Paths : st.base[s][p] \in hist[s][p]
 
 \* At most one decision commit per seq.
-SingleCommitter == \A x, y \in commits : x[1] = y[1] => x = y
+SingleCommitter == ~dupCommit
+
+\* State constraint for Capability = "None": without version checks two
+\* runners can overwrite each other indefinitely, so versions are unbounded.
+SmallVersions == \A s \in Sides : sys[s].ver <= 6
 
 \* Once edits and failures stop, both sides converge on agreed.
 EventuallyConverged == <>[]Converged
