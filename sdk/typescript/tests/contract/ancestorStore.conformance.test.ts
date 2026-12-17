@@ -7,6 +7,7 @@ import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import {
   assertAncestorStoreContract,
   assertBatchStoreContract,
+  assertLinkStoreContract,
 } from "../../src/ports/conformance.js";
 
 // plan § 1.3: every bundled store meets the compare-and-swap contract.
@@ -27,6 +28,17 @@ describe("batch store rules (plan 6.2)", () => {
   it("filesystem store: getMany / compareAndPutMany positional, leases fence", async () => {
     await assertBatchStoreContract(
       await FilesystemAncestorStore.open(await mkdtemp(join(tmpdir(), "df-batch-"))),
+    );
+  });
+});
+
+describe("link table rules (plan 3.3)", () => {
+  it("in-memory store", async () => {
+    await assertLinkStoreContract(new InMemoryAncestorStore());
+  });
+  it("filesystem store", async () => {
+    await assertLinkStoreContract(
+      await FilesystemAncestorStore.open(await mkdtemp(join(tmpdir(), "df-links-"))),
     );
   });
 });
