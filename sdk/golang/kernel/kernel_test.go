@@ -12,8 +12,10 @@ type vector struct {
 	CanonicalID          string          `json:"canonicalId"`
 	CanonicalPayloadJSON string          `json:"canonicalPayloadJson"`
 	ExpectedHex          string          `json:"expectedHex"`
+	ExpectVersion        *string         `json:"expectVersion"`
 	Operation            string          `json:"operation"`
 	Payload              json.RawMessage `json:"payload"`
+	TargetSystem         string          `json:"targetSystem"`
 }
 
 func newKernel(t *testing.T) (*Kernel, context.Context) {
@@ -27,7 +29,7 @@ func newKernel(t *testing.T) (*Kernel, context.Context) {
 	return k, ctx
 }
 
-// The P4 gate: all 82 golden vectors, read straight from spec/vectors/
+// The P4 gate: all 86 golden vectors, read straight from spec/vectors/
 // (monorepo relative path — the Rust generator is the sole producer).
 func TestGoldenIdempotencyVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../spec/vectors/idempotency-vectors.json")
@@ -38,8 +40,8 @@ func TestGoldenIdempotencyVectors(t *testing.T) {
 	if err := json.Unmarshal(raw, &vs); err != nil {
 		t.Fatalf("parse vectors: %v", err)
 	}
-	if len(vs) != 82 {
-		t.Fatalf("expected 82 vectors, got %d", len(vs))
+	if len(vs) != 86 {
+		t.Fatalf("expected 86 vectors, got %d", len(vs))
 	}
 	k, ctx := newKernel(t)
 	for i, v := range vs {
@@ -50,7 +52,7 @@ func TestGoldenIdempotencyVectors(t *testing.T) {
 		if string(canon) != v.CanonicalPayloadJSON {
 			t.Errorf("vector %d canonical: got %s want %s", i, canon, v.CanonicalPayloadJSON)
 		}
-		hex, err := k.idempotencyKeyHex(ctx, v.CanonicalID, v.Operation, v.Payload)
+		hex, err := k.idempotencyKeyHex(ctx, v.CanonicalID, v.TargetSystem, v.Operation, v.ExpectVersion, v.Payload)
 		if err != nil {
 			t.Fatalf("vector %d idempotencyKeyHex: %v", i, err)
 		}

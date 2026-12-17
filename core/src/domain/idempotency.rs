@@ -69,8 +69,8 @@ mod tests {
     #[test]
     fn deterministic_for_same_inputs() {
         let p = json!({"qty": 5, "sku": "A1"});
-        let k1 = idempotency_key("PO-1", "upsert", &p);
-        let k2 = idempotency_key("PO-1", "upsert", &p);
+        let k1 = idempotency_key("PO-1", "sys_b", "upsert", None, &p);
+        let k2 = idempotency_key("PO-1", "sys_b", "upsert", None, &p);
         assert_eq!(k1, k2);
     }
 
@@ -80,8 +80,8 @@ mod tests {
         let p1 = json!({"a": 1, "b": 2});
         let p2 = json!({"b": 2, "a": 1});
         assert_eq!(
-            idempotency_key("ID", "upsert", &p1),
-            idempotency_key("ID", "upsert", &p2)
+            idempotency_key("ID", "sys_b", "upsert", None, &p1),
+            idempotency_key("ID", "sys_b", "upsert", None, &p2)
         );
     }
 
@@ -89,8 +89,8 @@ mod tests {
     fn different_canonical_id_changes_key() {
         let p = json!({"x": 1});
         assert_ne!(
-            idempotency_key("PO-1", "upsert", &p),
-            idempotency_key("PO-2", "upsert", &p)
+            idempotency_key("PO-1", "sys_b", "upsert", None, &p),
+            idempotency_key("PO-2", "sys_b", "upsert", None, &p)
         );
     }
 
@@ -98,16 +98,16 @@ mod tests {
     fn different_operation_changes_key() {
         let p = json!({"x": 1});
         assert_ne!(
-            idempotency_key("PO-1", "upsert", &p),
-            idempotency_key("PO-1", "delete", &p)
+            idempotency_key("PO-1", "sys_b", "upsert", None, &p),
+            idempotency_key("PO-1", "sys_b", "delete", None, &p)
         );
     }
 
     #[test]
     fn different_payload_changes_key() {
         assert_ne!(
-            idempotency_key("PO-1", "upsert", &json!({"x": 1})),
-            idempotency_key("PO-1", "upsert", &json!({"x": 2}))
+            idempotency_key("PO-1", "sys_b", "upsert", None, &json!({"x": 1})),
+            idempotency_key("PO-1", "sys_b", "upsert", None, &json!({"x": 2}))
         );
     }
 
@@ -117,24 +117,65 @@ mod tests {
         // could hash the same if fields were simply concatenated.
         let p = json!(null);
         assert_ne!(
-            idempotency_key("a", "bc", &p),
-            idempotency_key("ab", "c", &p)
+            idempotency_key("a", "sys_b", "bc", None, &p),
+            idempotency_key("ab", "sys_b", "c", None, &p)
         );
     }
 
     #[test]
     fn hex_form_is_64_chars_lowercase() {
-        let h = idempotency_key_hex("PO-1", "upsert", &json!({}));
+        let h = idempotency_key_hex("PO-1", "sys_b", "upsert", None, &json!({}));
         assert_eq!(h.len(), 64);
         assert!(h.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    }
+
+    // Plan § 1.5: a value flipping X -> Y -> X must not reuse the first key,
+    // or a vendor that remembers keys drops the legitimate third write.
+    #[test]
+    fn x_y_x_flip_yields_three_distinct_keys() {
+        let x = json!({"status": "open"});
+        let y = json!({"status": "closed"});
+        let k1 = idempotency_key("PO-1", "sys_b", "upsert", Some("1"), &x);
+        let k2 = idempotency_key("PO-1", "sys_b", "upsert", Some("2"), &y);
+        let k3 = idempotency_key("PO-1", "sys_b", "upsert", Some("3"), &x);
+        assert_ne!(k1, k2);
+        assert_ne!(k2, k3);
+        assert_ne!(k1, k3);
+    }
+
+    #[test]
+    fn retry_with_same_version_yields_same_key() {
+        let p = json!({"qty": 5});
+        assert_eq!(
+            idempotency_key("PO-1", "sys_b", "upsert", Some("7"), &p),
+            idempotency_key("PO-1", "sys_b", "upsert", Some("7"), &p)
+        );
+    }
+
+    #[test]
+    fn different_target_system_changes_key() {
+        let p = json!({"qty": 5});
+        assert_ne!(
+            idempotency_key("PO-1", "sys_a", "upsert", None, &p),
+            idempotency_key("PO-1", "sys_b", "upsert", None, &p)
+        );
+    }
+
+    #[test]
+    fn absent_and_empty_expected_version_differ() {
+        let p = json!({});
+        assert_ne!(
+            idempotency_key("PO-1", "sys_b", "upsert", None, &p),
+            idempotency_key("PO-1", "sys_b", "upsert", Some(""), &p)
+        );
     }
 
     proptest! {
         #[test]
         fn same_inputs_same_key(id in "[A-Z0-9-]{1,16}", op in "[a-z]{3,10}", n in prop::num::i64::ANY) {
             let p = json!({"n": n});
-            let k1 = idempotency_key(&id, &op, &p);
-            let k2 = idempotency_key(&id, &op, &p);
+            let k1 = idempotency_key(&id, "sys_b", &op, None, &p);
+            let k2 = idempotency_key(&id, "sys_b", &op, None, &p);
             prop_assert_eq!(k1, k2);
         }
 
@@ -147,8 +188,8 @@ mod tests {
             prop_assume!(id1 != id2);
             let p = json!({});
             prop_assert_ne!(
-                idempotency_key(&id1, &op, &p),
-                idempotency_key(&id2, &op, &p)
+                idempotency_key(&id1, "sys_b", &op, None, &p),
+                idempotency_key(&id2, "sys_b", &op, None, &p)
             );
         }
     }

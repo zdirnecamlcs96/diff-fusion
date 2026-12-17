@@ -12,7 +12,9 @@ import type { JsonValue } from "../../src/domain/types.js";
 
 type Vector = {
   canonicalId: string;
+  targetSystem: string;
   operation: string;
+  expectVersion: string | null;
   payload: JsonValue;
   canonicalPayloadJson: string;
   expectedHex: string;
@@ -61,7 +63,13 @@ describe("kernel wrapper", () => {
   it("matches every golden idempotency vector", () => {
     for (const v of vectors) {
       expect(
-        kernelIdempotencyKeyHex(v.canonicalId, v.operation, v.payload),
+        kernelIdempotencyKeyHex(
+          v.canonicalId,
+          v.targetSystem,
+          v.operation,
+          v.expectVersion ?? undefined,
+          v.payload,
+        ),
       ).toBe(v.expectedHex);
     }
   });
