@@ -25,6 +25,7 @@ import {
 } from "../../src/ports/system.js";
 import { PolicyMap } from "../../src/application/policy/index.js";
 import { Additive } from "../../src/application/policy/additive.js";
+import { Append } from "../../src/application/policy/append.js";
 import { OwnedBy } from "../../src/application/policy/ownedBy.js";
 import { Orchestrator } from "../../src/application/orchestrator.js";
 
@@ -206,5 +207,124 @@ describe("replay_after_partial_failure_converges_b", () => {
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
     expect(anc?.canonical).toEqual({ price: 15 });
     expect(anc?.updatedAtMs).toBe(NOW + 1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Plan § 1.1 — double-apply after a partial push failure.
+//
+// These FAIL on the single-ancestor orchestrator (the retry re-applies the
+// already-merged delta), so they are marked `it.fails`. § 1.2 fixes them;
+// remove `.fails` then.
+// ---------------------------------------------------------------------------
+
+/** Upsert lands on `inner`, but the first call reports a timeout. */
+class LostResponseAdapter implements SystemPort {
+  private loseNext = true;
+
+  constructor(private readonly inner: TestMemoryAdapter) {}
+
+  systemType(): string {
+    return this.inner.systemType();
+  }
+  async fetch(entityType: string, ext: ExternalRef) {
+    return this.inner.fetch(entityType, ext);
+  }
+  async findByCanonicalId(entityType: string, canonicalId: string) {
+    return this.inner.findByCanonicalId(entityType, canonicalId);
+  }
+  async upsert(
+    entityType: string,
+    canonicalId: string,
+    canonical: JsonValue,
+    expectVersion: string | undefined,
+    idempotencyKey: Uint8Array,
+  ): Promise<ExternalRef> {
+    const ref = await this.inner.upsert(
+      entityType,
+      canonicalId,
+      canonical,
+      expectVersion,
+      idempotencyKey,
+    );
+    if (this.loseNext) {
+      this.loseNext = false;
+      throw SyncError.transient("LostResponseAdapter: timeout after write landed");
+    }
+    return ref;
+  }
+}
+
+async function seededAncestor(canonical: JsonValue): Promise<InMemoryAncestorStore> {
+  const ancestor = new InMemoryAncestorStore();
+  await ancestor.put(new AncestorKey(ENTITY, ID), new AncestorEntry(canonical, NOW - 1));
+  return ancestor;
+}
+
+describe("plan § 1.1: retry after partial push failure", () => {
+  it.fails("Additive: ancestor 10, A 12, B 13 — both sides end at 15", async () => {
+    const innerA = new TestMemoryAdapter("sys_a");
+    const innerB = new TestMemoryAdapter("sys_b");
+    innerA.seed(ENTITY, ID, { qty: 12 });
+    innerB.seed(ENTITY, ID, { qty: 13 });
+    const sideB = new FailingUpsertAdapter(innerB);
+    const orch = new Orchestrator(
+      innerA,
+      sideB,
+      await seededAncestor({ qty: 10 }),
+      new PolicyMap().with("qty", new Additive()),
+      new InMemoryEscalationQueue(),
+    );
+
+    await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(SyncError);
+    sideB.allowUpsert();
+    await orch.runCycleAt(ENTITY, ID, NOW + 1);
+
+    expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 15 });
+    expect(await viewOf(innerB, ENTITY, ID)).toEqual({ qty: 15 });
+  });
+
+  it.fails("Append: A adds a1, B adds b1 — each item exactly once", async () => {
+    const innerA = new TestMemoryAdapter("sys_a");
+    const innerB = new TestMemoryAdapter("sys_b");
+    innerA.seed(ENTITY, ID, { notes: ["x", "a1"] });
+    innerB.seed(ENTITY, ID, { notes: ["x", "b1"] });
+    const sideB = new FailingUpsertAdapter(innerB);
+    const orch = new Orchestrator(
+      innerA,
+      sideB,
+      await seededAncestor({ notes: ["x"] }),
+      new PolicyMap().with("notes", new Append()),
+      new InMemoryEscalationQueue(),
+    );
+
+    await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(SyncError);
+    sideB.allowUpsert();
+    await orch.runCycleAt(ENTITY, ID, NOW + 1);
+
+    const expected = { notes: ["x", "a1", "b1"] };
+    expect(await viewOf(innerA, ENTITY, ID)).toEqual(expected);
+    expect(await viewOf(innerB, ENTITY, ID)).toEqual(expected);
+  });
+
+  it.fails("lost response: B's landed write is not counted as a user change", async () => {
+    const innerA = new TestMemoryAdapter("sys_a");
+    const innerB = new TestMemoryAdapter("sys_b");
+    innerA.seed(ENTITY, ID, { qty: 12 });
+    innerB.seed(ENTITY, ID, { qty: 13 });
+    const orch = new Orchestrator(
+      innerA,
+      new LostResponseAdapter(innerB),
+      await seededAncestor({ qty: 10 }),
+      new PolicyMap().with("qty", new Additive()),
+      new InMemoryEscalationQueue(),
+    );
+
+    await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(SyncError);
+    expect(await viewOf(innerB, ENTITY, ID)).toEqual({ qty: 15 });
+
+    await orch.runCycleAt(ENTITY, ID, NOW + 1);
+    expect(await viewOf(innerA, ENTITY, ID)).toEqual({ qty: 15 });
+    expect(await viewOf(innerB, ENTITY, ID)).toEqual({ qty: 15 });
   });
 });

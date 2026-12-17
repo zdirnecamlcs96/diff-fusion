@@ -279,3 +279,163 @@ async fn replay_after_partial_failure_converges_b() {
     assert_eq!(anc.canonical, json!({"price": 15}));
     assert_eq!(anc.updated_at_ms, NOW + 1);
 }
+
+// ---------------------------------------------------------------------------
+// Plan § 1.1 — double-apply after a partial push failure.
+//
+// These tests FAIL on the single-ancestor orchestrator: the ancestor stays
+// frozen after B's push fails, so the retry re-applies A's already-merged
+// delta. They pass once § 1.2 (per-side sync state) lands.
+// ---------------------------------------------------------------------------
+
+/// Upsert passes through to `inner` (the write lands) but the first call
+/// reports a timeout — a lost response.
+#[derive(Clone)]
+struct LostResponseAdapter {
+    inner: TestMemoryAdapter,
+    lose_next: Arc<Mutex<bool>>,
+}
+
+#[async_trait]
+impl SystemPort for LostResponseAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &ExternalRef,
+    ) -> Result<(Value, ExternalRef), SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<ExternalRef>, SyncError> {
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        canonical: &Value,
+        expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<ExternalRef, SyncError> {
+        let r = self
+            .inner
+            .upsert(entity_type, canonical_id, canonical, expect_version, idempotency_key)
+            .await?;
+        let mut lose = self.lose_next.lock().unwrap();
+        if *lose {
+            *lose = false;
+            return Err(SyncError::transient("LostResponseAdapter: timeout after write landed"));
+        }
+        Ok(r)
+    }
+}
+
+async fn view(side: &TestMemoryAdapter) -> Value {
+    let r = side.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+    side.fetch(ENTITY, &r).await.unwrap().0
+}
+
+fn qty(v: &Value) -> f64 {
+    v["qty"].as_f64().expect("qty is a number")
+}
+
+fn seeded_ancestor(canonical: Value) -> Arc<InMemoryAncestorStore> {
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .put(AncestorKey::new(ENTITY, ID), AncestorEntry::new(canonical, NOW - 1))
+        .unwrap();
+    ancestor
+}
+
+#[tokio::test]
+#[should_panic(expected = "assertion `left == right` failed")] // plan § 1.1: fixed by § 1.2; remove then
+async fn additive_retry_after_partial_failure_does_not_double_apply() {
+    // ancestor 10, A 12 (+2), B 13 (+3). Push to A succeeds, push to B
+    // fails. Allow B, run again. Both sides end at 15, not 18.
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let inner_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"qty": 12}));
+    inner_b.seed(ENTITY, ID, json!({"qty": 13}));
+    let side_b = FailingUpsertAdapter::new(inner_b.clone());
+
+    let orch = Orchestrator::new(
+        inner_a.clone(),
+        side_b.clone(),
+        seeded_ancestor(json!({"qty": 10})) as Arc<dyn AncestorStore>,
+        PolicyMap::new().with("qty", Box::new(diff_fusion::application::policy::Additive)),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
+    side_b.allow_upsert();
+    orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+
+    assert_eq!(qty(&view(&inner_a).await), 15.0, "A");
+    assert_eq!(qty(&view(&inner_b).await), 15.0, "B");
+}
+
+#[tokio::test]
+#[should_panic(expected = "assertion `left == right` failed")] // plan § 1.1: fixed by § 1.2; remove then
+async fn append_retry_after_partial_failure_keeps_each_item_once() {
+    // ancestor [x], A adds a1, B adds b1. Push to B fails, then retry.
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let inner_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"notes": ["x", "a1"]}));
+    inner_b.seed(ENTITY, ID, json!({"notes": ["x", "b1"]}));
+    let side_b = FailingUpsertAdapter::new(inner_b.clone());
+
+    let orch = Orchestrator::new(
+        inner_a.clone(),
+        side_b.clone(),
+        seeded_ancestor(json!({"notes": ["x"]})) as Arc<dyn AncestorStore>,
+        PolicyMap::new().with("notes", Box::new(diff_fusion::application::policy::Append)),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
+    side_b.allow_upsert();
+    orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+
+    let expected = json!({"notes": ["x", "a1", "b1"]});
+    assert_eq!(view(&inner_a).await, expected, "A");
+    assert_eq!(view(&inner_b).await, expected, "B");
+}
+
+#[tokio::test]
+#[should_panic(expected = "assertion `left == right` failed")] // plan § 1.1: fixed by § 1.2; remove then
+async fn lost_response_is_not_counted_as_a_user_change() {
+    // ancestor 10, A 12, B 13. The push to B lands, but B reports a
+    // timeout. The next cycle must not read B's 15 as a user change.
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let inner_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"qty": 12}));
+    inner_b.seed(ENTITY, ID, json!({"qty": 13}));
+    let side_b = LostResponseAdapter {
+        inner: inner_b.clone(),
+        lose_next: Arc::new(Mutex::new(true)),
+    };
+
+    let orch = Orchestrator::new(
+        inner_a.clone(),
+        side_b,
+        seeded_ancestor(json!({"qty": 10})) as Arc<dyn AncestorStore>,
+        PolicyMap::new().with("qty", Box::new(diff_fusion::application::policy::Additive)),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    );
+
+    assert!(orch.run_cycle_at(ENTITY, ID, NOW).await.is_err());
+    assert_eq!(qty(&view(&inner_b).await), 15.0, "B's write landed");
+
+    orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+    assert_eq!(qty(&view(&inner_a).await), 15.0, "A");
+    assert_eq!(qty(&view(&inner_b).await), 15.0, "B");
+}
