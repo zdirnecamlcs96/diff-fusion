@@ -14,10 +14,17 @@
  */
 
 import {
-  type SyncState,
   type AncestorKey,
   type AncestorStore,
   AncestorStoreConflict,
+  type CasEntry,
+  type Checkpoint,
+  type CasResult,
+  type Fence,
+  fenceOk,
+  LeaseLost,
+  type LeaseRow,
+  type SyncState,
 } from "../ports/ancestor.js";
 
 export class InMemoryAncestorStore implements AncestorStore {
@@ -25,6 +32,8 @@ export class InMemoryAncestorStore implements AncestorStore {
   // distinct `(a, "b\0c")` / `(a\0b, "c")` pairs from colliding — neither
   // entity types nor canonical ids are expected to contain control chars.
   private readonly entries = new Map<string, SyncState>();
+  private readonly leases = new Map<string, LeaseRow>();
+  private readonly checkpoints = new Map<string, Checkpoint>();
 
   // Copies in and out, like a real store: a caller mutating a state it got
   // or put must not change what is stored.
@@ -50,6 +59,54 @@ export class InMemoryAncestorStore implements AncestorStore {
     const actual = this.entries.get(composite(key))?.seq;
     if (actual !== expectedSeq) throw new AncestorStoreConflict(expectedSeq, actual);
     this.entries.set(composite(key), state.clone());
+  }
+
+  async getMany(keys: readonly AncestorKey[]): Promise<(SyncState | undefined)[]> {
+    return keys.map((k) => this.entries.get(composite(k))?.clone());
+  }
+
+  // No await inside: the fence check and every write are atomic.
+  async compareAndPutMany(entries: readonly CasEntry[], fence?: Fence): Promise<CasResult[]> {
+    if (fence !== undefined && !fenceOk(this.leases.get(fence.name), fence)) {
+      return entries.map(() => ({ ok: false, error: new LeaseLost(fence.name) }));
+    }
+    return entries.map(({ key, expectedSeq, state }): CasResult => {
+      const actual = this.entries.get(composite(key))?.seq;
+      if (actual !== expectedSeq) {
+        return { ok: false, error: new AncestorStoreConflict(expectedSeq, actual) };
+      }
+      this.entries.set(composite(key), state.clone());
+      return { ok: true };
+    });
+  }
+
+  async acquireLease(name: string, ttlMs: number, nowMs: number): Promise<number | undefined> {
+    const row = this.leases.get(name);
+    if (row !== undefined && row.expiresAtMs > nowMs) return undefined;
+    const token = (row?.token ?? 0) + 1;
+    this.leases.set(name, { token, expiresAtMs: nowMs + ttlMs });
+    return token;
+  }
+
+  async renewLease(name: string, token: number, ttlMs: number, nowMs: number): Promise<boolean> {
+    const row = this.leases.get(name);
+    if (!fenceOk(row, { name, token, nowMs })) return false;
+    this.leases.set(name, { token, expiresAtMs: nowMs + ttlMs });
+    return true;
+  }
+
+  async getCheckpoint(name: string): Promise<Checkpoint | undefined> {
+    return structuredClone(this.checkpoints.get(name));
+  }
+
+  async putCheckpoint(name: string, checkpoint: Checkpoint, fence: Fence): Promise<void> {
+    if (!fenceOk(this.leases.get(fence.name), fence)) throw new LeaseLost(fence.name);
+    this.checkpoints.set(name, structuredClone(checkpoint));
+  }
+
+  async releaseLease(name: string, token: number): Promise<void> {
+    const row = this.leases.get(name);
+    if (row?.token === token) this.leases.set(name, { token, expiresAtMs: 0 });
   }
 }
 

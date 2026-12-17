@@ -26,7 +26,7 @@ describe("batch store rules (plan 6.2)", () => {
   });
   it("filesystem store: getMany / compareAndPutMany positional, leases fence", async () => {
     await assertBatchStoreContract(
-      new FilesystemAncestorStore(await mkdtemp(join(tmpdir(), "df-batch-"))),
+      await FilesystemAncestorStore.open(await mkdtemp(join(tmpdir(), "df-batch-"))),
     );
   });
 });

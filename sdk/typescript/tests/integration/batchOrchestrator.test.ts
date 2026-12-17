@@ -90,13 +90,13 @@ describe("BatchOrchestrator (plan 3.5)", () => {
     const [a0, b0] = [w.a.apiCalls(), w.b.apiCalls()];
 
     const report = await new BatchOrchestrator(w.config).runBatch(ET, { kind: "ChangedSince" });
+    const [ca, cb] = [w.a.apiCalls() - a0, w.b.apiCalls() - b0];
 
     expect(report.failed).toEqual([]);
     expect(report.synced).toBe(touched.length);
     await expectConverged(w, touched);
     // Overlapping qty edits merged additively.
     expect(await doc(w.a, id(0))).toEqual({ qty: 3, price: 2, note: "y" });
-    const [ca, cb] = [w.a.apiCalls() - a0, w.b.apiCalls() - b0];
     expect(report.apiCalls).toEqual({ a: ca, b: cb });
     expect(ca / w.n).toBeLessThan(0.2);
     expect(cb / w.n).toBeLessThan(0.2);

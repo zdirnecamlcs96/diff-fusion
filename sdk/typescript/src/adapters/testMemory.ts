@@ -180,6 +180,11 @@ export class TestMemoryAdapter implements BatchSystemPort {
     for (const id of canonicalIds) this.failingUpserts.add(id);
   }
 
+  /** Undo `failUpsertsFor`. */
+  clearInjectedFailures(): void {
+    this.failingUpserts.clear();
+  }
+
   /** Simulated API calls so far. */
   apiCalls(): number {
     return this.calls;

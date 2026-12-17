@@ -206,6 +206,22 @@ Unresolved conflicts go to the `EscalationQueue`, one item per path, deduplicate
 
 **Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, targetSystem, operation, expectVersion, canonical-JSON payload)`. Retries of one write produce the same key, and every new write gets a new key because the expected version moves (so an X → Y → X flip is never dropped as a duplicate), so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
 
+## Batch runs
+
+`BatchOrchestrator` (`src/application/batchOrchestrator.ts`) syncs many records per run, with a lease per entity type, chunked `upsertMany`, rate limiting and retries:
+
+```ts
+const report = await new BatchOrchestrator({
+  sideA, sideB,            // BatchSystemPort (wrap a SystemPort in `Batched`)
+  store,                   // InMemoryAncestorStore or FilesystemAncestorStore
+  policies: { fields: { qty: { kind: "additive" } } },
+  rateLimits: { erp: { requestsPerSecond: 10, burst: 10 } },
+}).runBatch("purchase_order", { kind: "ChangedSince" });
+// { lease, seen, noop, synced, escalated, failed, apiCalls: { a, b }, durationMs }
+```
+
+Records missing on one side are reported as failed until create and link ship (plan § 3.3). See `docs/concepts.md` "Batch runs".
+
 ## API reference (key exports)
 
 From `diff-fusion`:

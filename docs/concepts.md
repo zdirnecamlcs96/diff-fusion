@@ -147,6 +147,50 @@ The key is a 32-byte BLAKE3 hash. Every `SystemPort::upsert` also takes an
 orchestrator's assertion about the version it last observed. A mismatch
 signals another actor moved first.
 
+## Batch runs
+
+`BatchOrchestrator.runBatch(entityType, input)` (TypeScript; plan § 3)
+syncs many records per run. `input` is `{ kind: "ChangedSince" }`, which
+uses the stored cursors, or `{ kind: "Ids", ids }`.
+
+1. **Lease.** The run takes the lease `batch:<entityType>` from the store.
+   If another runner holds it, the run returns `lease: "Held"` and does
+   nothing. Every store write carries the lease's fencing token. A write
+   with an expired or superseded token is refused (`LeaseLost`). This is
+   model-checked in `spec/tla/BatchLease.tla`.
+2. **Collect.** Each side's changes are listed page by page. Records the
+   last run left unfinished are added. Records that one side did not list
+   are read with `findManyByCanonicalId` and `fetchMany`. Then the sync
+   states are read with `getMany`.
+3. **Decide.** The run does the echo check, then calls `decide_batch` once
+   for each 1,000 records. It commits all decisions with one fenced
+   `compareAndPutMany`. A record that loses its compare-and-swap is retried
+   next run.
+4. **Apply.** The run sends `upsertMany` chunks of `maxBatchSize` records,
+   at most 4 chunks at a time on each side. Before each request it calls
+   the `RateLimiter` (default `TokenBucketRateLimiter`, configured per
+   system). A `RateLimited` or transient error is retried with exponential
+   backoff and jitter: 3 attempts, base 500 ms, cap 30 s, and at least the
+   vendor's retry-after.
+5. **Confirm.** For each write that succeeded, the base becomes the saved
+   value and the pending write is removed (fenced compare-and-swap). A
+   failed write stays pending.
+6. **Checkpoint.** The run saves the cursors and the ids it did not
+   finish. A run that crashes saves nothing, so the next run lists the same
+   changes again and finishes the pending writes once.
+
+`BatchReport` gives `seen`, `noop`, `synced`, `escalated`, `failed` (ids),
+`apiCalls` per side and `durationMs`.
+
+Limits in this version:
+- A record missing on one side is reported as failed. Create, link and
+  delete come with plan § 3.3.
+- Unresolved conflicts block the record and are counted in `escalated`.
+  They are not written to the escalation queue.
+- The lease makes the batch runner the only writer of its entity type's
+  sync states. Do not run single-record `Orchestrator` cycles on the same
+  entity type at the same time.
+
 ## Escalation queue
 
 Anything a policy can't decide — or explicitly rejects — routes to the

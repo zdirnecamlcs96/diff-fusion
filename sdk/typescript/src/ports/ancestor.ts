@@ -19,6 +19,7 @@
  * and changing the interface later would ripple through every call site.
  */
 
+import type { Cursor } from "./batchSystem.js";
 import type { JsonValue } from "../domain/types.js";
 
 /**
@@ -175,6 +176,46 @@ export class AncestorStoreConflict extends AncestorStoreError {
  * - be safe to call from a single orchestrator cycle serially; no cross-cycle
  *   concurrency guarantees required at this layer
  */
+/**
+ * A batch runner's proof that it holds the lease `name` (plan § 3.4). A
+ * commit with a fence succeeds only while that lease is live and its token
+ * is still `token` (spec/tla/BatchLease.tla, `FenceCheck = "Current"`).
+ */
+export interface Fence {
+  readonly name: string;
+  readonly token: number;
+  /** The caller's clock, to judge whether the lease has expired. */
+  readonly nowMs: number;
+}
+
+/**
+ * Where a batch run resumes (plan § 3.1 step 6): each side's listing
+ * cursor, and the records the last run left pending or failed.
+ */
+export interface Checkpoint {
+  readonly a: Cursor | undefined;
+  readonly b: Cursor | undefined;
+  readonly retry: readonly string[];
+}
+
+/** One write of `compareAndPutMany`. */
+export interface CasEntry {
+  readonly key: AncestorKey;
+  readonly expectedSeq: number | undefined;
+  readonly state: SyncState;
+}
+
+/** The fence did not match the live lease: the runner lost its lease. */
+export class LeaseLost extends Error {
+  override readonly name = "LeaseLost";
+  constructor(lease: string) {
+    super(`lease '${lease}' is no longer held by this runner`);
+  }
+}
+
+/** Per-entry result of `compareAndPutMany`, in input order. */
+export type CasResult = { ok: true } | { ok: false; error: AncestorStoreConflict | LeaseLost };
+
 export interface AncestorStore {
   get(key: AncestorKey): Promise<SyncState | undefined>;
   /**
@@ -185,4 +226,40 @@ export interface AncestorStore {
    * § 1.3). The store does not change `state.seq`; the caller sets it.
    */
   compareAndPut(key: AncestorKey, expectedSeq: number | undefined, state: SyncState): Promise<void>;
+
+  // ---- Batch (plan § 3.1, § 3.4). Optional; the batch orchestrator
+  // requires them. ----
+
+  /** One result per key, in order. */
+  getMany?(keys: readonly AncestorKey[]): Promise<(SyncState | undefined)[]>;
+  /**
+   * `compareAndPut` for each entry; one result per entry, in order. With a
+   * `fence`, every entry fails with `LeaseLost` unless the fence's lease is
+   * live and its token is current.
+   */
+  compareAndPutMany?(entries: readonly CasEntry[], fence?: Fence): Promise<CasResult[]>;
+  /**
+   * Take the lease `name` if it is free or expired. Returns a fencing token
+   * that increases with every grant, or `undefined` while another runner
+   * holds it.
+   */
+  acquireLease?(name: string, ttlMs: number, nowMs: number): Promise<number | undefined>;
+  /** Extend the lease if `token` still holds it; `false` if it was lost. */
+  renewLease?(name: string, token: number, ttlMs: number, nowMs: number): Promise<boolean>;
+  /** Give the lease up early if `token` still holds it. */
+  releaseLease?(name: string, token: number): Promise<void>;
+  getCheckpoint?(name: string): Promise<Checkpoint | undefined>;
+  /** Save the checkpoint; throws `LeaseLost` unless `fence` is current. */
+  putCheckpoint?(name: string, checkpoint: Checkpoint, fence: Fence): Promise<void>;
+}
+
+/** A store's lease row (spec/tla/BatchLease.tla: `lease`). */
+export interface LeaseRow {
+  token: number;
+  expiresAtMs: number;
+}
+
+/** Whether `fence` matches the live lease `row`. */
+export function fenceOk(row: LeaseRow | undefined, fence: Fence): boolean {
+  return row !== undefined && row.token === fence.token && row.expiresAtMs > fence.nowMs;
 }

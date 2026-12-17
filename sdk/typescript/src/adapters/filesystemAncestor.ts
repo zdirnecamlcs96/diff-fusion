@@ -59,9 +59,27 @@ import {
   AncestorStoreConflict,
   AncestorStoreError,
   type AncestorStore,
+  type CasEntry,
+  type Checkpoint,
+  type CasResult,
+  type Fence,
+  fenceOk,
+  LeaseLost,
+  type LeaseRow,
   type Pending,
   SyncState,
 } from "../ports/ancestor.js";
+
+// On disk: `{"token":N,"expires_at_ms":N}` (snake_case, like the state files).
+const cursorSchema = z
+  .object({ opaque: z.string(), read_started_at_ms: z.number() })
+  .nullable()
+  .transform((c) => (c === null ? undefined : { opaque: c.opaque, readStartedAtMs: c.read_started_at_ms }));
+const checkpointSchema = z.object({ a: cursorSchema, b: cursorSchema, retry: z.array(z.string()) });
+
+const leaseRowSchema = z
+  .object({ token: z.number(), expires_at_ms: z.number() })
+  .transform((r): LeaseRow => ({ token: r.token, expiresAtMs: r.expires_at_ms }));
 
 export class FilesystemAncestorStore implements AncestorStore {
   private readonly root: string;
@@ -114,6 +132,116 @@ export class FilesystemAncestorStore implements AncestorStore {
       const actual = (await this.get(key))?.seq;
       if (actual !== expectedSeq) throw new AncestorStoreConflict(expectedSeq, actual);
       await writeAtomic(path, toOnDisk(key.entityType, key.canonicalId, state));
+    } finally {
+      await release();
+    }
+  }
+
+  async getMany(keys: readonly AncestorKey[]): Promise<(SyncState | undefined)[]> {
+    return Promise.all(keys.map((k) => this.get(k)));
+  }
+
+  /**
+   * With a fence, the lease file stays locked for the whole batch, so the
+   * lease cannot change hands between the fence check and the writes.
+   */
+  async compareAndPutMany(entries: readonly CasEntry[], fence?: Fence): Promise<CasResult[]> {
+    const run = async (): Promise<CasResult[]> => {
+      const out: CasResult[] = [];
+      for (const { key, expectedSeq, state } of entries) {
+        try {
+          await this.compareAndPut(key, expectedSeq, state);
+          out.push({ ok: true });
+        } catch (e) {
+          if (!(e instanceof AncestorStoreConflict)) throw e;
+          out.push({ ok: false, error: e });
+        }
+      }
+      return out;
+    };
+    if (fence === undefined) return run();
+    return this.withLease(fence.name, async (row) =>
+      fenceOk(row, fence)
+        ? [await run(), row]
+        : [entries.map(() => ({ ok: false, error: new LeaseLost(fence.name) })), row],
+    );
+  }
+
+  async acquireLease(name: string, ttlMs: number, nowMs: number): Promise<number | undefined> {
+    return this.withLease(name, async (row) => {
+      if (row !== undefined && row.expiresAtMs > nowMs) return [undefined, row];
+      const token = (row?.token ?? 0) + 1;
+      return [token, { token, expiresAtMs: nowMs + ttlMs }];
+    });
+  }
+
+  async renewLease(name: string, token: number, ttlMs: number, nowMs: number): Promise<boolean> {
+    return this.withLease(name, async (row) =>
+      fenceOk(row, { name, token, nowMs })
+        ? [true, { token, expiresAtMs: nowMs + ttlMs }]
+        : [false, row],
+    );
+  }
+
+  async releaseLease(name: string, token: number): Promise<void> {
+    await this.withLease(name, async (row) => [
+      undefined,
+      row?.token === token ? { token, expiresAtMs: 0 } : row,
+    ]);
+  }
+
+  /** `<root>/__checkpoints/<name>.json`, written under the fence's lease lock. */
+  async getCheckpoint(name: string): Promise<Checkpoint | undefined> {
+    try {
+      return checkpointSchema.parse(
+        JSON.parse((await readFile(this.checkpointPath(name))).toString("utf8")),
+      );
+    } catch (e) {
+      if (isNotFound(e)) return undefined;
+      throw wrapIo(e);
+    }
+  }
+
+  async putCheckpoint(name: string, checkpoint: Checkpoint, fence: Fence): Promise<void> {
+    const path = this.checkpointPath(name);
+    await ensureParent(path);
+    await this.withLease(fence.name, async (row) => {
+      if (!fenceOk(row, fence)) throw new LeaseLost(fence.name);
+      const cursor = (c: Checkpoint["a"]) =>
+        c === undefined ? null : { opaque: c.opaque, read_started_at_ms: c.readStartedAtMs };
+      await writeAtomic(path, {
+        a: cursor(checkpoint.a),
+        b: cursor(checkpoint.b),
+        retry: checkpoint.retry,
+      });
+      return [undefined, row];
+    });
+  }
+
+  private checkpointPath(name: string): string {
+    return join(this.root, "__checkpoints", `${sanitize(name)}.json`);
+  }
+
+  /** Lease rows live in `<root>/__leases/<name>.json`, under its lock. */
+  private async withLease<T>(
+    name: string,
+    f: (row: LeaseRow | undefined) => Promise<[T, LeaseRow | undefined]>,
+  ): Promise<T> {
+    const path = join(this.root, "__leases", `${sanitize(name)}.json`);
+    await ensureParent(path);
+    const release = await acquireLock(path);
+    try {
+      let row: LeaseRow | undefined;
+      try {
+        row = leaseRowSchema.parse(JSON.parse((await readFile(path)).toString("utf8")));
+      } catch (e) {
+        if (!isNotFound(e)) throw wrapIo(e);
+      }
+      const [out, next] = await f(row);
+      if (next !== undefined && next !== row) {
+        await writeAtomic(path, { token: next.token, expires_at_ms: next.expiresAtMs });
+      }
+      return out;
     } finally {
       await release();
     }

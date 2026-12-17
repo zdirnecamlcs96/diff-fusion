@@ -331,6 +331,19 @@ in both orchestrators is tagged `// TLA+: <Action>`.
 
 ---
 
+### Batch runs (plan § 3)
+
+`application/batchOrchestrator.ts` runs the same per-record rules over many
+records: lease → collect → echo check → `decide_batch` → one fenced
+`compareAndPutMany` → chunked `upsertMany` → fenced confirm → checkpoint.
+Each step carries a `// TLA+:` comment naming its action in
+`SyncCycle.tla` or `BatchLease.tla`. The store gains `getMany`,
+`compareAndPutMany(entries, fence)`, the lease methods
+(`acquireLease`/`renewLease`/`releaseLease`, increasing fencing tokens) and
+checkpoints. All of them are checked by `assertBatchStoreContract`.
+`RateLimiter` is a port; `TokenBucketRateLimiter` is the default. The Rust
+port follows in PR 14.
+
 ## § 05 — Data flow · three-way diff
 
 `diff::three_way_diff(ancestor, a, b)` produces a `Changelog` where every

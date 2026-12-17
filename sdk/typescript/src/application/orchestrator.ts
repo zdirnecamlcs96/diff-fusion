@@ -551,7 +551,7 @@ export class Orchestrator {
  * The write a side needs: the full merged value (field-level patches come
  * with plan § 1.6), asserting the version just read.
  */
-function newPending(
+export function newPending(
   side: SystemPort,
   canonicalId: string,
   merged: JsonValue,
@@ -575,8 +575,8 @@ function newPending(
  *   write asserted: it may still land, keep it;
  * - otherwise it can never land: drop it.
  */
-async function echoCheck(
-  side: SystemPort,
+export async function echoCheck(
+  side: Pick<SystemPort, "wasApplied" | "normalize">,
   entityType: string,
   canonicalId: string,
   view: JsonValue,
@@ -613,7 +613,7 @@ function keepBlocked(into: JsonValue, from: JsonValue, blocked: readonly string[
  * Equality as the diff sees it (kernel `compare_json`), so a side the diff
  * considers unchanged is not pushed again. Mirrors Rust `same`.
  */
-function same(x: JsonValue, y: JsonValue): boolean {
+export function same(x: JsonValue, y: JsonValue): boolean {
   return kernelCompareJson(x, y).length === 0;
 }
 
@@ -621,7 +621,7 @@ function same(x: JsonValue, y: JsonValue): boolean {
  * What to send a side (plan § 1.6): only the paths where it (as read) differs
  * from the decision, unless it wants whole documents or differs at the root.
  */
-function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): UpsertPayload {
+export function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): UpsertPayload {
   const changes = kernelCompareJson(view, value).map(
     ([path, [, next]]) => [path, next] as [string, JsonValue],
   );
@@ -632,12 +632,12 @@ function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): Upsert
 }
 
 /** The value `side` would save for `value` (plan § 1.4); identity by default. */
-function normalize(side: SystemPort, value: JsonValue): JsonValue {
+export function normalize(side: Pick<SystemPort, "normalize">, value: JsonValue): JsonValue {
   return side.normalize?.(value) ?? value;
 }
 
 /** "This cycle changes nothing": same decision, bases and pending writes. */
-function sameContent(old: SyncState, next: SyncState): boolean {
+export function sameContent(old: SyncState, next: SyncState): boolean {
   const pendingEq = (x: Pending[], y: Pending[]) =>
     x.length === y.length &&
     x.every(

@@ -15,6 +15,19 @@ Plan PRs 10–16 (batch sync).
 
 ### Added
 
+- **Batch orchestrator, TypeScript (plan 3.1, 3.2, 3.4).**
+  `BatchOrchestrator.runBatch(entityType, ChangedSince | Ids)` returns a
+  `BatchReport`. New `RateLimiter` port with a default
+  `TokenBucketRateLimiter`. Retries use exponential backoff with jitter.
+  Optional `AncestorStore` methods: `getMany`, `compareAndPutMany(entries,
+  fence?)`, `acquireLease` / `renewLease` / `releaseLease` (fencing
+  tokens, as in `spec/tla/BatchLease.tla`) and `getCheckpoint` /
+  `putCheckpoint`. Both bundled stores implement them, checked by the new
+  `assertBatchStoreContract`. The filesystem store keeps leases in
+  `__leases/` and checkpoints in `__checkpoints/`.
+  `TestMemoryAdapter.clearInjectedFailures()`. The Rust port comes in
+  PR 14.
+
 - **`decide_batch` (plan 4.1–4.3).** New pure
   `application::decide::{decide, decide_batch}` (in `application`, not
   `domain` as the plan says, because it uses the policy resolver). Wire

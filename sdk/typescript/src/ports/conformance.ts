@@ -26,6 +26,7 @@ import {
   AncestorKey,
   type AncestorStore,
   AncestorStoreConflict,
+  LeaseLost,
   SyncState,
 } from "./ancestor.js";
 import type { BatchSystemPort, Cursor, UpsertItem } from "./batchSystem.js";
@@ -286,4 +287,95 @@ export async function assertBatchPortContract(port: BatchSystemPort): Promise<vo
   if (!next.items.some((r) => r.extRef.externalId === changed.extRef.externalId)) {
     fail("B3: a record changed during the read is listed again");
   }
+}
+
+/**
+ * Batch store rules (plan § 6.2): `getMany` and `compareAndPutMany` are
+ * positional, lease tokens increase, and a stale fence is rejected
+ * (spec/tla/BatchLease.tla). Mirrors Rust `assert_batch_store_contract`.
+ */
+export async function assertBatchStoreContract(store: AncestorStore): Promise<void> {
+  const fail = (msg: string): never => {
+    throw new Error(`batch store contract: ${msg}`);
+  };
+  const { getMany, compareAndPutMany, acquireLease, renewLease, releaseLease } = store;
+  const { getCheckpoint, putCheckpoint } = store;
+  if (
+    !getMany ||
+    !compareAndPutMany ||
+    !acquireLease ||
+    !renewLease ||
+    !releaseLease ||
+    !getCheckpoint ||
+    !putCheckpoint
+  ) {
+    return fail("the store must implement getMany, compareAndPutMany, leases and checkpoints");
+  }
+  const k = (id: string) => new AncestorKey("batch_store_contract", id);
+  const st = (v: number, seq: number) => {
+    const s = new SyncState({ v }, 1);
+    s.seq = seq;
+    return s;
+  };
+  await store.compareAndPut(k("1"), undefined, st(1, 1));
+  await store.compareAndPut(k("2"), undefined, st(2, 1));
+
+  // S7: getMany is positional.
+  const got = await getMany.call(store, [k("2"), k("missing"), k("1")]);
+  if (got.length !== 3) fail("S7: one result per key");
+  if (JSON.stringify(got[0]?.agreed) !== '{"v":2}') fail("S7: position 0 is key 2");
+  if (got[1] !== undefined) fail("S7: a missing key is undefined");
+  if (JSON.stringify(got[2]?.agreed) !== '{"v":1}') fail("S7: position 2 is key 1");
+
+  // S8: compareAndPutMany is positional; one conflict fails alone.
+  const res = await compareAndPutMany.call(store, [
+    { key: k("3"), expectedSeq: undefined, state: st(3, 1) },
+    { key: k("1"), expectedSeq: 7, state: st(9, 8) },
+    { key: k("2"), expectedSeq: 1, state: st(4, 2) },
+  ]);
+  if (res.length !== 3) fail("S8: one result per entry");
+  if (!res[0]!.ok || !res[2]!.ok) fail("S8: the other entries are written");
+  const r1 = res[1]!;
+  if (r1.ok || !(r1.error instanceof AncestorStoreConflict)) fail("S8: the stale entry conflicts alone");
+  if ((await store.get(k("1")))?.seq !== 1) fail("S8: the stale entry wrote nothing");
+
+  // S9: leases. Tokens increase; only the current, live token commits.
+  const t1 = (await acquireLease.call(store, "L", 1000, 0)) ?? fail("S9: a free lease is granted");
+  if ((await acquireLease.call(store, "L", 1000, 10)) !== undefined) fail("S9: a held lease is refused");
+  const fenced = await compareAndPutMany.call(
+    store,
+    [{ key: k("4"), expectedSeq: undefined, state: st(4, 1) }],
+    { name: "L", token: t1, nowMs: 20 },
+  );
+  if (!fenced[0]!.ok) fail("S9: the holder commits");
+  if (!(await renewLease.call(store, "L", t1, 1000, 500))) fail("S9: the holder renews");
+  const t2 = (await acquireLease.call(store, "L", 1000, 2000)) ?? fail("S9: an expired lease is granted");
+  if (t2 <= t1) fail("S9: fencing tokens increase");
+  const stale = await compareAndPutMany.call(
+    store,
+    [{ key: k("5"), expectedSeq: undefined, state: st(5, 1) }],
+    { name: "L", token: t1, nowMs: 2001 },
+  );
+  const s0 = stale[0]!;
+  if (s0.ok || !(s0.error instanceof LeaseLost)) fail("S9: a stale token is rejected");
+  if ((await store.get(k("5"))) !== undefined) fail("S9: a stale token writes nothing");
+  if (await renewLease.call(store, "L", t1, 1000, 2002)) fail("S9: a stale token cannot renew");
+  await releaseLease.call(store, "L", t2);
+  const t3 = (await acquireLease.call(store, "L", 1000, 2003)) ?? fail("S9: a released lease is granted");
+  if (t3 <= t2) fail("S9: tokens keep increasing after a release");
+
+  // S10: checkpoints round-trip, and only the lease holder saves one.
+  const point = { a: { opaque: "x:1", readStartedAtMs: 5 }, b: undefined, retry: ["r1"] };
+  if ((await getCheckpoint.call(store, "C")) !== undefined) fail("S10: no checkpoint yet");
+  await putCheckpoint.call(store, "C", point, { name: "L", token: t3, nowMs: 2004 });
+  if (JSON.stringify(await getCheckpoint.call(store, "C")) !== JSON.stringify(point)) {
+    fail("S10: the checkpoint round-trips");
+  }
+  let rejected = false;
+  try {
+    await putCheckpoint.call(store, "C", { ...point, retry: [] }, { name: "L", token: t2, nowMs: 2005 });
+  } catch (e) {
+    rejected = e instanceof LeaseLost;
+  }
+  if (!rejected) fail("S10: a stale token cannot save a checkpoint");
 }
