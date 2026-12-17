@@ -24,18 +24,41 @@
 //! `compare_and_put` (plan § 1.3) takes an exclusive `<file>.json.lock`
 //! (`O_EXCL`), re-reads `seq`, writes the temp file and renames it.
 //! **Single host only:** the lock is not reliable on network filesystems.
+//!
+//! [`Format`] (plan § 7) picks the encoding of new writes: JSON (default),
+//! or Amazon Ion text or binary (feature `ion`). File names keep `.json`
+//! whatever the format, and reads accept JSON and Ion files alike, so a
+//! store can change format without losing state; [`FilesystemAncestorStore::convert_files`]
+//! rewrites the existing files. [`FilesystemAncestorStore::with_cif_schema`]
+//! types a record's fields in Ion (decimals, timestamps, typed nulls).
 
 use crate::ports::ancestor::{
     AncestorKey, AncestorStore, AncestorStoreError, CasEntry, Checkpoint, Fence, LeaseRow,
     LegacyAncestorEntry, Link, LinkEntry, LinkStatus, SyncState, fence_ok,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// The encoding of the store's files (plan § 7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    #[default]
+    Json,
+    /// Amazon Ion text. Needs the `ion` feature.
+    IonText,
+    /// Amazon Ion binary. Needs the `ion` feature.
+    IonBinary,
+}
+
 pub struct FilesystemAncestorStore {
     root: PathBuf,
+    format: Format,
+    /// Entity type -> `cif_schema`, for typed Ion fields.
+    schemas: HashMap<String, Value>,
 }
 
 impl FilesystemAncestorStore {
@@ -43,7 +66,89 @@ impl FilesystemAncestorStore {
     pub fn open(root: impl AsRef<Path>) -> Result<Self, AncestorStoreError> {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(&root).map_err(io)?;
-        Ok(Self { root })
+        Ok(Self { root, format: Format::Json, schemas: HashMap::new() })
+    }
+
+    /// Write new files in `format`. Reads accept every format.
+    pub fn with_format(mut self, format: Format) -> Self {
+        self.format = format;
+        self
+    }
+
+    /// Type `entity_type`'s record fields in Ion by its CIF schema (the
+    /// `cif_schema` object): `decimal` and `datetime` fields become Ion
+    /// decimals and timestamps, and nulls become typed nulls (plan § 7.2).
+    /// No effect on JSON files.
+    pub fn with_cif_schema(mut self, entity_type: impl Into<String>, cif_schema: Value) -> Self {
+        self.schemas.insert(entity_type.into(), cif_schema);
+        self
+    }
+
+    /// Rewrite every file under the root in this store's format: states
+    /// (legacy ones are migrated too), links, checkpoints and leases.
+    /// Returns how many files it wrote. Run it with no writer active.
+    pub fn convert_files(&self) -> Result<usize, AncestorStoreError> {
+        let mut n = 0;
+        for dir in fs::read_dir(&self.root).map_err(io)? {
+            let dir = dir.map_err(io)?.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let mut files = Vec::new();
+            for entry in fs::read_dir(&dir).map_err(io)? {
+                let path = entry.map_err(io)?.path();
+                if path.is_dir() {
+                    for f in fs::read_dir(&path).map_err(io)? {
+                        files.push(f.map_err(io)?.path());
+                    }
+                } else {
+                    files.push(path);
+                }
+            }
+            for path in files.into_iter().filter(|p| p.extension().and_then(|e| e.to_str()) == Some("json")) {
+                let bytes = fs::read(&path).map_err(io)?;
+                let out = match name.as_str() {
+                    "__leases" => self.encode(&decode::<LeaseRow>(&bytes)?, None)?,
+                    "__checkpoints" => self.encode(&decode::<Checkpoint>(&bytes)?, None)?,
+                    "__links" => self.encode(&decode::<LinkOnDisk>(&bytes)?, None)?,
+                    _ => self.encode_state(&OnDisk::from(decode::<AnyOnDisk>(&bytes)?))?,
+                };
+                write_atomic(&path, &out)?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    /// `payload` in this store's format; `def` types its fields in Ion.
+    fn encode(&self, payload: &impl Serialize, def: Option<&Value>) -> Result<Vec<u8>, AncestorStoreError> {
+        match self.format {
+            Format::Json => serde_json::to_vec(payload).map_err(serde),
+            #[cfg(feature = "ion")]
+            format => {
+                let value = serde_json::to_value(payload).map_err(serde)?;
+                crate::adapters::ion_codec::encode(&value, def, format).map_err(AncestorStoreError::Backend)
+            }
+            #[cfg(not(feature = "ion"))]
+            _ => {
+                let _ = def;
+                Err(AncestorStoreError::Backend("Ion formats need the `ion` feature".into()))
+            }
+        }
+    }
+
+    /// A state file, its records typed by the entity type's CIF schema.
+    fn encode_state(&self, on_disk: &OnDisk) -> Result<Vec<u8>, AncestorStoreError> {
+        let def = self.schemas.get(&on_disk.key.entity_type).map(|schema| {
+            let record = serde_json::json!({"type": "object", "children": schema});
+            let pending = serde_json::json!({"type": "array", "element": {"type": "object", "children": {"value": record}}});
+            serde_json::json!({"type": "object", "children": {"state": {"type": "object", "children": {
+                "agreed": record, "base_a": record, "base_b": record,
+                "pending_a": pending, "pending_b": pending,
+            }}}})
+        });
+        self.encode(on_disk, def.as_ref())
     }
 
     fn path_for(&self, key: &AncestorKey) -> PathBuf {
@@ -84,10 +189,7 @@ impl AncestorStore for FilesystemAncestorStore {
     fn get(&self, key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError> {
         let path = self.path_for(key);
         match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes).map_err(serde)? {
-                AnyOnDisk::Current(on_disk) => Ok(Some(on_disk.state)),
-                AnyOnDisk::Legacy { entry, .. } => Ok(Some(entry.into())),
-            },
+            Ok(bytes) => Ok(Some(OnDisk::from(decode::<AnyOnDisk>(&bytes)?).state)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(io(e)),
         }
@@ -106,7 +208,7 @@ impl AncestorStore for FilesystemAncestorStore {
         if actual != expected_seq {
             return Err(AncestorStoreError::Conflict { expected: expected_seq, actual });
         }
-        write_atomic(&path, &OnDisk { key, state })
+        write_atomic(&path, &self.encode_state(&OnDisk { key, state })?)
     }
 
     /// With a fence, the lease file stays locked for the whole batch, so the
@@ -163,7 +265,7 @@ impl AncestorStore for FilesystemAncestorStore {
     }
 
     fn get_checkpoint(&self, name: &str) -> Result<Option<Checkpoint>, AncestorStoreError> {
-        read_json(&self.bookkeeping("__checkpoints", name))
+        read_file(&self.bookkeeping("__checkpoints", name))
     }
 
     fn put_checkpoint(&self, name: &str, checkpoint: &Checkpoint, fence: &Fence) -> Result<(), AncestorStoreError> {
@@ -171,14 +273,14 @@ impl AncestorStore for FilesystemAncestorStore {
         Self::ensure_parent(&path)?;
         self.with_lease(&fence.name, |row| {
             check_fence(row, fence)?;
-            write_atomic(&path, checkpoint)?;
+            write_atomic(&path, &self.encode(checkpoint, None)?)?;
             Ok(((), row))
         })
     }
 
     fn get_links(&self, keys: &[AncestorKey]) -> Result<Vec<Option<Link>>, AncestorStoreError> {
         keys.iter()
-            .map(|k| Ok(read_json::<LinkOnDisk>(&self.link_path(k))?.map(Link::from)))
+            .map(|k| Ok(read_file::<LinkOnDisk>(&self.link_path(k))?.map(Link::from)))
             .collect()
     }
 
@@ -194,22 +296,20 @@ impl AncestorStore for FilesystemAncestorStore {
                 let path = self.link_path(&key);
                 Self::ensure_parent(&path)?;
                 let _lock = FileLock::acquire(&path)?;
-                let actual = read_json::<LinkOnDisk>(&path)?.map(|l| l.seq);
+                let actual = read_file::<LinkOnDisk>(&path)?.map(|l| l.seq);
                 if actual != expected_seq {
                     out.push(Err(AncestorStoreError::Conflict { expected: expected_seq, actual }));
                     continue;
                 }
-                write_atomic(
-                    &path,
-                    &LinkOnDisk {
-                        entity_type: key.entity_type,
-                        canonical_id: key.canonical_id,
-                        a_id: link.a_id,
-                        b_id: link.b_id,
-                        status: link.status,
-                        seq: link.seq,
-                    },
-                )?;
+                let on_disk = LinkOnDisk {
+                    entity_type: key.entity_type,
+                    canonical_id: key.canonical_id,
+                    a_id: link.a_id,
+                    b_id: link.b_id,
+                    status: link.status,
+                    seq: link.seq,
+                };
+                write_atomic(&path, &self.encode(&on_disk, None)?)?;
                 out.push(Ok(()));
             }
             Ok((out, row))
@@ -242,13 +342,33 @@ fn check_fence(row: Option<LeaseRow>, fence: &Fence) -> Result<(), AncestorStore
     }
 }
 
+impl From<AnyOnDisk> for OnDisk {
+    fn from(any: AnyOnDisk) -> Self {
+        match any {
+            AnyOnDisk::Current(on_disk) => on_disk,
+            AnyOnDisk::Legacy { key, entry } => OnDisk { key, state: entry.into() },
+        }
+    }
+}
+
 /// `None` when the file does not exist.
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, AncestorStoreError> {
+fn read_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, AncestorStoreError> {
     match fs::read(path) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).map_err(serde)?)),
+        Ok(bytes) => Ok(Some(decode(&bytes)?)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(io(e)),
     }
+}
+
+/// A file in any format: JSON, or (feature `ion`) Ion text or binary.
+fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, AncestorStoreError> {
+    serde_json::from_slice(bytes).or_else(|e| {
+        #[cfg(feature = "ion")]
+        if let Ok(value) = crate::adapters::ion_codec::ion_to_json(bytes) {
+            return serde_json::from_value(value).map_err(serde);
+        }
+        Err(serde(e))
+    })
 }
 
 impl FilesystemAncestorStore {
@@ -275,12 +395,12 @@ impl FilesystemAncestorStore {
         let path = self.bookkeeping("__leases", name);
         Self::ensure_parent(&path)?;
         let _lock = FileLock::acquire(&path)?;
-        let row = read_json::<LeaseRow>(&path)?;
+        let row = read_file::<LeaseRow>(&path)?;
         let (out, next) = f(row)?;
         if let Some(next) = next
             && Some(next) != row
         {
-            write_atomic(&path, &next)?;
+            write_atomic(&path, &self.encode(&next, None)?)?;
         }
         Ok(out)
     }
@@ -306,10 +426,8 @@ impl FilesystemAncestorStore {
                     continue;
                 }
                 let bytes = fs::read(&path).map_err(io)?;
-                if let AnyOnDisk::Legacy { key, entry } =
-                    serde_json::from_slice(&bytes).map_err(serde)?
-                {
-                    write_atomic(&path, &OnDisk { key, state: entry.into() })?;
+                if let AnyOnDisk::Legacy { key, entry } = decode(&bytes)? {
+                    write_atomic(&path, &self.encode_state(&OnDisk { key, state: entry.into() })?)?;
                     migrated += 1;
                 }
             }
@@ -359,12 +477,11 @@ impl Drop for FileLock {
 
 /// Atomic write: write to a temp file in the same dir, fsync, then rename.
 /// Readers never see a half-written file.
-fn write_atomic(path: &Path, payload: &impl Serialize) -> Result<(), AncestorStoreError> {
-    let bytes = serde_json::to_vec(payload).map_err(serde)?;
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AncestorStoreError> {
     let tmp = path.with_extension("json.tmp");
     {
         let mut f = fs::File::create(&tmp).map_err(io)?;
-        f.write_all(&bytes).map_err(io)?;
+        f.write_all(bytes).map_err(io)?;
         f.sync_all().map_err(io)?;
     }
     fs::rename(&tmp, path).map_err(io)?;

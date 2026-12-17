@@ -89,6 +89,23 @@ a mutex; the filesystem store takes an exclusive `<file>.json.lock`, so it
 is **single-host only**. `ports::conformance::assert_ancestor_store_contract`
 checks any store against this contract.
 
+**Ion files (optional, plan § 7).** The filesystem store can write Amazon
+Ion text or binary instead of JSON: `with_format(Format::IonBinary)` in
+Rust (feature `ion`), `FilesystemAncestorStore.open(dir, { format:
+"IonBinary" })` in TypeScript (optional peer dependency `ion-js`). Ion
+keeps exact decimals, timestamps and typed nulls in storage; the kernel,
+the wasm boundary and the vectors stay JSON. With a CIF schema
+(`with_cif_schema` / `cifSchemas`), record fields typed `decimal` or
+`datetime` become Ion decimals and timestamps, and nulls become typed
+nulls (`null.decimal`). A string converts only if Ion prints it back
+unchanged (`-?digits.digits` decimals, timestamps with UTC as `Z`);
+anything else stays a string, so no digits are lost and no date is
+guessed. File names keep `.json`, and reads accept every format, so a
+store can switch format safely; `convert_files` / `convertFiles` or
+`diff-fusion store-convert <dir> --to ion-binary` rewrites the existing
+files. Files written by either runtime read back the same in the other
+(`spec/fixtures/ion-store`).
+
 ## Merge policies
 
 Per-field strategies, dispatched by path from a `Changelog` entry. Most

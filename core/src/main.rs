@@ -48,6 +48,23 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
+        Commands::StoreConvert { dir, to, schemas } => {
+            use diff_fusion::adapters::filesystem_ancestor::{FilesystemAncestorStore, Format};
+            let format = match to.as_str() {
+                "ion-text" => Format::IonText,
+                "ion-binary" => Format::IonBinary,
+                _ => Format::Json,
+            };
+            let mut store = FilesystemAncestorStore::open(&dir)?.with_format(format);
+            for s in schemas {
+                let (entity, path) = s.split_once('=').ok_or("--schema takes ENTITY=PATH")?;
+                let doc: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+                let cif = doc.get("cif_schema").cloned().unwrap_or(doc);
+                store = store.with_cif_schema(entity, cif);
+            }
+            let n = store.convert_files()?;
+            println!("converted {n} files to {to}");
+        }
     }
 
     Ok(())

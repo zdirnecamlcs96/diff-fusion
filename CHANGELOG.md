@@ -9,6 +9,21 @@
 - `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
   `deleted: false` (a listing sets `true` for a deleted record).
 
+### Added (PR 16)
+
+- **Optional Ion store format (plan 7).** `FilesystemAncestorStore` can
+  write Amazon Ion text or binary: Rust `with_format(Format::IonText |
+  IonBinary)` behind the new `ion` feature (`ion-rs`), TS
+  `FilesystemAncestorStore.open(dir, { format })` with `ion-js` as an
+  optional peer dependency. `with_cif_schema` / `cifSchemas` map
+  `decimal` and `datetime` fields to Ion decimals and timestamps and nulls
+  to typed nulls. Reads accept every format; `convert_files` /
+  `convertFiles` and `diff-fusion store-convert <dir> --to …` rewrite a
+  store. The 7.4 gate passed: ion-js round-trips all 768 vector documents
+  in text and binary, so Ion ships for both runtimes. Default stays JSON;
+  nothing changes for existing stores.
+- `cargo test --features ion` runs in CI.
+
 ### Added (PR 15)
 
 - **Benchmarks (plan 5.1–5.4).** Criterion kernel benches

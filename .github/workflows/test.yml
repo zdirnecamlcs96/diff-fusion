@@ -19,6 +19,11 @@ jobs:
         working-directory: core
         run: cargo test
 
+      # Plan § 7: the optional Ion store formats.
+      - name: cargo test --features ion
+        working-directory: core
+        run: cargo test --features ion
+
   ts:
     runs-on: ubuntu-latest
     steps:

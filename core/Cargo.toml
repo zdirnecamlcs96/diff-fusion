@@ -93,3 +93,7 @@ criterion = { version = "0.5", default-features = false }
 [[bench]]
 name = "kernel"
 harness = false
+
+[[example]]
+name = "gen_ion_fixtures"
+required-features = ["ion"]

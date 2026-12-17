@@ -126,7 +126,8 @@ src/
 │  ├─ test_memory.rs          Reference SystemPort for tests
 │  ├─ in_memory_ancestor.rs   InMemoryAncestorStore
 │  ├─ in_memory_escalation.rs InMemoryEscalationQueue
-│  └─ filesystem_ancestor.rs  FilesystemAncestorStore (durable, JSON files)
+│  ├─ filesystem_ancestor.rs  FilesystemAncestorStore (durable; JSON, or Ion via `Format`)
+│  └─ ion_codec.rs            JSON ↔ Ion, typed by a CIF schema (feature `ion`, plan § 7)
 │
 ├─ drivers/             User-facing entry points
 │  ├─ sync_engine.rs    SyncEngine facade (Tier-1 API)

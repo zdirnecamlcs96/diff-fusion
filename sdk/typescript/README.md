@@ -233,6 +233,20 @@ const report = await new BatchOrchestrator({
 
 Records on one side only are created on the other and linked (no duplicates if the adapter stores the canonical id in a unique external-id field). Deletes follow `deletePolicy` (`"Escalate"` by default; `"Propagate"`, `"Ignore"`). `dependsOn` orders creates parent-first. See `docs/concepts.md` "Batch runs".
 
+## Ion store format (optional)
+
+`FilesystemAncestorStore` can write Amazon Ion (plan § 7). Install the optional peer dependency `ion-js`, then:
+
+```ts
+const store = await FilesystemAncestorStore.open(dir, {
+  format: "IonBinary",                       // or "IonText"; default "Json"
+  cifSchemas: { invoice: schema.cif_schema }, // decimal/datetime fields → Ion decimal/timestamp
+});
+await store.convertFiles(); // rewrite existing files in this format
+```
+
+Reads accept JSON and Ion files alike. Files written by the Rust store (`--features ion`) read back the same here, and the other way round.
+
 ## API reference (key exports)
 
 From `diff-fusion`:
