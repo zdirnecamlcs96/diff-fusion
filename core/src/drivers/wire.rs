@@ -275,6 +275,23 @@ pub struct WireDecideInput {
     b: Value,
 }
 
+impl WireDecideInput {
+    /// Moves the documents out of a well-formed record. `from_value` alone
+    /// would copy them, which cost about 30% of a `decide_batch` call.
+    fn from_raw(mut raw: Value) -> Result<Self, serde_json::Error> {
+        const DOCS: [&str; 5] = ["agreed", "base_a", "a", "base_b", "b"];
+        if let Some(m) = raw.as_object_mut()
+            && DOCS.iter().all(|k| m.contains_key(*k))
+            && let Some(canonical_id) = m.get("canonical_id").and_then(Value::as_str).map(str::to_string)
+        {
+            let [agreed, base_a, a, base_b, b] = DOCS.map(|k| m.remove(k).expect("checked above"));
+            return Ok(Self { canonical_id, agreed, base_a, a, base_b, b });
+        }
+        // Malformed: let serde name the problem.
+        serde_json::from_value(raw)
+    }
+}
+
 /// A path and its value.
 #[derive(serde::Serialize)]
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
@@ -349,7 +366,7 @@ pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<Str
         .into_iter()
         .map(|raw| {
             let id = raw.get("canonical_id").and_then(Value::as_str).map(str::to_string);
-            match serde_json::from_value::<WireDecideInput>(raw) {
+            match WireDecideInput::from_raw(raw) {
                 Err(e) => WireDecideOutput {
                     canonical_id: id,
                     changelog: None,
