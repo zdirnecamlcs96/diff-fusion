@@ -24,7 +24,7 @@ jobs:
         working-directory: core
         run: cargo test
 
-      # Plan § 7: the optional Ion store formats (their tests only).
+      # The optional Ion store formats (their tests only).
       - name: cargo test --features ion (Ion store tests)
         working-directory: core
         run: cargo test --features ion --test ion_store_tests

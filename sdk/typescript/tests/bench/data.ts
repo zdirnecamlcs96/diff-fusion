@@ -1,5 +1,5 @@
 /**
- * Plan § 5.1: deterministic benchmark data. Results go to
+ * Deterministic benchmark data. Results go to
  * bench-results/typescript/<scenario>.json. `core/examples/bench_batch.rs`
  * generates the same records and picks the same ids (same seed, same
  * mulberry32), so the Rust and TS results describe the same workload.

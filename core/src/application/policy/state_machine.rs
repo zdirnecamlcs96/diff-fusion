@@ -67,7 +67,7 @@ impl MergePolicy for StateMachine {
             Err(o) => return o,
         };
 
-        // Plan § 1.2: a transition is checked from the side's own base. When
+        // A transition is checked from the side's own base. When
         // that base differs from agreed, the result must ALSO be reachable
         // from agreed (or equal it), so a stale side cannot move agreed
         // backwards. With base == agreed this is exactly the classic check.
@@ -203,7 +203,7 @@ mod tests {
     }
 
 
-    // --- Plan § 1.2: transition checked from the side's own base -----------
+    // --- Transition checked from the side's own base -----------
 
     #[test]
     fn diverged_base_checks_transition_from_side_base() {

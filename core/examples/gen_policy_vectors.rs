@@ -1,5 +1,5 @@
-// Generates cross-language vectors for plan § 1.2: each policy resolved
-// against diverged per-side bases (the 1.1 retry scenarios).
+// Generates cross-language vectors for the policies: each one resolved
+// against diverged per-side bases (retries after a partial push failure).
 //
 // Run:
 //   cargo run --example gen_policy_vectors > ../spec/vectors/policy-vectors.json
@@ -55,7 +55,7 @@ fn main() {
         // ─── Append ────────────────────────────────────────────────────────
         entry("append-retry-no-duplicate", r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","b1"]}"#, r#"{"tags":["x","b1"]}"#, append),
         entry("append-diverged-base-new-item", r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","a1","b1"]}"#, r#"{"tags":["x","b1"]}"#, r#"{"tags":["x","b1","b2"]}"#, append),
-        // ─── OwnedBy (unchanged by § 1.2) ──────────────────────────────────
+        // ─── OwnedBy (ignores per-side bases) ──────────────────────────────────
         entry("owned-by-owner-diverged-base", r#"{"price":15}"#, r#"{"price":12}"#, r#"{"price":20}"#, r#"{"price":15}"#, r#"{"price":15}"#, owned),
         // ─── StateMachine: transition checked from the side's own base ─────
         entry("state-machine-from-side-base", r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"approved"}"#, r#"{"status":"open"}"#, r#"{"status":"approved"}"#, state),

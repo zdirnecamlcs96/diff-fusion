@@ -1,5 +1,5 @@
 /**
- * Plan § 6.4: run every spec/scenarios/*.json. The Rust runner
+ * Run every spec/scenarios/*.json. The Rust runner
  * (core/tests/scenario_tests.rs) runs the same files.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -153,7 +153,7 @@ async function run(sc: Scenario) {
   }
 }
 
-describe("shared scenarios (plan 6.4)", () => {
+describe("shared scenarios", () => {
   const files = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
   it("finds the scenario files", () => expect(files.length).toBeGreaterThanOrEqual(7));
   for (const f of files) {

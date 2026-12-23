@@ -121,7 +121,7 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
     }
 
     /// Allow shared (non-`OwnedBy`) fields on a side without strong
-    /// conditional writes; they are then best effort (plan § 1.7).
+    /// conditional writes; they are then best effort.
     pub fn allow_best_effort_shared_fields(mut self) -> Self {
         self.options.allow_best_effort_shared_fields = true;
         self
@@ -221,7 +221,7 @@ impl<A: SystemPort, B: SystemPort> SyncEngineBuilder<A, B> {
     }
 
     /// Fails when a shared field targets a side without strong conditional
-    /// writes (plan § 1.7); see [`Self::allow_best_effort_shared_fields`].
+    /// writes; see [`Self::allow_best_effort_shared_fields`].
     pub fn build(mut self) -> Result<SyncEngine<A, B>, CapabilityError> {
         let ancestor = self.ancestor.take().unwrap_or_else(|| {
             let fresh = Arc::new(InMemoryAncestorStore::new());

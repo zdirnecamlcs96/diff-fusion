@@ -1,6 +1,6 @@
 ------------------------------ MODULE CreateLink ------------------------------
 (***************************************************************************)
-(* Plan § 3.3: create a record on side B without duplicates.               *)
+(* Create a record on side B without duplicates.                           *)
 (*                                                                         *)
 (* Runs are serial (the lease, BatchLease.tla). A run writes the link row  *)
 (* PendingCreateB with compare-and-swap, looks the record up on B by its   *)
@@ -29,7 +29,7 @@ Init ==
 
 Landed(n) == IF UniqueExternalId THEN 1 ELSE n + 1
 
-\* Plan § 3.3 step 1: the link row before any vendor call.
+\* The link row before any vendor call.
 Begin ==
     /\ pc = "idle" /\ link /= "linked"
     /\ link' = "pending"

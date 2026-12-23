@@ -1,4 +1,4 @@
-//! Replays `spec/vectors/policy-vectors.json` (plan § 1.2) through the wire
+//! Replays `spec/vectors/policy-vectors.json` through the wire
 //! boundary: split diff, then resolve. Regenerate with
 //! `cargo run --example gen_policy_vectors`.
 

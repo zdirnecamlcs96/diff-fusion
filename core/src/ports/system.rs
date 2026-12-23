@@ -20,7 +20,7 @@
 //! ([`ConditionalWrites::Strong`]). A read-before-write check in the adapter
 //! is best effort ([`ConditionalWrites::Weak`]): another writer can land
 //! between the read and the write. Declare what the system really does in
-//! [`SystemPort::capabilities`] (plan § 1.7).
+//! [`SystemPort::capabilities`].
 //!
 //! # Idempotency
 //!
@@ -62,7 +62,7 @@ impl ExternalRef {
 
 /// The adapter trait. Implementors are expected to be cheap to clone
 /// (usually `Arc<Inner>`) so the orchestrator can hold one across cycles.
-/// What [`SystemPort::upsert`] writes (plan § 1.6).
+/// What [`SystemPort::upsert`] writes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UpsertPayload {
     /// The whole canonical document. Sent only to adapters that declare
@@ -91,7 +91,7 @@ impl UpsertPayload {
     }
 }
 
-/// How a system enforces `expect_version` on writes (plan § 1.7).
+/// How a system enforces `expect_version` on writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConditionalWrites {
     /// The system rejects a stale version atomically with the write (ETag /
@@ -111,7 +111,7 @@ pub struct Capabilities {
     pub conditional_writes: ConditionalWrites,
 }
 
-/// Result of [`SystemPort::upsert`] (plan § 1.4).
+/// Result of [`SystemPort::upsert`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpsertOutcome {
     /// The ref after the write, with the post-write version.
@@ -175,7 +175,7 @@ pub trait SystemPort: Send + Sync {
 
     /// What this system supports. Default: no conditional writes. The
     /// orchestrator refuses a shared (non-`OwnedBy`) field unless both
-    /// sides are [`ConditionalWrites::Strong`] (plan § 1.7).
+    /// sides are [`ConditionalWrites::Strong`].
     fn capabilities(&self) -> Capabilities {
         Capabilities { conditional_writes: ConditionalWrites::None }
     }
@@ -186,7 +186,7 @@ pub trait SystemPort: Send + Sync {
         false
     }
 
-    /// The canonical value this system would save for `value` (plan § 1.4).
+    /// The canonical value this system would save for `value`.
     /// Used when `upsert` returns no confirmed value. Default: identity.
     fn normalize(&self, value: &Value) -> Value {
         value.clone()

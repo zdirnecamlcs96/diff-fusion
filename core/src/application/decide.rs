@@ -1,4 +1,4 @@
-//! `decide_batch` (plan § 4.1): the per-record kernel decision (split diff,
+//! `decide_batch`: the per-record kernel decision (split diff,
 //! resolve, apply) over many records in one call. Pure: no I/O, clock or
 //! randomness.
 //!

@@ -2,7 +2,7 @@ use crate::domain::json_path::escape_segment;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-/// Compare two JSONs recursively. Exact (plan § 1.9):
+/// Compare two JSONs recursively. Exact:
 /// - a missing key differs from a key set to `null`. Both read as `null`
 ///   in the output pair, but the path is reported;
 /// - numbers are equal only when they have the same value: `5` equals
@@ -34,13 +34,13 @@ fn same_number(x: &serde_json::Number, y: &serde_json::Number) -> bool {
     match (x.as_i64(), y.as_i64(), x.as_u64(), y.as_u64()) {
         (Some(p), Some(q), _, _) => p == q,
         (_, _, Some(p), Some(q)) => p == q,
-        // ponytail: f64 compare once either side is a float; exact for any
+        // Known limit: f64 compare once either side is a float; exact for any
         // value serde parsed, lossy only for integers beyond 2^53 vs floats.
         _ => x.as_f64() == y.as_f64(),
     }
 }
 
-/// `None` is a missing key (the explicit "absent" marker of plan § 1.9).
+/// `None` is a missing key (the explicit "absent" marker).
 fn recurse_compare(
     path: &str,
     a: Option<&Value>,

@@ -1,6 +1,6 @@
 ------------------------------ MODULE SyncCycle ------------------------------
 (***************************************************************************)
-(* The per-side sync-state cycle from plan § 1.2.                          *)
+(* The per-side sync-state cycle of the orchestrator                       *)
 (*                                                                         *)
 (* Systems A and B each hold two fields:                                   *)
 (*   c  an Additive counter                                                *)
@@ -12,7 +12,7 @@
 (* Knobs:                                                                  *)
 (*   Capability = "Strong" | "None"   push checks the expected version?    *)
 (*   EchoMode   = "Value" | "Key"     how step 2 decides a write landed:   *)
-(*       "Value" - plan § 1.2 as written: side X equals pending value      *)
+(*       "Value" - landed when side X equals the pending value             *)
 (*       "Key"   - the system reports whether the idempotency key was      *)
 (*                 applied; a pending that did not land is kept until it   *)
 (*                 provably cannot land (its expected version is gone)     *)
@@ -76,11 +76,11 @@ Landed(P, rec) ==
 
 \* A pending write that has not landed is dropped only when it can never land.
 CannotLand(P, rec) ==
-    \/ EchoMode = "Value"      \* plan § 1.2 as written: replaced every cycle
+    \/ EchoMode = "Value"      \* replaced every cycle
     \/ Capability = "None"     \* best effort: nothing proves it is dead
     \/ rec.ver # P.ev          \* Strong: its version check can no longer pass
 
-\* TLA+: EchoCheck (plan § 1.2 step 2)
+\* TLA+: EchoCheck
 Echo(s, ss, rec) ==
     LET landed == {P \in ss.pend[s] : Landed(P, rec)}
         dead   == {P \in ss.pend[s] \ landed : CannotLand(P, rec)}
@@ -122,7 +122,7 @@ NextPc(r) == IF pc[r] = "idle" THEN Steps[1]
              ELSE IF pc[r] = Steps[2] THEN Steps[3]
              ELSE "commit"
 
-\* TLA+: ReadState / ReadA / ReadB (plan § 1.2 step 1)
+\* TLA+: ReadState / ReadA / ReadB
 Begin(r) ==
     /\ pc[r] = "idle"
     /\ pc' = [pc EXCEPT ![r] = Steps[1]]
@@ -136,7 +136,7 @@ Read(r) ==
     /\ pc' = [pc EXCEPT ![r] = NextPc(r)]
     /\ UNCHANGED <<sys, st, Local, Ghost>>
 
-\* TLA+: CommitDecision (plan § 1.2 steps 2-4, CAS from § 1.3)
+\* TLA+: CommitDecision (compare-and-swap on seq)
 Commit(r) ==
     /\ pc[r] = "commit"
     /\ LET ss == rs[r]
@@ -173,7 +173,7 @@ Commit(r) ==
                 /\ UNCHANGED <<rd, rs>>
     /\ UNCHANGED <<sys, edits, fails, delta, hist, ownerWrite>>
 
-\* TLA+: PushA / PushB (plan § 1.2 step 5, patches from § 1.6)
+\* TLA+: PushA / PushB (field-level patches)
 Push(r, s, nxt) ==
     /\ pc[r] = IF s = "A" THEN "pushA" ELSE "pushB"
     /\ pc' = [pc EXCEPT ![r] = nxt]
@@ -202,7 +202,7 @@ Push(r, s, nxt) ==
                         /\ Land /\ Report("fail")
     /\ UNCHANGED <<st, rd, rs, mine, myseq, edits, delta, committed, dupCommit>>
 
-\* TLA+: Confirm (plan § 1.2 step 6): base_x = confirmed value, clear pending_x.
+\* TLA+: Confirm: base_x = confirmed value, clear pending_x.
 Confirm(r) ==
     /\ pc[r] = "confirm"
     /\ GoIdle(r)

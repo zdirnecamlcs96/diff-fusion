@@ -1,4 +1,4 @@
-/** Plan § 4.3: decideBatch vectors + positional outputs (mirrors Rust). */
+/** decideBatch vectors + positional outputs (mirrors Rust). */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { kernelDecideBatchRaw } from "../../src/kernel.js";

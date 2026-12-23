@@ -376,7 +376,7 @@ export function kernelResolveRaw(
   return wasm.resolve(ancestor, changelog, policyDoc, ctx);
 }
 
-/** One record of `kernelDecideBatch` (plan § 4.1). */
+/** One record of `kernelDecideBatch`. */
 export interface DecideBatchItem {
   canonical_id: string;
   agreed: JsonValue;
@@ -387,7 +387,7 @@ export interface DecideBatchItem {
 }
 
 /**
- * Split diff + resolve + apply for many records in one wasm call (plan § 4).
+ * Split diff + resolve + apply for many records in one wasm call.
  * Outputs are positional; a malformed record gets its own `error`. The wire
  * format is an array of `spec/schema/decide-batch-{input,output}.schema.json`.
  */

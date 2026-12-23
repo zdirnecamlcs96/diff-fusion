@@ -26,13 +26,13 @@
  * state written by the Rust runtime is readable by the TS runtime and vice
  * versa.
  *
- * # Migration (plan § 1.2)
+ * # Migration
  *
  * Files in the pre-0.2 `{ key, entry: { canonical, updated_at_ms } }` shape
  * are read as a settled state (`agreed = base_a = base_b = canonical`).
  * {@link FilesystemAncestorStore.migrateLegacyFiles} rewrites them in place.
  *
- * # Compare-and-swap (plan § 1.3)
+ * # Compare-and-swap
  *
  * `compareAndPut` takes an exclusive `<file>.json.lock` (`O_EXCL`), re-reads
  * `seq`, then does the atomic write below. **Single host only:** the lock
@@ -48,7 +48,7 @@
  * system temp live on the same volume, or accept that a crash mid-rename may
  * require manual cleanup of leftover `.json.tmp` files.
  *
- * # Formats (plan § 7)
+ * # Formats
  *
  * `format` picks the encoding of new writes: `Json` (default), or Amazon Ion
  * `IonText` / `IonBinary` (needs the optional `ion-js` peer dependency).
@@ -135,7 +135,7 @@ export interface FilesystemStoreOptions {
 	/**
 	 * Entity type -> `cif_schema`: types the record fields in Ion. `decimal`
 	 * and `datetime` fields become Ion decimals and timestamps, and nulls
-	 * become typed nulls (plan § 7.2). No effect on JSON files.
+	 * become typed nulls. No effect on JSON files.
 	 */
 	readonly cifSchemas?: Readonly<Record<string, JsonValue>>;
 }
@@ -573,7 +573,7 @@ export class FilesystemAncestorStore implements AncestorStore {
  * (`wx`) and removed on release. The Rust store uses the same file, so
  * writers from both runtimes exclude each other. Single host only.
  */
-// ponytail: spin with a fixed budget; a crashed writer leaves a stale lock
+// Known limit: spin with a fixed budget; a crashed writer leaves a stale lock
 // that must be removed by hand (the error names the file).
 const LOCK_WAIT_MS = 5_000;
 

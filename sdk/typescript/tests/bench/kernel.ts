@@ -1,5 +1,5 @@
 /**
- * Plan § 5.1 kernel scenarios and the § 4.3 decide-batch gate. Run with
+ * Kernel scenarios and the decide-batch gate. Run with
  * `npx tsx tests/bench/kernel.ts`; writes bench-results/kernel-*.json and
  * bench-results/decide-batch.json.
  */
@@ -172,8 +172,8 @@ writeResult("decide-batch", {
 	singleWasmOnlyP50Ms: singleWasm.p50,
 	batchWasmOnlyP50Ms: batchWasm.p50,
 	speedup,
-	gate: "decideBatch at least 3x faster than single calls (plan 4.3)",
+	gate: "decideBatch at least 3x faster than single calls",
 	gatePassed: speedup >= 3,
 	decision:
-		speedup >= 3 ? "use decideBatch" : "keep the single-record path (plan 4.3)",
+		speedup >= 3 ? "use decideBatch" : "keep the single-record path",
 });

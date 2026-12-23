@@ -21,11 +21,11 @@
 //! matches the "ancestor is load-bearing" invariant — the store must
 //! never observe partial state.
 //!
-//! `compare_and_put` (plan § 1.3) takes an exclusive `<file>.json.lock`
+//! `compare_and_put` takes an exclusive `<file>.json.lock`
 //! (`O_EXCL`), re-reads `seq`, writes the temp file and renames it.
 //! **Single host only:** the lock is not reliable on network filesystems.
 //!
-//! [`Format`] (plan § 7) picks the encoding of new writes: JSON (default),
+//! [`Format`] picks the encoding of new writes: JSON (default),
 //! or Amazon Ion text or binary (feature `ion`). File names keep `.json`
 //! whatever the format, and reads accept JSON and Ion files alike, so a
 //! store can change format without losing state; [`FilesystemAncestorStore::convert_files`]
@@ -43,7 +43,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// The encoding of the store's files (plan § 7.1).
+/// The encoding of the store's files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
     #[default]
@@ -77,7 +77,7 @@ impl FilesystemAncestorStore {
 
     /// Type `entity_type`'s record fields in Ion by its CIF schema (the
     /// `cif_schema` object): `decimal` and `datetime` fields become Ion
-    /// decimals and timestamps, and nulls become typed nulls (plan § 7.2).
+    /// decimals and timestamps, and nulls become typed nulls.
     /// No effect on JSON files.
     pub fn with_cif_schema(mut self, entity_type: impl Into<String>, cif_schema: Value) -> Self {
         self.schemas.insert(entity_type.into(), cif_schema);
@@ -174,7 +174,7 @@ struct OnDisk {
 }
 
 /// Either the current file shape or the pre-0.2 `{ key, entry }` shape.
-/// Legacy files are converted on read (plan § 1.2 migration).
+/// Legacy files are converted on read.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum AnyOnDisk {
@@ -443,7 +443,7 @@ impl FilesystemAncestorStore {
 struct FileLock(PathBuf);
 
 impl FileLock {
-    // ponytail: spin with a fixed budget; a crashed writer leaves a stale
+    // Known limit: spin with a fixed budget; a crashed writer leaves a stale
     // lock that must be removed by hand (the error names the file).
     const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 

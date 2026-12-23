@@ -216,7 +216,7 @@ export class SyncEngineBuilder {
 
   /**
    * Allow shared (non-`OwnedBy`) fields on a side without strong conditional
-   * writes; they are then best effort (plan § 1.7).
+   * writes; they are then best effort.
    */
   allowBestEffortSharedFields(): this {
     this.allowBestEffort = true;
@@ -225,7 +225,7 @@ export class SyncEngineBuilder {
 
   /**
    * Throws `CapabilityError` when a shared field targets a side without
-   * strong conditional writes (plan § 1.7).
+   * strong conditional writes.
    */
   build(): SyncEngine {
     const ancestor = this.ancestor ?? new InMemoryAncestorStore();

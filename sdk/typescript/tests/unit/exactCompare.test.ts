@@ -1,10 +1,10 @@
-/** Plan § 1.9: exact comparison — absent vs null, and decimals (via the kernel). */
+/** Exact comparison — absent vs null, and decimals (via the kernel). */
 import { describe, expect, it } from "vitest";
 import { kernelCompareJsonRaw } from "../../src/kernel.js";
 
 const changes = (a: string, b: string) => (JSON.parse(kernelCompareJsonRaw(a, b)) as unknown[]).length;
 
-describe("exact compare (plan 1.9)", () => {
+describe("exact compare", () => {
   it("absent vs null is a change", () => {
     expect(changes("{}", '{"x":null}')).toBe(1);
     expect(changes('{"a":{}}', '{"a":{"x":null}}')).toBe(1);

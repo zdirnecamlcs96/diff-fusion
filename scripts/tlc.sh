@@ -3,7 +3,7 @@
 #
 # A config named Module_Variant.cfg checks Module.tla. A config whose first
 # line is "\* EXPECT-VIOLATION: <Name>" passes only when TLC reports that
-# property violated (plan § 0.4); every other config passes only when TLC
+# property violated; every other config passes only when TLC
 # finds no error.
 #
 #   scripts/tlc.sh [spec/tla/X.cfg ...]

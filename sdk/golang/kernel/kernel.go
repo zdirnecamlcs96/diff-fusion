@@ -86,8 +86,8 @@ func (k *Kernel) ThreeWayDiff(ctx context.Context, ancestor, a, b []byte) ([]byt
 	return k.call(ctx, "df_three_way_diff", ancestor, a, b)
 }
 
-// ThreeWayDiffSplit is ThreeWayDiff with a separate base per side (plan
-// § 1.2): a side changed a path when it differs from its own base.
+// ThreeWayDiffSplit is ThreeWayDiff with a separate base per side:
+// a side changed a path when it differs from its own base.
 // old_value in the changelog is agreed.
 func (k *Kernel) ThreeWayDiffSplit(ctx context.Context, agreed, baseA, a, baseB, b []byte) ([]byte, error) {
 	return k.call(ctx, "df_three_way_diff_split", agreed, baseA, a, baseB, b)
@@ -139,7 +139,7 @@ func (k *Kernel) Resolve(ctx context.Context, ancestor, changelog, policyDoc, me
 }
 
 // DecideBatch runs split diff + resolve + apply for many records in one
-// call (plan § 4). items is a JSON array of {canonical_id, agreed, base_a,
+// call. items is a JSON array of {canonical_id, agreed, base_a,
 // a, base_b, b}; the result is a positional JSON array where a malformed
 // record carries its own "error".
 func (k *Kernel) DecideBatch(ctx context.Context, items, policyDoc, mergeCtx []byte) ([]byte, error) {

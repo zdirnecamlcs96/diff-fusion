@@ -1,7 +1,7 @@
 /**
  * `AncestorStore` port — interface + shared types.
  *
- * The store holds one {@link SyncState} per entity (plan § 1.2): the last
+ * The store holds one {@link SyncState} per entity: the last
  * merged decision (`agreed`), the last value of each side already reflected
  * in it (`baseA`, `baseB`), and the writes decided but not yet confirmed on
  * each side (`pendingA`, `pendingB`). A single shared ancestor cannot record
@@ -55,7 +55,7 @@ export interface Pending {
   readonly expectVersion: string | undefined;
 }
 
-/** Per-entity sync state (plan § 1.2). Mirrors Rust `SyncState`. */
+/** Per-entity sync state. Mirrors Rust `SyncState`. */
 export class SyncState {
   /** The last merged decision. */
   agreed: JsonValue;
@@ -72,7 +72,7 @@ export class SyncState {
   pendingB: Pending[] = [];
   /**
    * True when `baseA` is A's own form of `agreed` (A holds the decision,
-   * possibly reformatted, plan § 1.4). An unchanged side that holds
+   * possibly reformatted). An unchanged side that holds
    * `agreed` is not pushed again. Missing in older files: `false`.
    */
   holdsAgreedA = true;
@@ -80,7 +80,7 @@ export class SyncState {
   /** Versions of A and B observed when this state was written. */
   versionA: string | undefined = undefined;
   versionB: string | undefined = undefined;
-  /** Incremented on every write. Used by compare-and-swap (plan § 1.3). */
+  /** Incremented on every write. Used by compare-and-swap. */
   seq = 0;
   /**
    * Milliseconds since unix epoch. The caller supplies this so tests and
@@ -177,7 +177,7 @@ export class AncestorStoreConflict extends AncestorStoreError {
  *   concurrency guarantees required at this layer
  */
 /**
- * A batch runner's proof that it holds the lease `name` (plan § 3.4). A
+ * A batch runner's proof that it holds the lease `name`. A
  * commit with a fence succeeds only while that lease is live and its token
  * is still `token` (spec/tla/BatchLease.tla, `FenceCheck = "Current"`).
  */
@@ -189,7 +189,7 @@ export interface Fence {
 }
 
 /**
- * Where a batch run resumes (plan § 3.1 step 6): each side's listing
+ * Where a batch run resumes: each side's listing
  * cursor, and the records the last run left pending or failed.
  */
 export interface Checkpoint {
@@ -199,7 +199,7 @@ export interface Checkpoint {
 }
 
 /**
- * A record's link between the sides (plan § 3.3). `PendingCreateX`: a
+ * A record's link between the sides. `PendingCreateX`: a
  * create on side X was started and may have landed. `Deleted`: a tombstone;
  * the record is never re-created from the surviving side.
  */
@@ -244,12 +244,12 @@ export interface AncestorStore {
    * Write `state` only if the stored state's `seq` equals `expectedSeq`
    * (`undefined` = the key must not exist). Otherwise write nothing and
    * throw {@link AncestorStoreConflict}. The check and the write are atomic
-   * with respect to other `compareAndPut` calls on the same key (plan
-   * § 1.3). The store does not change `state.seq`; the caller sets it.
+   * with respect to other `compareAndPut` calls on the same key.
+   * The store does not change `state.seq`; the caller sets it.
    */
   compareAndPut(key: AncestorKey, expectedSeq: number | undefined, state: SyncState): Promise<void>;
 
-  // ---- Batch (plan § 3.1, § 3.4). Optional; the batch orchestrator
+  // ---- Batch. Optional; the batch orchestrator
   // requires them. ----
 
   /** One result per key, in order. */
@@ -270,7 +270,7 @@ export interface AncestorStore {
   renewLease?(name: string, token: number, ttlMs: number, nowMs: number): Promise<boolean>;
   /** Give the lease up early if `token` still holds it. */
   releaseLease?(name: string, token: number): Promise<void>;
-  /** One link per key, in order (plan § 3.3). */
+  /** One link per key, in order. */
   getLinks?(keys: readonly AncestorKey[]): Promise<(Link | undefined)[]>;
   /** `compareAndPutMany` for links: positional, fenced, CAS on `seq`. */
   compareAndPutLinks?(entries: readonly LinkEntry[], fence: Fence): Promise<CasResult[]>;

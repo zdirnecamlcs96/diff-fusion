@@ -29,7 +29,7 @@ impl MergePolicy for Additive {
         let Some(anc) = change.old_value.as_f64() else {
             return non_numeric("ancestor");
         };
-        // Plan § 1.2: a side whose base differs from agreed contributes only
+        // A side whose base differs from agreed contributes only
         // its own delta: agreed + (a - base_a) + (b - base_b).
         if change.has_diverged_base() {
             let da = match side_delta(change.new_from_a.as_ref(), change.base_a(), "a") {
@@ -177,7 +177,7 @@ mod tests {
     }
 
 
-    // --- Plan § 1.2: agreed + (a - base_a) + (b - base_b) ------------------
+    // --- agreed + (a - base_a) + (b - base_b) ------------------
 
     #[test]
     fn diverged_base_counts_each_delta_once() {

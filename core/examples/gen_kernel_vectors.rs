@@ -511,7 +511,7 @@ fn main() {
         // change replaces the whole array at its enclosing path.
         compare_entry("array-value-replacement", r#"{"tags":["a","b"]}"#, r#"{"tags":["a","c"]}"#),
 
-        // ─── Exact comparison (plan § 1.9) ─────────────────────────────────
+        // ─── Exact comparison ─────────────────────────────────
         compare_entry("absent-vs-null-is-a-change", r#"{}"#, r#"{"x":null}"#),
         compare_entry("float-sum-vs-decimal-is-a-change", "0.30000000000000004", "0.3"),
         compare_entry("int-vs-float-same-value-is-equal", r#"{"q":5,"l":[5]}"#, r#"{"q":5.0,"l":[5.0]}"#),

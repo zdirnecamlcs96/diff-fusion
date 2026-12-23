@@ -127,7 +127,7 @@ src/
 │  ├─ in_memory_ancestor.rs   InMemoryAncestorStore
 │  ├─ in_memory_escalation.rs InMemoryEscalationQueue
 │  ├─ filesystem_ancestor.rs  FilesystemAncestorStore (durable; JSON, or Ion via `Format`)
-│  └─ ion_codec.rs            JSON ↔ Ion, typed by a CIF schema (feature `ion`, plan § 7)
+│  └─ ion_codec.rs            JSON ↔ Ion, typed by a CIF schema (feature `ion`)
 │
 ├─ drivers/             User-facing entry points
 │  ├─ sync_engine.rs    SyncEngine facade (Tier-1 API)
@@ -285,7 +285,7 @@ flowchart TB
   class Synced,NoOp ok
 ```
 
-**Ordering (plan § 1.2):**
+**Ordering:**
 
 1. Read the sync state, **then** both sides (reading the state last lets
    a concurrent commit slip in — `spec/tla`, `SyncCycle_StateLast`).
@@ -301,25 +301,25 @@ flowchart TB
 5. Push each pending side. A failed push leaves its pending write.
 6. On a confirmed push: that side's base = the value it **saved**
    (`UpsertOutcome::confirmed`, else `SystemPort::normalize` of the sent
-   value; plan § 1.4), its pending write is cleared.
+   value), its pending write is cleared.
 
-A push sends only the changed paths (`UpsertPayload::Patch`, plan § 1.6),
+A push sends only the changed paths (`UpsertPayload::Patch`),
 unless the adapter sets `wants_full_document`.
 
-Bulk-capable adapters implement `BatchSystemPort` (plan § 2): positional
+Bulk-capable adapters implement `BatchSystemPort`: positional
 per-item results, a cursor taken at the start of each read, and
 `RateLimited` for vendor-wide throttling. `Batched(port)` gives any
 adapter one-call-per-record defaults. `TestMemoryAdapter` simulates batch
 limits, latency and a rate limit on a virtual clock and counts API calls
 for the benchmarks.
 
-`decide_batch` (plan § 4) is the kernel's batch entry point: one JSON
+`decide_batch` is the kernel's batch entry point: one JSON
 array in, one out, positional, with per-record errors. It equals the
 single-record path (split diff → resolve → apply), checked by a proptest
 and by `spec/vectors/decide-batch-vectors.json` in Rust, TS and Go.
 
 Unresolved conflicts go to the escalation queue, one item per path,
-deduplicated by a hash of the conflicting values (plan § 1.8).
+deduplicated by a hash of the conflicting values.
 `ConflictMode::BlockEntity` (default) blocks the entity;
 `ConflictMode::BlockField` syncs the clean paths and leaves conflicted
 paths at `agreed`. `resolve_escalation` applies a reviewer's choice on the
@@ -332,7 +332,7 @@ in both orchestrators is tagged `// TLA+: <Action>`.
 
 ---
 
-### Batch runs (plan § 3)
+### Batch runs
 
 `application/batchOrchestrator.ts` runs the same per-record rules over many
 records: lease → collect → echo check → split diff + resolve per record →
@@ -344,7 +344,7 @@ Each step carries a `// TLA+:` comment naming its action in
 (`acquireLease`/`renewLease`/`releaseLease`, increasing fencing tokens) and
 checkpoints. All of them are checked by `assertBatchStoreContract`.
 `RateLimiter` is a port; `TokenBucketRateLimiter` is the default. Create,
-link and delete (plan § 3.3) add a link table (`getLinks`,
+link and delete add a link table (`getLinks`,
 `compareAndPutLinks`, `assertLinkStoreContract`), `deleted` on listed
 records, optional `BatchSystemPort.deleteMany` and `DeletePolicy`. The
 create protocol is model-checked in `spec/tla/CreateLink.tla`. The Rust
@@ -355,7 +355,7 @@ return `Unsupported`) and are checked by `assert_batch_store_contract` and
 runtimes.
 
 
-### Benchmarks (plan § 5)
+### Benchmarks
 
 - `core/benches/kernel.rs` (criterion) and `sdk/golang/kernel/kernel_bench_test.go`
   time the kernel. `core/benches/data.rs` and `sdk/typescript/tests/bench/data.ts`
@@ -623,7 +623,7 @@ and the `TLA+` CI job must pass.
    Only a check the system makes atomically with the write is safe
    (`ConditionalWrites::Strong`). A read-before-write check in the adapter
    is best effort (`Weak`), and the orchestrator refuses shared fields on
-   such a side unless `allow_best_effort_shared_fields` is set (plan § 1.7).
+   such a side unless `allow_best_effort_shared_fields` is set.
 
 ### Conflict taxonomy
 
@@ -648,7 +648,7 @@ internal types.
 Pushes are not two-phase. If B's push fails after A accepted, the
 decision is already committed with B's write pending and B's base
 unchanged, so the retry merges each change once — for `Additive` and
-`Append` too (`partial_push_failure_tests::*`, plan § 1.1). A lost
+`Append` too (`partial_push_failure_tests::*`). A lost
 response (write landed, error returned) is caught by the echo check.
 
 **Best-effort limit:** when a side cannot answer `was_applied`, the echo

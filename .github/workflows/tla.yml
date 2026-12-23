@@ -42,7 +42,7 @@ jobs:
           name: tlc-small
           path: ${{ runner.temp }}/tlc-out/*.log
 
-  # plan § 0.4 bounds: about 3 and 6 minutes each.
+  # The large bounds: about 3 and 6 minutes each.
   tlc-large:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest

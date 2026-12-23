@@ -1,4 +1,4 @@
-// Generates cross-language vectors for `decide_batch` (plan § 4.3).
+// Generates cross-language vectors for `decide_batch`.
 //
 // Run:
 //   cargo run --example gen_decide_batch_vectors > ../spec/vectors/decide-batch-vectors.json
@@ -61,7 +61,7 @@ fn main() {
         ),
         entry(
             "diverged-base-additive",
-            // B's base already holds a write A never got (plan § 1.2).
+            // B's base already holds a write A never got.
             json!([rec("r1", json!({"qty":10}), json!({"qty":10}), json!({"qty":12}), json!({"qty":13}), json!({"qty":13}))]),
             additive,
         ),

@@ -1,4 +1,4 @@
-/** Plan § 7.3: the optional Ion formats of the filesystem store. Mirrors core/tests/ion_store_tests.rs. */
+/** The optional Ion formats of the filesystem store. Mirrors core/tests/ion_store_tests.rs. */
 import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -78,7 +78,7 @@ async function snapshot(dir: string): Promise<Map<string, string>> {
 	return out;
 }
 
-describe("Ion store format (plan 7.3)", () => {
+describe("Ion store format", () => {
 	it("every vector document round-trips through Ion text and binary", () => {
 		let n = 0;
 		for (const file of [

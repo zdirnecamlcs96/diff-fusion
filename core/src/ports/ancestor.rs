@@ -1,6 +1,6 @@
 //! `AncestorStore` port — trait + shared types.
 //!
-//! The store holds one [`SyncState`] per entity (plan § 1.2): the last
+//! The store holds one [`SyncState`] per entity: the last
 //! merged decision (`agreed`), the last value of each side already
 //! reflected in it (`base_a`, `base_b`), and the writes decided but not yet
 //! confirmed on each side (`pending_a`, `pending_b`). A single shared
@@ -50,7 +50,7 @@ pub struct Pending {
     pub expect_version: Option<String>,
 }
 
-/// Per-entity sync state (plan § 1.2).
+/// Per-entity sync state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SyncState {
     /// The last merged decision.
@@ -67,7 +67,7 @@ pub struct SyncState {
     #[serde(default)]
     pub pending_b: Vec<Pending>,
     /// True when `base_a` is A's own form of `agreed` (A holds the decision,
-    /// possibly reformatted, plan § 1.4). An unchanged side that holds
+    /// possibly reformatted). An unchanged side that holds
     /// `agreed` is not pushed again. Missing in older files: `false`, which
     /// costs at most one extra push.
     #[serde(default)]
@@ -79,7 +79,7 @@ pub struct SyncState {
     pub version_a: Option<String>,
     #[serde(default)]
     pub version_b: Option<String>,
-    /// Incremented on every write. Used by compare-and-swap (plan § 1.3).
+    /// Incremented on every write. Used by compare-and-swap.
     #[serde(default)]
     pub seq: u64,
     /// Milliseconds since unix epoch. The caller supplies this so tests and
@@ -171,7 +171,7 @@ pub enum AncestorStoreError {
     },
 
     /// The writer's [`Fence`] no longer matches the live lease: another
-    /// runner took over (plan § 3.4).
+    /// runner took over.
     #[error("lease '{0}' is no longer held by this runner")]
     LeaseLost(String),
 
@@ -180,7 +180,7 @@ pub enum AncestorStoreError {
     Unsupported(String),
 }
 
-/// A batch runner's proof that it holds the lease `name` (plan § 3.4). A
+/// A batch runner's proof that it holds the lease `name`. A
 /// commit with a fence succeeds only while that lease is live and its token
 /// is still `token` (`spec/tla/BatchLease.tla`, `FenceCheck = "Current"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,7 +212,7 @@ pub struct CasEntry {
     pub state: SyncState,
 }
 
-/// Where a batch run resumes (plan § 3.1 step 6): each side's listing
+/// Where a batch run resumes: each side's listing
 /// cursor, and the records the last run left pending or failed.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Checkpoint {
@@ -221,7 +221,7 @@ pub struct Checkpoint {
     pub retry: Vec<String>,
 }
 
-/// A record's link between the sides (plan § 3.3). `PendingCreateX`: a
+/// A record's link between the sides. `PendingCreateX`: a
 /// create on side X was started and may have landed. `Deleted`: a
 /// tombstone; the record is never re-created from the surviving side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,8 +262,8 @@ pub trait AncestorStore: Send + Sync {
     /// Write `state` only if the stored state's `seq` equals `expected_seq`
     /// (`None` = the key must not exist). Otherwise write nothing and return
     /// [`AncestorStoreError::Conflict`]. The check and the write are atomic
-    /// with respect to other `compare_and_put` calls on the same key (plan
-    /// § 1.3). The store does not change `state.seq`; the caller sets it.
+    /// with respect to other `compare_and_put` calls on the same key.
+    /// The store does not change `state.seq`; the caller sets it.
     fn compare_and_put(
         &self,
         key: AncestorKey,
@@ -271,7 +271,7 @@ pub trait AncestorStore: Send + Sync {
         state: SyncState,
     ) -> Result<(), AncestorStoreError>;
 
-    // ---- Batch (plan § 3.1, § 3.4). The batch orchestrator needs these;
+    // ---- Batch. The batch orchestrator needs these;
     // the defaults loop over the single-record calls or are unsupported. ----
 
     /// One result per key, in order.
@@ -321,7 +321,7 @@ pub trait AncestorStore: Send + Sync {
         unsupported("checkpoints")
     }
 
-    /// One link per key, in order (plan § 3.3).
+    /// One link per key, in order.
     fn get_links(&self, _keys: &[AncestorKey]) -> Result<Vec<Option<Link>>, AncestorStoreError> {
         unsupported("links")
     }

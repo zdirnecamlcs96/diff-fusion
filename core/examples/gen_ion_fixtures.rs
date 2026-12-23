@@ -1,4 +1,4 @@
-//! Plan § 7.3: write spec/fixtures/ion-store/rust/{IonText,IonBinary}/ from
+//! Write spec/fixtures/ion-store/rust/{IonText,IonBinary}/ from
 //! spec/fixtures/ion-store/expected.json. TypeScript reads them back
 //! (and scripts/gen-ion-fixtures.ts writes the typescript/ twin).
 //!

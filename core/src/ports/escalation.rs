@@ -14,7 +14,7 @@ use crate::application::policy::UnresolvedConflict;
 use crate::domain::idempotency::idempotency_key;
 use serde_json::{Value, json};
 
-/// Identifies one escalation: one conflicted path of one entity (plan § 1.8).
+/// Identifies one escalation: one conflicted path of one entity.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EscalationKey {
     pub entity_type: String,

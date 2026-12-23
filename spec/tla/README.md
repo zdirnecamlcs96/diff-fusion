@@ -1,7 +1,7 @@
 # TLA+ models of the sync protocol
 
-Plan Phase 0. These models check the sync cycle (plan § 1.2) and the batch
-lease (§ 3.4) before the code changes, so a race shows up as a TLC trace,
+These models check the sync cycle and the batch
+lease before the code changes, so a race shows up as a TLC trace,
 not as corrupted data.
 
 Run every config (TLC runs in a container; needs podman or docker):
@@ -20,10 +20,10 @@ each) run weekly and on manual dispatch.
 
 | File | Models |
 | --- | --- |
-| `SyncCycleLegacy.tla` | The cycle on `dev` before § 1.2: one ancestor, advanced after every push succeeds |
-| `SyncCycle.tla` | The § 1.2 cycle: `agreed`, per-side `base`, per-side `pending`, `seq`; an Additive field `c` and an `OwnedBy(A)` field `o` |
-| `BatchLease.tla` | § 3.4 lease with fencing tokens; runners may pause and lose the lease |
-| `CreateLink.tla` | § 3.3 create without duplicates: `PendingCreateB` link row, lookup on B, create; a timed-out create may land after the next lookup |
+| `SyncCycleLegacy.tla` | The cycle before 0.2: one ancestor, advanced after every push succeeds |
+| `SyncCycle.tla` | The current cycle: `agreed`, per-side `base`, per-side `pending`, `seq`; an Additive field `c` and an `OwnedBy(A)` field `o` |
+| `BatchLease.tla` | Batch lease with fencing tokens; runners may pause and lose the lease |
+| `CreateLink.tla` | Create without duplicates: `PendingCreateB` link row, lookup on B, create; a timed-out create may land after the next lookup |
 
 `SyncCycle.tla` knobs: `Capability` (`Strong` = a push checks the expected
 version, `None` = it does not), `EchoMode` (how the cycle decides a pending
@@ -40,8 +40,8 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `SyncCycle_Deep` | invariants hold (1 runner, 3 edits/side, 2 failures) | holds | 12,086,112 | 3 min |
 | `SyncCycle_NoneOwner` | `NoLostOwnerEdit`, `HonestBase`, `SingleCommitter` hold without conditional writes | holds | 20,266,406 | 5 min 41 s |
 | `SyncCycleLegacy` | `NoDoubleApply` violated | violated (shortest trace: 10 → 17, B's +2 merged twice) | 507 | < 1 s |
-| `SyncCycleLegacy_Trace` | `NotPlanTrace` violated: the plan's 10 → 15 → 18 run (+2, +3, then +3 again) | violated: 10 → 18 trace | — | < 1 s |
-| `SyncCycle_EchoValue` | `NoDoubleApply` violated (§ 0.3 suspected gap) | violated | — | < 1 s |
+| `SyncCycleLegacy_Trace` | `NotDoubleApplyTrace` violated: the 10 → 15 → 18 run (+2, +3, then +3 again) | violated: 10 → 18 trace | — | < 1 s |
+| `SyncCycle_EchoValue` | `NoDoubleApply` violated (echo check by value) | violated | — | < 1 s |
 | `SyncCycle_None` | `NoDoubleApply` violated (shared Additive without conditional writes) | violated | — | < 1 s |
 | `SyncCycle_StateLast` | `NoDoubleApply` violated | violated | — | < 1 s |
 | `BatchLease` | `SingleCommitter`, `TokensIncrease` hold (3 runners) | holds | 48,340 | < 1 s |
@@ -49,14 +49,14 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `CreateLink` | `NoDuplicate`, `LinkedExists` hold (B keys records by a unique external id) | holds | 36 | < 1 s |
 | `CreateLink_NoUniqueId` | `NoDuplicate` violated: a late create adds a second record | violated | — | < 1 s |
 
-Bounds differ from plan § 0.4 (2 runners × 3 edits × 2 failures in one
-config). That configuration passed 13M states with no violation but did
+The full bounds (2 runners × 3 edits × 2 failures) are not one config.
+That configuration passed 13M states with no violation but did
 not finish in 9 minutes, so it is split into `SyncCycle` (concurrency) and
 `SyncCycle_Deep` (edit/failure depth).
 
-## Findings that change plan § 1.2
+## Design findings
 
-1. **The echo check must not compare values (§ 0.3 gap confirmed).**
+1. **The echo check must not compare values.**
    `SyncCycle_EchoValue`: a push to B fails, then a user sets B to exactly
    the pending value. "B equals `pending_b.value`" is read as "our write
    landed", and the user's delta is lost (`agreed.c = 1`, user deltas = 2).

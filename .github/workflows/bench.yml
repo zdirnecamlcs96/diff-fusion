@@ -1,6 +1,6 @@
 name: Bench
 
-# Plan § 5.4: end-to-end and kernel benchmarks on every PR that touches the
+# End-to-end and kernel benchmarks on every PR that touches the
 # library. Results are uploaded as the `bench-results` artifact; the gates
 # compare them with the same runners on the PR's base branch.
 on:

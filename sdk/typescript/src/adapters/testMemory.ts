@@ -95,7 +95,7 @@ function shallowMerge(base: JsonValue, patch: JsonValue): JsonValue {
 }
 
 /**
- * In-memory reference adapter. Also a native `BatchSystemPort` (plan § 2.3)
+ * In-memory reference adapter. Also a native `BatchSystemPort`
  * with a configurable `maxBatchSize`, injectable per-item upsert failures, a
  * simulated latency and a requests-per-second limit. Latency and the limit
  * run on a virtual clock (`clockMs`, `advanceClock`), so a benchmark of
@@ -165,7 +165,7 @@ export class TestMemoryAdapter implements BatchSystemPort {
 	}
 
 	/**
-	 * Declare a different conditional-write strength (plan § 1.7). Only the
+	 * Declare a different conditional-write strength. Only the
 	 * declaration changes; the adapter still checks versions.
 	 */
 	withConditionalWrites(strength: ConditionalWrites): this {
@@ -173,7 +173,7 @@ export class TestMemoryAdapter implements BatchSystemPort {
 		return this;
 	}
 
-	/** Records per batch call (plan § 2.3). Default 1. */
+	/** Records per batch call. Default 1. */
 	withMaxBatchSize(n: number): this {
 		this.batchSize = Math.max(1, n);
 		return this;
@@ -359,7 +359,7 @@ export class TestMemoryAdapter implements BatchSystemPort {
 		pageSize: number,
 	): Promise<Page<FetchedRecord>> {
 		const { since, started, after } = parseCursor(cursor);
-		// The cursor is taken at the START of a read (plan § 2.2), so a record
+		// The cursor is taken at the START of a read, so a record
 		// written during the read is listed again next time.
 		const [startedSeq, startedMs] = started ?? [this.writeSeq, this.clock];
 		this.call();
@@ -541,7 +541,7 @@ export class TestMemoryAdapter implements BatchSystemPort {
 		// ponytail: top-level shallow merge; deep path-merge if nested local fields ever needed
 		const mergedCanonical =
 			payload.kind === "Patch"
-				? // A patch (plan § 1.6) sets only the paths it names.
+				? // A patch sets only the paths it names.
 					applyUpsertPayload(payload, existingCanonical ?? {})
 				: existingCanonical !== undefined
 					? shallowMerge(existingCanonical, payload.value)

@@ -10,7 +10,7 @@ import {
   assertLinkStoreContract,
 } from "../../src/ports/conformance.js";
 
-// plan § 1.3: every bundled store meets the compare-and-swap contract.
+// Every bundled store meets the compare-and-swap contract.
 describe("AncestorStore CAS contract", () => {
   it("InMemoryAncestorStore", async () => {
     await assertAncestorStoreContract(new InMemoryAncestorStore());
@@ -21,7 +21,7 @@ describe("AncestorStore CAS contract", () => {
   });
 });
 
-describe("batch store rules (plan 6.2)", () => {
+describe("batch store rules", () => {
   it("in-memory store: getMany / compareAndPutMany positional, leases fence", async () => {
     await assertBatchStoreContract(new InMemoryAncestorStore());
   });
@@ -32,7 +32,7 @@ describe("batch store rules (plan 6.2)", () => {
   });
 });
 
-describe("link table rules (plan 3.3)", () => {
+describe("link table rules", () => {
   it("in-memory store", async () => {
     await assertLinkStoreContract(new InMemoryAncestorStore());
   });

@@ -1,5 +1,5 @@
 /**
- * Plan § 5.1 end-to-end scenarios: e2e-steady, e2e-burst, e2e-flaky.
+ * End-to-end scenarios: e2e-steady, e2e-burst, e2e-flaky.
  * Run with `npx tsx tests/bench/e2e.ts [scenario...]`; writes
  * bench-results/<scenario>.json. Latency and the rate limit run on the
  * test adapter's virtual clock, so a run takes seconds, not hours.

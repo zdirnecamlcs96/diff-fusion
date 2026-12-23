@@ -356,7 +356,7 @@ describe("error wrapping", () => {
   });
 });
 
-describe("plan § 1.2 migration of pre-0.2 files", () => {
+describe("migration of pre-0.2 files", () => {
   async function legacyStore(suffix: string) {
     const dir = await freshDir(suffix);
     const store = await FilesystemAncestorStore.open(dir);

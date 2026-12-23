@@ -113,7 +113,7 @@ async fn partial_failure_commits_decision_and_keeps_b_pending() {
     // The orchestrator must:
     //   (1) surface the StaleWrite error,
     //   (2) commit the decision as `agreed` with B's write pending, and
-    //       keep B's base at the value B still holds (plan § 1.2; before
+    //       keep B's base at the value B still holds (before
     //       0.2 the single ancestor stayed frozen instead).
     let inner_a = TestMemoryAdapter::new("sys_a");
     let inner_b = TestMemoryAdapter::new("sys_b");
@@ -297,11 +297,11 @@ async fn replay_after_partial_failure_converges_b() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan § 1.1 — double-apply after a partial push failure.
+// Double-apply after a partial push failure.
 //
-// These tests FAIL on the single-ancestor orchestrator: the ancestor stays
-// frozen after B's push fails, so the retry re-applies A's already-merged
-// delta. They pass once § 1.2 (per-side sync state) lands.
+// These tests failed on the single-ancestor orchestrator: the ancestor stayed
+// frozen after B's push fails, so the retry re-applied A's already-merged
+// delta. The per-side sync state fixes them.
 // ---------------------------------------------------------------------------
 
 /// Upsert passes through to `inner` (the write lands) but the first call

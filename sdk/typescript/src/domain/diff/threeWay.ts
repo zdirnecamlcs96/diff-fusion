@@ -29,7 +29,7 @@ export interface FieldChange {
   source: ChangeSource;
   /**
    * A's base at this path when A changed it AND that base differs from
-   * `oldValue` (the agreed value) — plan § 1.2. Absent otherwise.
+   * `oldValue` (the agreed value). Absent otherwise.
    */
   baseFromA?: JsonValue;
   baseFromB?: JsonValue;
@@ -48,7 +48,7 @@ export function threeWayDiff(ancestor: JsonValue, a: JsonValue, b: JsonValue): C
 }
 
 /**
- * Three-way diff with a separate base per side (plan § 1.2): a side changed
+ * Three-way diff with a separate base per side: a side changed
  * a path when its value differs from its own base. `oldValue` is `agreed`.
  * `threeWayDiff(anc, a, b)` equals `threeWayDiffSplit(anc, anc, a, anc, b)`.
  */

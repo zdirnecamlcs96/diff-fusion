@@ -1,11 +1,11 @@
 --------------------------- MODULE SyncCycleLegacy ---------------------------
 (***************************************************************************)
-(* The cycle on `dev` before plan § 1.2 (core/src/application/            *)
+(* The cycle before version 0.2 (core/src/application/                    *)
 (* orchestrator.rs): one shared ancestor, advanced only after every push  *)
 (* succeeds. A single Additive counter is enough to show the bug.          *)
 (*                                                                         *)
 (* Expected result: NoDoubleApply is VIOLATED with the 10 -> 18 trace from *)
-(* plan § 1.1 (ancestor 10, A +2, B +3, push A ok, push B fails, retry).   *)
+(* ancestor 10, A +2, B +3, push A ok, push B fails, retry.                *)
 (***************************************************************************)
 EXTENDS Integers, TLC
 
@@ -111,8 +111,8 @@ Quiet == \A r \in Runners : pc[r] = "idle" /\ \A s \in Sides : sys[s].c = anc
 \* Once quiet, the counter holds the initial value plus every user delta once.
 NoDoubleApply == Quiet => anc = InitC + delta
 
-\* Plan § 0.4's trace: edits of +2 and +3 (expected 15) settle at 18,
+\* The documented trace: edits of +2 and +3 (expected 15) settle at 18,
 \* because a retry merges the +3 again. SyncCycleLegacy_Trace.cfg expects
 \* this to be violated, so TLC prints that exact run.
-NotPlanTrace == ~(Quiet /\ delta = 5 /\ anc = InitC + 8)
+NotDoubleApplyTrace == ~(Quiet /\ delta = 5 /\ anc = InitC + 8)
 ==============================================================================

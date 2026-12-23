@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestPolicyVectors replays spec/vectors/policy-vectors.json (plan § 1.2):
+// TestPolicyVectors replays spec/vectors/policy-vectors.json:
 // split diff, then resolve, each policy against diverged per-side bases.
 func TestPolicyVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../spec/vectors/policy-vectors.json")

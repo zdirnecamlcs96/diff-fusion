@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Plan § 4.3: decide-batch vectors pass in Go.
+// Decide-batch vectors pass in Go.
 func TestDecideBatchVectors(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "vectors", "decide-batch-vectors.json"))
 	if err != nil {

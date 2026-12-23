@@ -1,7 +1,6 @@
-//! `BatchSystemPort` — optional bulk operations on top of [`SystemPort`]
-//! (plan § 2.1).
+//! `BatchSystemPort` — optional bulk operations on top of [`SystemPort`].
 //!
-//! Rules every implementation follows (plan § 2.2):
+//! Rules every implementation follows:
 //! - Results are positional: `results[i]` belongs to `inputs[i]`.
 //! - One item's failure never fails the call; it becomes that item's `Err`.
 //! - A vendor-wide error (auth, 429) returns the same `Err` for every item,
@@ -27,7 +26,7 @@ pub struct FetchedRecord {
     pub canonical_id: Option<String>,
     pub canonical: Value,
     pub ext_ref: ExternalRef,
-    /// A listing reports a deleted record with `deleted: true` (plan § 3.3).
+    /// A listing reports a deleted record with `deleted: true`.
     pub deleted: bool,
 }
 

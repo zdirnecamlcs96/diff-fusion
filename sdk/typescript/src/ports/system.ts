@@ -20,7 +20,7 @@
  * check the system makes atomically with the write is safe (`"Strong"`). A
  * read-before-write check in the adapter is best effort (`"Weak"`): another
  * writer can land between the read and the write. Declare what the system
- * really does in `SystemPort.capabilities` (plan § 1.7).
+ * really does in `SystemPort.capabilities`.
  *
  * # Idempotency
  *
@@ -53,7 +53,7 @@ export class ExternalRef {
 }
 
 /**
- * What `SystemPort.upsert` writes (plan § 1.6). Mirrors Rust `UpsertPayload`.
+ * What `SystemPort.upsert` writes. Mirrors Rust `UpsertPayload`.
  * - `Full`: the whole canonical document; sent only to adapters that declare
  *   `wantsFullDocument()`.
  * - `Patch`: only the dotted paths where the side differs from the decision.
@@ -73,7 +73,7 @@ export function applyUpsertPayload(payload: UpsertPayload, current: JsonValue): 
 }
 
 /**
- * How a system enforces `expectVersion` on writes (plan § 1.7). Mirrors Rust
+ * How a system enforces `expectVersion` on writes. Mirrors Rust
  * `ConditionalWrites`.
  * - `Strong`: the system rejects a stale version atomically with the write.
  * - `Weak`: the adapter reads the version, then writes: best effort.
@@ -86,7 +86,7 @@ export interface Capabilities {
   readonly conditionalWrites: ConditionalWrites;
 }
 
-/** Result of `SystemPort.upsert` (plan § 1.4). Mirrors Rust `UpsertOutcome`. */
+/** Result of `SystemPort.upsert`. Mirrors Rust `UpsertOutcome`. */
 export interface UpsertOutcome {
   /** The ref after the write, with the post-write version. */
   readonly extRef: ExternalRef;
@@ -157,7 +157,7 @@ export interface SystemPort {
   /**
    * What this system supports. Omitted: no conditional writes. The
    * orchestrator refuses a shared (non-`OwnedBy`) field unless both sides
-   * are `"Strong"` (plan § 1.7).
+   * are `"Strong"`.
    */
   capabilities?(): Capabilities;
 
@@ -168,7 +168,7 @@ export interface SystemPort {
   wantsFullDocument?(): boolean;
 
   /**
-   * The canonical value this system would save for `value` (plan § 1.4).
+   * The canonical value this system would save for `value`.
    * Used when `upsert` returns no `confirmed` value. Omitted: identity.
    */
   normalize?(value: JsonValue): JsonValue;

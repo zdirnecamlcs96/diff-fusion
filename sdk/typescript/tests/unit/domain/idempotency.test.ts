@@ -63,7 +63,7 @@ describe("idempotencyKey — ported Rust tests", () => {
   });
 });
 
-describe("idempotencyKey — plan § 1.5 (target + expected version)", () => {
+describe("idempotencyKey (target + expected version)", () => {
   it("x_y_x_flip_yields_three_distinct_keys", () => {
     const x: JsonValue = { status: "open" };
     const y: JsonValue = { status: "closed" };

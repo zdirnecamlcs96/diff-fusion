@@ -231,7 +231,7 @@ impl MergePolicy for SetByKey {
             Ok(arr) => arr,
             Err(o) => return o,
         };
-        // Plan § 1.2: a side whose base differs from agreed is first
+        // A side whose base differs from agreed is first
         // rebased onto agreed (its own keyed changes, applied to agreed).
         let rebase = |base: Option<&Value>, label: &str, side_is_a: bool, side: &[Value]| {
             let Some(base) = base else { return Ok(side.to_vec()) };
@@ -776,7 +776,7 @@ mod tests {
     }
 
 
-    // --- Plan § 1.2: keyed changes against each side's own base ------------
+    // --- Keyed changes against each side's own base ------------
 
     #[test]
     fn diverged_base_applies_only_the_side_row_changes() {

@@ -1,4 +1,4 @@
-/** Plan § 1.7: shared fields need Strong conditional writes, unless opted out. */
+/** Shared fields need Strong conditional writes, unless opted out. */
 import { describe, expect, it } from "vitest";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
@@ -18,7 +18,7 @@ const build = (policies: PolicyMap, allowBestEffortSharedFields?: boolean) =>
     { allowBestEffortSharedFields },
   );
 
-describe("capabilities (plan 1.7)", () => {
+describe("capabilities", () => {
   it("an Additive field with a None side fails construction", () => {
     const make = () => build(new PolicyMap().with("qty", new Additive()));
     expect(make).toThrow(CapabilityError);

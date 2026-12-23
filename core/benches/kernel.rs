@@ -1,4 +1,4 @@
-//! Plan § 5.1 kernel scenarios with criterion: `cargo bench --bench kernel`.
+//! Kernel scenarios with criterion: `cargo bench --bench kernel`.
 //! Results go to target/criterion; the CI gates use the JSON from
 //! `examples/bench_batch.rs` and `sdk/typescript/tests/bench/`.
 

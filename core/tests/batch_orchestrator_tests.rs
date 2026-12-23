@@ -1,4 +1,4 @@
-//! Plan § 3.5 / 3.3: the Rust batch orchestrator. Mirrors
+//! The Rust batch orchestrator. Mirrors
 //! sdk/typescript/tests/integration/batchOrchestrator.test.ts and
 //! batchCreateLinkDelete.test.ts.
 
@@ -229,7 +229,7 @@ async fn an_id_list_runs_without_cursors() {
     expect_converged(&w, &["po-0007".to_string()]).await;
 }
 
-// ---- create, link, delete (plan § 3.3) ----
+// ---- create, link, delete ----
 
 struct Setup {
     a: TestMemoryAdapter,

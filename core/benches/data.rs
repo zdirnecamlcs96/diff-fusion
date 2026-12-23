@@ -1,4 +1,4 @@
-//! Plan § 5.1: deterministic benchmark data, shared by `benches/kernel.rs`
+//! Deterministic benchmark data, shared by `benches/kernel.rs`
 //! and `examples/bench_batch.rs`. A bit-for-bit port of
 //! `sdk/typescript/tests/bench/data.ts` (same seed, same mulberry32), so
 //! both runtimes benchmark the same workload.

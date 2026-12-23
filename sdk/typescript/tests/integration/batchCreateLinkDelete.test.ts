@@ -1,4 +1,4 @@
-/** Plan § 3.3 / 3.5: create without duplicates, links, depends_on, deletes. */
+/** Create without duplicates, links, depends_on, deletes. */
 import { describe, expect, it } from "vitest";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
@@ -44,7 +44,7 @@ async function doc(side: TestMemoryAdapter, cid: string) {
   return ref === undefined ? undefined : (await side.fetch(ET, ref)).canonical;
 }
 
-describe("create, link and delete (plan 3.3)", () => {
+describe("create, link and delete", () => {
   it("a record on A only is created on B once and linked", async () => {
     const { a, b, store, run } = setup();
     a.seed(ET, "po-1", { qty: 1 });

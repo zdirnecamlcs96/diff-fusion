@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Plan § 5.1/5.3 kernel benchmarks: go test -bench . -run '^$' ./kernel
+// Kernel benchmarks: go test -bench . -run '^$' ./kernel
 // Records have the same shape as benches/data.rs (top-level ints plus a
 // keyed `lines` array); every 10th record is edited on each side.
 

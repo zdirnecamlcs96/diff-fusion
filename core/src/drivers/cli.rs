@@ -26,7 +26,7 @@ pub enum Commands {
         #[arg(long, default_value = "format_b")]
         format_b: String,
     },
-    /// Rewrite a filesystem store's files in another format (plan § 7.3)
+    /// Rewrite a filesystem store's files in another format
     StoreConvert {
         /// Store root directory
         dir: String,

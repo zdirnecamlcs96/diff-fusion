@@ -9,9 +9,9 @@
 - `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
   `deleted: false` (a listing sets `true` for a deleted record).
 
-### Added (PR 16)
+### Added
 
-- **Optional Ion store format (plan 7).** `FilesystemAncestorStore` can
+- **Optional Ion store format.** `FilesystemAncestorStore` can
   write Amazon Ion text or binary: Rust `with_format(Format::IonText |
   IonBinary)` behind the new `ion` feature (`ion-rs`), TS
   `FilesystemAncestorStore.open(dir, { format })` with `ion-js` as an
@@ -24,9 +24,9 @@
   nothing changes for existing stores.
 - `cargo test --features ion` runs in CI.
 
-### Added (PR 15)
+### Added
 
-- **Benchmarks (plan 5.1–5.4).** Criterion kernel benches
+- **Benchmarks.** Criterion kernel benches
   (`core/benches/kernel.rs`), Go `testing.B` benches, and end-to-end
   runners in Rust (`examples/bench_batch.rs`) and TS (`npm run
   bench:e2e`, `npm run bench:kernel`) writing
@@ -37,7 +37,7 @@
 
 ### Changed
 
-- **TS batch runs keep the single-record decision (plan 4.3 gate).** The
+- **TS batch runs keep the single-record decision.** The
   gate needs `decideBatch` on 1,000 records × 50 fields to be at least
   3× faster than 1,000 single calls. Measured (Apple M2 Pro, Node 24,
   p50): single 101 ms, batch 170 ms (0.6×). The `decide_batch` wasm call
@@ -51,16 +51,16 @@
 ### Fixed
 
 - `migrateLegacyFiles` / `migrate_legacy_files` skip the `__leases`,
-  `__checkpoints` and `__links` directories. In TS (PR 12) the migration
+  `__checkpoints` and `__links` directories. In TS the migration
   failed once a batch run had written a lease. Entity types whose
   sanitized name starts with `__` are skipped too.
 
-Plan PRs 10–16 (batch sync).
+Batch sync, benchmarks and the optional Ion store format.
 
 ### Breaking
 
-- **`SyncError` gains `RateLimited { retry_after_ms }` and `Unsupported`
-  (plan 2.2)**, and derives `Clone` (TS: kinds `"RateLimited"` with
+- **`SyncError` gains `RateLimited { retry_after_ms }` and `Unsupported`**,
+  and derives `Clone` (TS: kinds `"RateLimited"` with
   `retryAfterMs`, and `"Unsupported"`).
 
   *Migrate:* exhaustive `match`es on `SyncError` add the two arms.
@@ -68,7 +68,7 @@ Plan PRs 10–16 (batch sync).
 
 ### Added
 
-- **Rust batch orchestrator (plan 3.1–3.4, PR 14).**
+- **Rust batch orchestrator.**
   `application::batch_orchestrator::BatchOrchestrator::run_batch`, with
   `BatchClock`, `RateLimiter` / `TokenBucketRateLimiter`, `RetryPolicy`,
   `DeletePolicy`, `with_depends_on` and a `BatchReport`. `AncestorStore`
@@ -78,18 +78,18 @@ Plan PRs 10–16 (batch sync).
   `BatchSystemPort::delete_many` (default: unsupported).
   `TestMemoryAdapter::{timeout_upserts_for, clear_injected_failures,
   delete_record}`.
-- **Shared scenarios (plan 6.4).** `spec/scenarios/*.json` (1.1 ×4, 1.3,
-  3.5, e2e-flaky at small scale), run by `core/tests/scenario_tests.rs`
+- **Shared scenarios.** `spec/scenarios/*.json` (partial failures,
+  concurrent cycles, batch failures, e2e-flaky at small scale), run by `core/tests/scenario_tests.rs`
   and `tests/integration/scenarios.test.ts`.
 
-- **Create, link and delete in batch runs (plan 3.3).** Link table on the
+- **Create, link and delete in batch runs.** Link table on the
   store (`getLinks`, `compareAndPutLinks`; filesystem: `__links/`),
   checked by `assertLinkStoreContract`. `FetchedRecord.deleted`, optional
   `BatchSystemPort.deleteMany`, `DeletePolicy` (`Escalate` default,
   `Propagate`, `Ignore`) and `dependsOn` in `BatchOrchestratorConfig`.
   `TestMemoryAdapter.deleteRecord` and `timeoutUpsertsFor`. TLA+:
   `spec/tla/CreateLink.tla`.
-- **Batch orchestrator, TypeScript (plan 3.1, 3.2, 3.4).**
+- **Batch orchestrator, TypeScript.**
   `BatchOrchestrator.runBatch(entityType, ChangedSince | Ids)` returns a
   `BatchReport`. New `RateLimiter` port with a default
   `TokenBucketRateLimiter`. Retries use exponential backoff with jitter.
@@ -99,12 +99,11 @@ Plan PRs 10–16 (batch sync).
   `putCheckpoint`. Both bundled stores implement them, checked by the new
   `assertBatchStoreContract`. The filesystem store keeps leases in
   `__leases/` and checkpoints in `__checkpoints/`.
-  `TestMemoryAdapter.clearInjectedFailures()`. The Rust port comes in
-  PR 14.
+  `TestMemoryAdapter.clearInjectedFailures()`.
 
-- **`decide_batch` (plan 4.1–4.3).** New pure
+- **`decide_batch`.** New pure
   `application::decide::{decide, decide_batch}` (in `application`, not
-  `domain` as the plan says, because it uses the policy resolver). Wire
+  `domain`, because it uses the policy resolver). Wire
   entry `decide_batch` / wasip1 `df_decide_batch`, TS `kernelDecideBatch`
   / `kernelDecideBatchRaw`, Go `Kernel.DecideBatch`. Schemas are
   `spec/schema/decide-batch-{input,output}.schema.json` (one record
@@ -112,11 +111,11 @@ Plan PRs 10–16 (batch sync).
   Vectors: `spec/vectors/decide-batch-vectors.json`
   (`core/examples/gen_decide_batch_vectors.rs`).
 
-- **`BatchSystemPort` (plan 2.1–2.3).** New `ports::batch_system`
+- **`BatchSystemPort`.** New `ports::batch_system`
   (TS `ports/batchSystem`): `list_changed_since`, `fetch_many`,
   `find_many_by_canonical_id`, `upsert_many`, `max_batch_size`, with
   default implementations and the `Batched(port)` wrapper.
-  `Page::has_more` is added to the plan's `Page` so that a caller can tell
+  `Page::has_more` lets a caller tell
   "more pages" from "resume cursor for the next run".
   `TestMemoryAdapter` implements it natively with `with_max_batch_size`,
   `with_latency_ms`, `with_rate_limit` (virtual clock: `clock_ms`,
@@ -127,12 +126,11 @@ Plan PRs 10–16 (batch sync).
 
 ## 0.2.0
 
-Breaking release: plan PRs 1–9 (correctness fixes). See
-`diff-fusion correctness and batch sync implementation plan.md`.
+Breaking release: correctness fixes.
 
 ### Breaking
 
-- **Conditional-write strength (plan 1.7).** New
+- **Conditional-write strength.** New
   `SystemPort::capabilities() -> Capabilities { conditional_writes:
   Strong | Weak | None }`, default `None` (TS optional `capabilities?()`).
   `Orchestrator::new` now returns `Result<Self, CapabilityError>`, and so
@@ -154,7 +152,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   well. Policy maps loaded from a `PolicyStore` at run time are not
   checked.
 
-- **Idempotency key inputs (plan 1.5).** `idempotency_key` /
+- **Idempotency key inputs.** `idempotency_key` /
   `idempotencyKey` now take `(canonical_id, target_system, operation,
   expect_version, payload)`. Every key value changes, and
   `spec/vectors/idempotency-vectors.json` is regenerated.
@@ -168,7 +166,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   write in flight across the upgrade may be applied once more by vendors
   that dedupe only by key.
 
-- **Per-side sync state (plan 1.2).** `AncestorEntry` is replaced by
+- **Per-side sync state.** `AncestorEntry` is replaced by
   `SyncState { agreed, base_a, base_b, pending_a, pending_b, version_a,
   version_b, seq, updated_at_ms }` (TS: `SyncState`, camelCase).
   `AncestorStore::get/put` take and return `SyncState`. `FieldChange`
@@ -200,7 +198,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
     `was_applied`; without it, the echo check compares values (best
     effort).
 
-- **Compare-and-swap store writes (plan 1.3).** `AncestorStore::put` is
+- **Compare-and-swap store writes.** `AncestorStore::put` is
   replaced by `compare_and_put(key, expected_seq, state)` (TS
   `compareAndPut`). It writes only when the stored `seq` equals
   `expected_seq` (`None` / `undefined` = must not exist); otherwise it
@@ -218,7 +216,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   `ports::conformance::assert_ancestor_store_contract` (TS
   `assertAncestorStoreContract`).
 
-- **`upsert` returns `UpsertOutcome` (plan 1.4).** `SystemPort::upsert`
+- **`upsert` returns `UpsertOutcome`.** `SystemPort::upsert`
   now returns `UpsertOutcome { ext_ref, confirmed: Option<Value> }` (TS
   `{ extRef, confirmed? }`) instead of `ExternalRef`. New optional
   `SystemPort::normalize(&Value) -> Value` (TS `normalize?`), default
@@ -234,7 +232,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   without the new fields read them as `false`, which costs at most one
   extra push per entity.
 
-- **`upsert` takes an `UpsertPayload` (plan 1.6).** The third argument is
+- **`upsert` takes an `UpsertPayload`.** The third argument is
   now `UpsertPayload::Patch(Vec<(path, Value)>)` with only the paths where
   the side differs from the decision, or `UpsertPayload::Full(Value)` for
   adapters that return `true` from the new `wants_full_document` (TS
@@ -250,7 +248,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   documents overrides `wants_full_document` to return `true`. Direct
   callers wrap the document: `&UpsertPayload::Full(doc)`.
 
-- **Exact comparison (plan 1.9).** `compare_json` (and so the three-way
+- **Exact comparison.** `compare_json` (and so the three-way
   diff) reports a missing key against `null` as a change, and compares
   numbers without an epsilon: `0.1 + 0.2` vs `0.3` is now a change, while
   `5` vs `5.0` (also inside arrays) is still equal. New
@@ -263,7 +261,7 @@ Breaking release: plan PRs 1–9 (correctness fixes). See
   *Migrate:* nothing for most users. Send decimals that need every digit
   as strings at the boundary.
 
-- **Escalation queue: one item per conflicted path (plan 1.8).**
+- **Escalation queue: one item per conflicted path.**
   `EscalationQueue::push` is replaced by `upsert`, plus `open_for`,
   `resolve` and `remove` (TS: `upsert`, `openFor`, `resolve`, `remove`).
   `EscalationItem` now holds one `conflict` (was `conflicts: Vec`), a

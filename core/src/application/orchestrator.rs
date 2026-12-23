@@ -60,7 +60,7 @@ pub struct ShadowReport {
     pub would_write: Option<Value>,
 }
 
-/// Construction options (plan § 1.7).
+/// Construction options.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OrchestratorOptions {
     /// Allow shared (non-`OwnedBy`) fields on a side without
@@ -85,7 +85,7 @@ pub struct CapabilityError {
     pub strength: ConditionalWrites,
 }
 
-/// Refuse the first shared field when a side is not Strong (plan § 1.7).
+/// Refuse the first shared field when a side is not Strong.
 fn check_capabilities(
     policies: &PolicyMap,
     sides: [(&str, ConditionalWrites); 2],
@@ -101,7 +101,7 @@ fn check_capabilities(
     }
 }
 
-/// What a cycle does with a conflict it cannot resolve (plan § 1.8).
+/// What a cycle does with a conflict it cannot resolve.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ConflictMode {
     /// Nothing is committed or pushed for the entity until the conflict is
@@ -133,7 +133,7 @@ pub struct Orchestrator<A: SystemPort, B: SystemPort> {
 
 impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
     /// Fails when a shared field targets a side without strong conditional
-    /// writes (plan § 1.7); see [`Orchestrator::with_options`].
+    /// writes; see [`Orchestrator::with_options`].
     pub fn new(
         side_a: A,
         side_b: B,
@@ -200,7 +200,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         self
     }
 
-    /// Set what a cycle does with an unresolved conflict (plan § 1.8).
+    /// Set what a cycle does with an unresolved conflict.
     pub fn with_conflict_mode(mut self, mode: ConflictMode) -> Self {
         self.conflict_mode = mode;
         self
@@ -257,10 +257,10 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             .clone()
             .unwrap_or_else(|| SyncState::new(views.a.clone(), now_ms));
 
-        // TLA+: EchoCheck (plan § 1.2 step 2)
+        // TLA+: EchoCheck
         self.echo_checks(entity_type, canonical_id, &views, &mut state).await?;
 
-        // Plan § 1.2 step 3: split diff + resolve.
+        // Split diff + resolve.
         let changelog = three_way_diff_split(
             &state.agreed, &state.base_a, &views.a, &state.base_b, &views.b,
         );
@@ -272,7 +272,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
                 Decision::Escalated(conflicts) => return Ok(CycleOutcome::Escalated { conflicts }),
             }
         };
-        // Plan § 1.8 BlockField: at a blocked path each side keeps its own
+        // BlockField: at a blocked path each side keeps its own
         // value (it is not pushed), and its base keeps the old value there,
         // so the next cycle sees the same conflict again.
         let target_a = keep_blocked(&merged, &views.a, &blocked);
@@ -280,11 +280,11 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let base_a = keep_blocked(&views.a, &state.base_a, &blocked);
         let base_b = keep_blocked(&views.b, &state.base_b, &blocked);
 
-        // TLA+: CommitDecision (plan § 1.2 step 4). Bases become what we
+        // TLA+: CommitDecision. Bases become what we
         // read; every side that does not hold the decision gets a pending
         // write. A side holds it when it equals the decision, or when it is
         // unchanged, the decision is unchanged and it already held `agreed`
-        // in its own (possibly reformatted) form (plan § 1.4).
+        // in its own (possibly reformatted) form.
         let holds = |view: &Value, target: &Value, base: &Value, held: bool| {
             same(view, target) || (same(&merged, &state.agreed) && same(view, base) && held)
         };
@@ -316,7 +316,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let expected_seq = stored.as_ref().map(|s| s.seq);
         next.seq = expected_seq.map_or(0, |s| s) + 1;
         next.updated_at_ms = now_ms;
-        // Compare-and-swap (plan § 1.3): if another cycle committed since
+        // Compare-and-swap: if another cycle committed since
         // ReadState, this one lost; it pushes nothing and reports StaleWrite.
         self.ancestor
             .compare_and_put(key.clone(), expected_seq, next.clone())
@@ -331,7 +331,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             self.escalation.remove(&done).map_err(|e| SyncError::transient(e.to_string()))?;
         }
 
-        // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted;
+        // TLA+: PushA / PushB. Both sides are attempted;
         // a failed side keeps its pending write for the next cycle.
         let mut pushed_to = Vec::new();
         // (side, pending, the value the side saved)
@@ -354,8 +354,8 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             }
         }
 
-        // TLA+: Confirm (plan § 1.2 step 6): base_x = the value the side
-        // saved (plan § 1.4), clear pending_x, compare-and-swap on our own
+        // TLA+: Confirm: base_x = the value the side
+        // saved, clear pending_x, compare-and-swap on our own
         // commit. Skipped if another
         // cycle wrote meanwhile; the next cycle's echo check then confirms
         // via the idempotency key.
@@ -418,7 +418,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let loaded = self.load_policy_override(entity_type)?;
         let mut resolution = resolve(changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
 
-        // Plan § 1.8: a reviewer's choice replaces the policy for its path.
+        // A reviewer's choice replaces the policy for its path.
         let chosen: Vec<(String, Value)> = self
             .escalation
             .open_for(entity_type, canonical_id)
@@ -574,7 +574,7 @@ enum Decision {
     Escalated(Vec<UnresolvedConflict>),
 }
 
-/// `into` with the value of `from` at each blocked path (plan § 1.8).
+/// `into` with the value of `from` at each blocked path.
 fn keep_blocked(into: &Value, from: &Value, blocked: &[String]) -> Value {
     let mut out = into.clone();
     for path in blocked {
@@ -613,8 +613,7 @@ pub(crate) fn same_content(old: &SyncState, new: &SyncState) -> bool {
         && old.holds_agreed_b == new.holds_agreed_b
 }
 
-/// The write a side needs: the full merged value (field-level patches come
-/// with plan § 1.6), asserting the version just read.
+/// The write a side needs: the full merged value, asserting the version just read.
 pub(crate) fn new_pending<P: SystemPort + ?Sized>(
     side: &P,
     canonical_id: &str,
@@ -642,9 +641,9 @@ pub(crate) fn same(x: &Value, y: &Value) -> bool {
 }
 
 /// Push a pending write. Sends only the paths where the side (as read,
-/// `view`) differs from the decision (plan § 1.6), unless the side wants
+/// `view`) differs from the decision, unless the side wants
 /// whole documents. Returns the value the side saved: the confirmed value
-/// when the side reports it, else `normalize` of the decision (plan § 1.4).
+/// when the side reports it, else `normalize` of the decision.
 async fn push<P: SystemPort>(
     side: &P,
     entity_type: &str,
@@ -665,7 +664,7 @@ async fn push<P: SystemPort>(
     Ok(out.confirmed.unwrap_or_else(|| side.normalize(&pending.value)))
 }
 
-/// What to send a side (plan § 1.6): only the paths where it (as read)
+/// What to send a side: only the paths where it (as read)
 /// differs from `value`, unless it wants whole documents. A root-level
 /// difference (a side that is not an object) has no path to patch; send
 /// the whole document.
@@ -679,7 +678,7 @@ pub(crate) fn payload_for<P: SystemPort + ?Sized>(side: &P, view: &Value, value:
     }
 }
 
-/// Plan § 1.2 step 2, as model-checked in `spec/tla/SyncCycle.tla`.
+/// The echo check, as model-checked in `spec/tla/SyncCycle.tla`.
 ///
 /// For each pending write to this side:
 /// - the side reports the key applied (or, when it cannot tell, the side

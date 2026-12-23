@@ -80,8 +80,8 @@ migrate_legacy_files` rewrites old files. Two shipped implementations:
 `InMemoryAncestorStore` (tests, ephemeral) and `FilesystemAncestorStore`
 (durable, atomic JSON-file writes, `adapters::filesystem_ancestor`).
 
-Writes go through `compare_and_put(key, expected_seq, state)` (plan
-§ 1.3): the write happens only if the stored `seq` still equals
+Writes go through `compare_and_put(key, expected_seq, state)`:
+the write happens only if the stored `seq` still equals
 `expected_seq` (`None` = must not exist), else `Conflict`. Two cycles on
 one entity cannot both commit; the loser's cycle fails with `StaleWrite`
 before pushing anything, and a retry converges. The in-memory store uses
@@ -89,7 +89,7 @@ a mutex; the filesystem store takes an exclusive `<file>.json.lock`, so it
 is **single-host only**. `ports::conformance::assert_ancestor_store_contract`
 checks any store against this contract.
 
-**Ion files (optional, plan § 7).** The filesystem store can write Amazon
+**Ion files (optional).** The filesystem store can write Amazon
 Ion text or binary instead of JSON: `with_format(Format::IonBinary)` in
 Rust (feature `ion`), `FilesystemAncestorStore.open(dir, { format:
 "IonBinary" })` in TypeScript (optional peer dependency `ion-js`). Ion
@@ -166,7 +166,7 @@ signals another actor moved first.
 
 ## Batch runs
 
-`BatchOrchestrator.runBatch(entityType, input)` (plan § 3) syncs many
+`BatchOrchestrator.runBatch(entityType, input)` syncs many
 records per run. It exists in TypeScript and in Rust
 (`application::batch_orchestrator`, `run_batch`). `input` is `{ kind: "ChangedSince" }`, which
 uses the stored cursors, or `{ kind: "Ids", ids }`.
@@ -183,7 +183,7 @@ uses the stored cursors, or `{ kind: "Ids", ids }`.
 3. **Decide.** The run does the echo check, then the split diff and
    resolve for each record, the same as a single cycle. It commits all
    decisions with one fenced `compareAndPutMany`. (TypeScript does not
-   call `decideBatch`: plan § 4.3's gate measured one batch call slower
+   call `decideBatch`: the benchmark measured one batch call slower
    than per-record calls; see `bench-results/decide-batch.json`.) A record that loses its compare-and-swap is retried
    next run.
 4. **Apply.** The run sends `upsertMany` chunks of `maxBatchSize` records,
@@ -202,7 +202,7 @@ uses the stored cursors, or `{ kind: "Ids", ids }`.
 `BatchReport` gives `seen`, `noop`, `synced`, `escalated`, `failed` (ids),
 `apiCalls` per side and `durationMs`.
 
-**Create, link and delete (plan § 3.3).** The store keeps a link per
+**Create, link and delete.** The store keeps a link per
 record: `{ aId, bId, status }`. `status` is one of `PendingCreateA`,
 `PendingCreateB`, `Linked` or `Deleted`. Listings report deleted records
 with `deleted: true`.
@@ -234,7 +234,7 @@ produce the same report counts. Differences in the Rust version:
 - A stale fence fails the whole `compare_and_put_many` call with
   `LeaseLost`. TypeScript returns `LeaseLost` for each entry.
 
-The headline cost of a run is API calls per record per side. The plan § 5
+The headline cost of a run is API calls per record per side. The
 benchmarks (`.github/workflows/bench.yml`) measure it on 10,000 records
 with 200 ms simulated latency and 10 requests per second, and fail a PR
 that raises it, creates a duplicate, or leaves a record unconverged after
@@ -275,7 +275,7 @@ From `core/src/domain/error.rs`:
 
 ## Cycle ordering
 
-The sequence for one pass of `Orchestrator::run_cycle_at` (plan § 1.2):
+The sequence for one pass of `Orchestrator::run_cycle_at`:
 
 1. Read the sync state, **then** both sides (reading the state last lets
    a concurrent commit slip in — `spec/tla`, `SyncCycle_StateLast`).
@@ -290,21 +290,21 @@ The sequence for one pass of `Orchestrator::run_cycle_at` (plan § 1.2):
    was read, and a pending write for every side that differs from it.
 5. Push each pending side. A failed push leaves its pending write.
 6. On a confirmed push: that side's base = the value it **saved**, its
-   pending write is cleared (plan § 1.4). `upsert` returns
+   pending write is cleared. `upsert` returns
    `UpsertOutcome { ext_ref, confirmed }`; when `confirmed` is `None` the
    orchestrator uses `SystemPort::normalize(sent)` (default: identity). A
    system that trims or rounds what it receives is therefore not seen as
    a user edit, and a side that already holds the decision in its own
    form (`holds_agreed_a/b`) is not pushed again.
 
-**Patches (plan § 1.6).** A push sends `UpsertPayload::Patch`: only the
+**Patches.** A push sends `UpsertPayload::Patch`: only the
 paths where that side, as read, differs from the decision. Fields it does
 not name are left alone, so an owner's concurrent edit to another field
 survives even on a system without conditional writes. An adapter that can
 only write whole documents returns `true` from `wants_full_document` and
 gets `UpsertPayload::Full`; so does a side that differs at the root.
 
-**Conditional-write strength (plan § 1.7).** Each adapter declares
+**Conditional-write strength.** Each adapter declares
 `capabilities().conditional_writes`: `Strong` (the system rejects a stale
 version atomically), `Weak` (read-before-write in the adapter, best
 effort) or `None` (the default). A shared field (any policy but `OwnedBy`)
@@ -313,7 +313,7 @@ construction fails with `CapabilityError` unless the caller sets
 `allow_best_effort_shared_fields`. `OwnedBy` fields need nothing: since
 1.6, a push never names a field the target side owns.
 
-**Batch port (plan § 2).** `BatchSystemPort` extends `SystemPort` with
+**Batch port.** `BatchSystemPort` extends `SystemPort` with
 `list_changed_since` (paged, cursor-based), `fetch_many`,
 `find_many_by_canonical_id`, `upsert_many` and `max_batch_size`. Results
 are positional (`results[i]` belongs to `inputs[i]`). One item's failure
@@ -327,7 +327,7 @@ resume point to store for the next run. Wrap any `SystemPort` in
 `list_changed_since` returns `Unsupported`, and callers then pass an
 explicit id list.
 
-**Batch decisions (plan § 4).** `application::decide::decide_batch`
+**Batch decisions.** `application::decide::decide_batch`
 runs the per-record decision (split diff, resolve, apply) over many
 records in one pure call. Each output holds the changelog, the
 resolution, `agreed_new` (absent while a conflict is unresolved) and
@@ -337,13 +337,13 @@ one JSON array and returns one, positionally; a malformed record gets
 its own `error` and never fails the batch. The TS and Go SDKs therefore
 cross the WebAssembly boundary once per batch.
 
-**Exact comparison (plan § 1.9).** The diff reports a missing key and a
+**Exact comparison.** The diff reports a missing key and a
 key set to `null` as different (`{}` vs `{"x": null}` is a change).
 Numbers are equal only when they have the same value: `5` equals `5.0`,
 while `0.1 + 0.2` differs from `0.3`. Numbers are read as 64-bit floats,
 so send money and other decimals that need every digit as strings.
 
-**Escalation (plan § 1.8).** The queue holds one item per
+**Escalation.** The queue holds one item per
 `(entity_type, canonical_id, path)`. Each item has a hash of the
 conflicting values, so the same conflict seen on every cycle stays one
 item; new values replace it. `ConflictMode::BlockEntity` (the default)

@@ -1,4 +1,4 @@
-//! Plan § 6.2 / 3.3: batch, lease, checkpoint and link store rules for the
+//! Batch, lease, checkpoint and link store rules for the
 //! bundled Rust stores. Mirrors the TS assertBatchStoreContract /
 //! assertLinkStoreContract.
 

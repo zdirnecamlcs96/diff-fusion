@@ -1,4 +1,4 @@
-//! Plan § 5.1 end-to-end scenarios (e2e-steady, e2e-burst, e2e-flaky) for
+//! End-to-end scenarios (e2e-steady, e2e-burst, e2e-flaky) for
 //! the Rust batch orchestrator. Mirrors sdk/typescript/tests/bench/e2e.ts
 //! and uses the same data (benches/data.rs).
 //!

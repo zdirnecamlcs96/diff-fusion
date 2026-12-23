@@ -106,7 +106,7 @@ describe("partial_failure_commits_decision_and_keeps_b_pending", () => {
       kind: "StaleWrite",
     });
 
-    // (2) plan § 1.2 (before 0.2 the single ancestor stayed frozen instead).
+    // (2) the decision is committed (before 0.2 the single ancestor stayed frozen instead).
     const state = await ancestor.get(new AncestorKey(ENTITY, ID));
     expect(state?.agreed).toEqual({ price: 15 });
     expect(state?.baseA).toEqual({ price: 15 });
@@ -188,10 +188,10 @@ describe("replay_after_partial_failure_converges_b", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Plan § 1.1 — double-apply after a partial push failure.
+// Double-apply after a partial push failure.
 //
 // These failed on the single-ancestor orchestrator (the retry re-applied the
-// already-merged delta). § 1.2 (per-side sync state) fixes them.
+// already-merged delta). The per-side sync state fixes them.
 // ---------------------------------------------------------------------------
 
 /** Upsert lands on `inner`, but the first call reports a timeout. */
@@ -248,7 +248,7 @@ async function seededAncestor(canonical: JsonValue): Promise<InMemoryAncestorSto
   return ancestor;
 }
 
-describe("plan § 1.1: retry after partial push failure", () => {
+describe("Retry after partial push failure", () => {
   it("Additive: ancestor 10, A 12, B 13 — both sides end at 15", async () => {
     const innerA = new TestMemoryAdapter("sys_a");
     const innerB = new TestMemoryAdapter("sys_b");
@@ -316,7 +316,7 @@ describe("plan § 1.1: retry after partial push failure", () => {
   });
 });
 
-describe("plan § 1.2: user edit between a failed push and the retry", () => {
+describe("User edit between a failed push and the retry", () => {
   it("is merged exactly once (Additive 10, A +2, B +3, user +2 on B -> 17)", async () => {
     const innerA = new TestMemoryAdapter("sys_a");
     const innerB = new TestMemoryAdapter("sys_b");

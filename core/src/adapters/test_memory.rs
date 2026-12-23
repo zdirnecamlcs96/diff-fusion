@@ -18,7 +18,7 @@
 //!   fields the CIF mapping doesn't carry (native-only state) survive a
 //!   push. See [`crate::ports::conformance`].
 //!
-//! - Batch (plan § 2.3): it implements [`BatchSystemPort`] natively with a
+//! - Batch: it implements [`BatchSystemPort`] natively with a
 //!   configurable `max_batch_size`, injectable per-item upsert failures, a
 //!   simulated latency and a requests-per-second limit. Latency and the
 //!   limit run on a virtual clock (`clock_ms`, `advance_clock`), so a
@@ -107,7 +107,7 @@ impl TestMemoryAdapter {
         }
     }
 
-    /// Records per batch call (plan § 2.3). Default 1.
+    /// Records per batch call. Default 1.
     pub fn with_max_batch_size(mut self, n: usize) -> Self {
         self.max_batch_size = n.max(1);
         self
@@ -214,7 +214,7 @@ impl TestMemoryAdapter {
         Ok(())
     }
 
-    /// Declare a different conditional-write strength (plan § 1.7). Only
+    /// Declare a different conditional-write strength. Only
     /// the declaration changes; the adapter still checks versions.
     pub fn with_conditional_writes(mut self, strength: ConditionalWrites) -> Self {
         self.conditional_writes = strength;
@@ -399,7 +399,7 @@ impl TestMemoryAdapter {
         // already stored, so fields outside the CIF mapping (native-only
         // local state) survive the push instead of being wiped by replace.
         // ponytail: top-level shallow merge; deep path-merge if nested local fields ever needed
-        // A patch (plan § 1.6) sets only the paths it names.
+        // A patch sets only the paths it names.
         let merged_canonical = match (payload, &existing_canonical) {
             (UpsertPayload::Full(doc), Some(base)) => shallow_merge(base, doc),
             (UpsertPayload::Full(doc), None) => doc.clone(),
@@ -458,7 +458,7 @@ impl BatchSystemPort for TestMemoryAdapter {
     ) -> Result<Page<FetchedRecord>, SyncError> {
         let mut inner = self.inner.lock().expect("poisoned");
         let (since, started, after) = parse_cursor(cursor)?;
-        // The cursor is taken at the START of a read (plan § 2.2), so a
+        // The cursor is taken at the START of a read, so a
         // record written during the read is listed again next time.
         let (started_seq, started_ms) = started.unwrap_or((inner.write_seq, inner.clock_ms));
         self.call(&mut inner)?;

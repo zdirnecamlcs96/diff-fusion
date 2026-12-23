@@ -1,4 +1,4 @@
-//! Plan § 1.7: a shared (non-OwnedBy) field needs Strong conditional writes
+//! A shared (non-OwnedBy) field needs Strong conditional writes
 //! on both sides, unless the caller opts into best effort.
 
 use diff_fusion::adapters::in_memory_ancestor::InMemoryAncestorStore;

@@ -139,7 +139,7 @@ async fn assert_c3_idempotency<P: SystemPort>(port: &P) {
 }
 
 /// Assert an [`AncestorStore`](crate::ports::ancestor::AncestorStore)
-/// honors the compare-and-swap contract (plan § 1.3). Panics with the
+/// honors the compare-and-swap contract. Panics with the
 /// violated rule. `store` must be empty for the key `("conformance", "e1")`.
 pub fn assert_ancestor_store_contract(store: &dyn crate::ports::ancestor::AncestorStore) {
     use crate::ports::ancestor::{AncestorKey, AncestorStoreError, SyncState};
@@ -189,7 +189,7 @@ pub fn assert_ancestor_store_contract(store: &dyn crate::ports::ancestor::Ancest
     assert_eq!(store.get(&key).unwrap().unwrap().seq, 3, "S6: the winner's state is stored");
 }
 
-/// Batch rules every [`BatchSystemPort`] follows (plan § 2.2, § 6.1):
+/// Batch rules every [`BatchSystemPort`] follows:
 /// positional results, isolated per-item failures, and a listing cursor
 /// that re-lists records changed during a read. A port whose
 /// `list_changed_since` returns [`SyncError::Unsupported`] skips the
@@ -281,7 +281,7 @@ pub async fn assert_batch_port_contract<P: BatchSystemPort>(port: &P) {
     );
 }
 
-/// Batch store rules (plan § 6.2): `get_many` and `compare_and_put_many`
+/// Batch store rules: `get_many` and `compare_and_put_many`
 /// are positional, lease tokens increase, a stale fence is rejected
 /// (`spec/tla/BatchLease.tla`), and only the lease holder saves a
 /// checkpoint. Mirrors TS `assertBatchStoreContract`.
@@ -344,7 +344,7 @@ pub fn assert_batch_store_contract(store: &dyn crate::ports::ancestor::AncestorS
     assert!(matches!(stale, Err(AncestorStoreError::LeaseLost(_))), "S10: a stale token cannot save a checkpoint");
 }
 
-/// Link table rules (plan § 3.3): `get_links` and `compare_and_put_links`
+/// Link table rules: `get_links` and `compare_and_put_links`
 /// are positional, compare-and-swap on `seq`, and refuse a stale fence.
 /// Mirrors TS `assertLinkStoreContract`.
 pub fn assert_link_store_contract(store: &dyn crate::ports::ancestor::AncestorStore) {

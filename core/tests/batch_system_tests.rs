@@ -1,4 +1,4 @@
-//! Plan § 2.4: BatchSystemPort acceptance tests.
+//! BatchSystemPort acceptance tests.
 
 use diff_fusion::adapters::test_memory::TestMemoryAdapter;
 use diff_fusion::domain::error::SyncError;

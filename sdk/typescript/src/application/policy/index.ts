@@ -144,8 +144,8 @@ export class PolicyMap {
    */
   /**
    * Paths whose policy can write to both sides (any policy but `owned_by`),
-   * sorted, with the policy name. The default policy is listed as `"*"`
-   * (plan § 1.7). Mirrors Rust `shared_fields`.
+   * sorted, with the policy name. The default policy is listed as `"*"`.
+   * Mirrors Rust `shared_fields`.
    */
   sharedFields(): Array<[path: string, policy: string]> {
     const out: Array<[string, string]> = [...this.byPath]

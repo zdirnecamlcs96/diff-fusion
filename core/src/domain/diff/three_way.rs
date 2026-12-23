@@ -18,7 +18,7 @@
 //! "Both" does **not** mean conflict — it means both sides moved from the
 //! ancestor. The resolver decides whether the two values agree or conflict.
 //!
-//! # Per-side bases (plan § 1.2)
+//! # Per-side bases
 //!
 //! [`three_way_diff_split`] takes a separate base per side: the last value
 //! of that side already reflected in `agreed`. A side changed a path when
@@ -118,7 +118,7 @@ pub fn three_way_diff(ancestor: &Value, a: &Value, b: &Value) -> Changelog {
     three_way_diff_split(ancestor, ancestor, a, ancestor, b)
 }
 
-/// Three-way diff with a separate base per side (plan § 1.2).
+/// Three-way diff with a separate base per side.
 ///
 /// A path is reported when `a` differs from `base_a` or `b` differs from
 /// `base_b` there. `old_value` is `agreed` at that path.
@@ -360,7 +360,7 @@ mod tests {
     }
 
 
-    // --- Plan § 1.2: split diff (per-side bases) ---------------------------
+    // --- Split diff (per-side bases) ---------------------------
 
     #[test]
     fn split_side_unchanged_against_its_own_base_is_not_a_change() {

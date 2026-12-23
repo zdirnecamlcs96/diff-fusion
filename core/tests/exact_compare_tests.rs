@@ -1,4 +1,4 @@
-//! Plan § 1.9: exact comparison — absent vs null, and decimals.
+//! Exact comparison — absent vs null, and decimals.
 
 use diff_fusion::domain::compare::compare_json;
 use serde_json::{Value, json};

@@ -1,6 +1,6 @@
 ------------------------------ MODULE BatchLease ------------------------------
 (***************************************************************************)
-(* Plan § 3.4: one batch runner per entity type, enforced by a lease with  *)
+(* One batch runner per entity type, enforced by a lease with              *)
 (* fencing tokens. A runner may pause at any point; its lease may expire  *)
 (* meanwhile and another runner may take over. Every store commit is a    *)
 (* compare-and-swap on seq that also checks the runner's fencing token.   *)

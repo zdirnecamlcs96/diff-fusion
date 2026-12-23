@@ -138,7 +138,7 @@ fn write_legacy_file(dir: &std::path::Path, store: &FilesystemAncestorStore, key
 
 #[test]
 fn legacy_entry_reads_as_settled_state() {
-    // plan § 1.2 migration: agreed = base_a = base_b = canonical, no pending, seq 0.
+    // Migration: agreed = base_a = base_b = canonical, no pending, seq 0.
     let dir = fresh_dir("legacy-read");
     let store = FilesystemAncestorStore::open(&dir).unwrap();
     let key = AncestorKey::new("po", "PO-1");

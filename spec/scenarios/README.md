@@ -1,4 +1,4 @@
-# Shared scenarios (plan § 6.4)
+# Shared scenarios
 
 Each `*.json` file is one scenario, written once and run by both
 orchestrators' runtimes:
@@ -30,4 +30,4 @@ Steps:
 | `batch` | `expect?` | One `runBatch(ChangedSince)`; `expect` is a subset of the report (`seen`, `noop`, `synced`, `escalated`, `failed`) |
 
 The `batch` expectations are the same in both runtimes, so the reports
-match (plan § 3.5).
+match.

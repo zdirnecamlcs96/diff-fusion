@@ -300,7 +300,7 @@ fn main() {
         vec_entry("DIFF-OP-1", "create", json!({"x": 1})),
         vec_entry("DIFF-OP-2", "delete", json!({"x": 1})),
 
-        // ─── Plan § 1.5: target system and expected version ────────────────
+        // ─── Target system and expected version ────────────────
         // X -> Y -> X: three distinct keys because the version moves.
         vec_entry_full("FLIP", "sys_b", "upsert", Some("1"), json!({"status": "open"})),
         vec_entry_full("FLIP", "sys_b", "upsert", Some("2"), json!({"status": "closed"})),

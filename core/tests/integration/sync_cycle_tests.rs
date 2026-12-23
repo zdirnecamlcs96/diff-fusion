@@ -551,7 +551,7 @@ async fn shadow_mode_reports_without_writing() {
     assert_eq!(b_view, json!({"price": 10}));
 }
 
-// -- plan § 1.3: compare-and-swap on the sync state ---------------------
+// -- Compare-and-swap on the sync state ---------------------
 
 /// Holds the first two `find_by_canonical_id` calls at a barrier, so two
 /// cycles both read the sync state before either commits.
@@ -671,7 +671,7 @@ async fn concurrent_cycles_exactly_one_commit_wins() {
     }
 }
 
-// -- plan § 1.4: store confirmed values, not sent values -----------------
+// -- Store confirmed values, not sent values -----------------
 
 /// Trims strings and rounds numbers to 2 places on write, like a vendor
 /// that reformats what it receives.
@@ -798,7 +798,7 @@ async fn normalize_predicts_the_saved_value_when_upsert_returns_none() {
     reformatting_side_converges(Reports::Normalize).await;
 }
 
-// -- plan § 1.6: push field-level patches --------------------------------
+// -- Push field-level patches --------------------------------
 
 /// No conditional writes (ignores expect_version). The owner edits `x` on
 /// this side just before the orchestrator's first push lands.
@@ -881,7 +881,7 @@ async fn push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives() {
     assert_eq!(a, json!({"x": 5, "y": 2}), "A's concurrent x edit survives; y arrives");
 }
 
-// -- plan § 1.8: escalation dedup + BlockField ---------------------------
+// -- Escalation dedup + BlockField ---------------------------
 
 /// `price` has no policy, and both sides moved it: a conflict.
 fn seed_price_conflict(

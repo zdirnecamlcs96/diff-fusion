@@ -151,8 +151,8 @@ async function assertC3Idempotency(port: SystemPort): Promise<void> {
 }
 
 /**
- * Assert an {@link AncestorStore} honors the compare-and-swap contract
- * (plan § 1.3). Throws naming the violated rule. `store` must be empty for
+ * Assert an {@link AncestorStore} honors the compare-and-swap contract.
+ * Throws naming the violated rule. `store` must be empty for
  * the key `("conformance", "e1")`. Mirrors Rust
  * `assert_ancestor_store_contract`.
  */
@@ -208,7 +208,7 @@ export async function assertAncestorStoreContract(store: AncestorStore): Promise
 }
 
 /**
- * Batch rules every `BatchSystemPort` follows (plan § 2.2, § 6.1): positional
+ * Batch rules every `BatchSystemPort` follows: positional
  * results, isolated per-item failures, and a listing cursor that re-lists
  * records changed during a read. A port whose `listChangedSince` throws
  * `Unsupported` skips the listing rules. Mirrors Rust
@@ -290,7 +290,7 @@ export async function assertBatchPortContract(port: BatchSystemPort): Promise<vo
 }
 
 /**
- * Batch store rules (plan § 6.2): `getMany` and `compareAndPutMany` are
+ * Batch store rules: `getMany` and `compareAndPutMany` are
  * positional, lease tokens increase, and a stale fence is rejected
  * (spec/tla/BatchLease.tla). Mirrors Rust `assert_batch_store_contract`.
  */
@@ -381,7 +381,7 @@ export async function assertBatchStoreContract(store: AncestorStore): Promise<vo
 }
 
 /**
- * Link table rules (plan § 3.3): `getLinks` and `compareAndPutLinks` are
+ * Link table rules: `getLinks` and `compareAndPutLinks` are
  * positional, CAS on `seq`, and refuse a stale fence.
  */
 export async function assertLinkStoreContract(store: AncestorStore): Promise<void> {

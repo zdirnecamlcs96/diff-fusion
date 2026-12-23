@@ -31,7 +31,7 @@ impl MergePolicy for Append {
         let Some(anc) = change.old_value.as_array() else {
             return non_array();
         };
-        // Plan § 1.2: each side contributes the items it added relative to
+        // Each side contributes the items it added relative to
         // its own base, skipping items agreed already holds.
         if change.has_diverged_base() {
             let mut out = anc.clone();
@@ -148,7 +148,7 @@ mod tests {
     }
 
 
-    // --- Plan § 1.2: additions against each side's own base ----------------
+    // --- Additions against each side's own base ----------------
 
     #[test]
     fn diverged_base_appends_only_new_items() {

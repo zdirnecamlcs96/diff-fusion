@@ -167,7 +167,7 @@ mod tests {
         assert!(h.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     }
 
-    // Plan § 1.5: a value flipping X -> Y -> X must not reuse the first key,
+    // A value flipping X -> Y -> X must not reuse the first key,
     // or a vendor that remembers keys drops the legitimate third write.
     #[test]
     fn x_y_x_flip_yields_three_distinct_keys() {

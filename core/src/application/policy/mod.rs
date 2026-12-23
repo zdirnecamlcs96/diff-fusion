@@ -134,7 +134,7 @@ impl PolicyMap {
     /// An empty vec means everything lines up.
     /// Paths whose policy can write to both sides (any policy but
     /// `owned_by`), sorted, with the policy name. The default policy is
-    /// listed as `"*"` (plan § 1.7).
+    /// listed as `"*"`.
     pub fn shared_fields(&self) -> Vec<(String, &'static str)> {
         let mut out: Vec<(String, &'static str)> = self
             .by_path

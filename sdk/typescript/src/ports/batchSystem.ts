@@ -1,8 +1,8 @@
 /**
- * `BatchSystemPort` — optional bulk operations on top of `SystemPort`
- * (plan § 2.1). Mirrors Rust `ports::batch_system`.
+ * `BatchSystemPort` — optional bulk operations on top of `SystemPort`.
+ * Mirrors Rust `ports::batch_system`.
  *
- * Rules every implementation follows (plan § 2.2):
+ * Rules every implementation follows:
  * - Results are positional: `results[i]` belongs to `inputs[i]`.
  * - One item's failure never fails the call; it becomes that item's error.
  * - A vendor-wide error (auth, 429) gives the same error for every item,
@@ -30,7 +30,7 @@ export interface FetchedRecord {
   readonly canonicalId: string | undefined;
   readonly canonical: JsonValue;
   readonly extRef: ExternalRef;
-  /** A listing reports a deleted record with `deleted: true` (plan § 3.3). */
+  /** A listing reports a deleted record with `deleted: true`. */
   readonly deleted?: boolean;
 }
 

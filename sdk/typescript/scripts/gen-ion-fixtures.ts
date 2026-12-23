@@ -1,5 +1,5 @@
 /**
- * Plan § 7.3: write spec/fixtures/ion-store/typescript/{IonText,IonBinary}/
+ * Write spec/fixtures/ion-store/typescript/{IonText,IonBinary}/
  * from spec/fixtures/ion-store/expected.json. Rust reads them back (and
  * core/examples/gen_ion_fixtures.rs writes the rust/ twin).
  *

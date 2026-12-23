@@ -1,5 +1,5 @@
 /**
- * Plan § 7: JSON ↔ Amazon Ion for the filesystem store's optional Ion
+ * JSON ↔ Amazon Ion for the filesystem store's optional Ion
  * formats (needs the optional `ion-js` peer dependency). JSON stays the
  * format of the kernel and the vectors; Ion is a storage encoding only.
  *

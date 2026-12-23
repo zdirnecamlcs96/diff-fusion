@@ -1,6 +1,6 @@
 /**
  * The cycle — one pass of read state → read sides → echo check → split diff
- * → resolve → commit decision → push → confirm (plan § 1.2).
+ * → resolve → commit decision → push → confirm.
  *
  * Each step names the action it implements in `spec/tla/SyncCycle.tla`,
  * where the cycle is model-checked.
@@ -85,7 +85,7 @@ type Decision =
   | { kind: "Merged"; value: JsonValue; blocked: string[]; chosen: string[] }
   | { kind: "Escalated"; conflicts: UnresolvedConflict[] };
 
-/** Construction options (plan § 1.7). */
+/** Construction options. */
 export interface OrchestratorOptions {
   /**
    * Allow shared (non-`OwnedBy`) fields on a side without `"Strong"`
@@ -117,7 +117,7 @@ export class CapabilityError extends Error {
   }
 }
 
-/** Refuse the first shared field when a side is not Strong (plan § 1.7). */
+/** Refuse the first shared field when a side is not Strong. */
 function checkCapabilities(policies: PolicyMap, sides: readonly SystemPort[]): void {
   const first = policies.sharedFields()[0];
   if (first === undefined) return;
@@ -130,7 +130,7 @@ function checkCapabilities(policies: PolicyMap, sides: readonly SystemPort[]): v
 }
 
 /**
- * What a cycle does with a conflict it cannot resolve (plan § 1.8).
+ * What a cycle does with a conflict it cannot resolve.
  * - `BlockEntity` (default): nothing is committed or pushed for the entity
  *   until the conflict is resolved.
  * - `BlockField`: clean paths sync. A conflicted path keeps `agreed`, and
@@ -161,7 +161,7 @@ export class Orchestrator {
     escalation: EscalationQueue,
     options: OrchestratorOptions = {},
   ) {
-    // Plan § 1.7: throws CapabilityError unless every shared field can be
+    // Throws CapabilityError unless every shared field can be
     // written safely, or the caller opts into best effort.
     if (options.allowBestEffortSharedFields !== true) {
       checkCapabilities(policies, [sideA, sideB]);
@@ -184,7 +184,7 @@ export class Orchestrator {
     return this;
   }
 
-  /** Set what a cycle does with an unresolved conflict (plan § 1.8). */
+  /** Set what a cycle does with an unresolved conflict. */
   withConflictMode(mode: ConflictMode): this {
     this.conflictMode = mode;
     return this;
@@ -232,10 +232,10 @@ export class Orchestrator {
     // the first cycle propagates A -> B.
     const state = stored?.clone() ?? new SyncState(views.viewA, nowMs);
 
-    // TLA+: EchoCheck (plan § 1.2 step 2)
+    // TLA+: EchoCheck
     await this.echoChecks(entityType, canonicalId, views, state);
 
-    // Plan § 1.2 step 3: split diff + resolve.
+    // Split diff + resolve.
     const changelog = threeWayDiffSplit(
       state.agreed,
       state.baseA,
@@ -253,17 +253,17 @@ export class Orchestrator {
       }
       ({ value: merged, blocked, chosen } = decision);
     }
-    // Plan § 1.8 BlockField: at a blocked path each side keeps its own value
+    // BlockField: at a blocked path each side keeps its own value
     // (it is not pushed), and its base keeps the old value there, so the
     // next cycle sees the same conflict again.
     const targetA = keepBlocked(merged, views.viewA, blocked);
     const targetB = keepBlocked(merged, views.viewB, blocked);
 
-    // TLA+: CommitDecision (plan § 1.2 step 4). Bases become what we read;
+    // TLA+: CommitDecision. Bases become what we read;
     // every side that does not hold the decision gets a pending write. A
     // side holds it when it equals the decision, or when it is unchanged,
     // the decision is unchanged and it already held `agreed` in its own
-    // (possibly reformatted) form (plan § 1.4).
+    // (possibly reformatted) form.
     const holds = (view: JsonValue, target: JsonValue, base: JsonValue, held: boolean) =>
       same(view, target) || (same(merged, state.agreed) && same(view, base) && held);
     const holdsA = holds(views.viewA, targetA, state.baseA, state.holdsAgreedA);
@@ -289,7 +289,7 @@ export class Orchestrator {
     if (unchanged) return { kind: "NoOp" };
     next.seq = (stored?.seq ?? 0) + 1;
     next.updatedAtMs = nowMs;
-    // Compare-and-swap (plan § 1.3): if another cycle committed since
+    // Compare-and-swap: if another cycle committed since
     // ReadState, this one lost; it pushes nothing and reports StaleWrite.
     await this.putState(key, stored?.seq, next);
     // The reviewer's choices are now in `agreed`: their items are done.
@@ -297,7 +297,7 @@ export class Orchestrator {
       await this.escalationCall(() => this.escalation.remove({ entityType, canonicalId, path }));
     }
 
-    // TLA+: PushA / PushB (plan § 1.2 step 5). Both sides are attempted; a
+    // TLA+: PushA / PushB. Both sides are attempted; a
     // failed side keeps its pending write for the next cycle.
     const pushedTo: string[] = [];
     const confirmed: Array<{ side: "a" | "b"; pending: Pending; saved: JsonValue }> = [];
@@ -316,7 +316,7 @@ export class Orchestrator {
           pending.idempotencyKey,
         );
         pushedTo.push(port.systemType());
-        // The value the side saved: confirmed, else normalize(sent) (plan § 1.4).
+        // The value the side saved: confirmed, else normalize(sent).
         const saved = out.confirmed !== undefined ? out.confirmed : normalize(port, pending.value);
         confirmed.push({ side, pending, saved });
       } catch (e) {
@@ -324,8 +324,8 @@ export class Orchestrator {
       }
     }
 
-    // TLA+: Confirm (plan § 1.2 step 6): base_x = the value the side saved
-    // (plan § 1.4), clear pending_x, compare-and-swap on our own commit. Skipped if another
+    // TLA+: Confirm: base_x = the value the side saved,
+    // clear pending_x, compare-and-swap on our own commit. Skipped if another
     // cycle wrote meanwhile; the next cycle's echo check then confirms via
     // the idempotency key.
     if (confirmed.length > 0) {
@@ -403,7 +403,7 @@ export class Orchestrator {
     const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
     const resolution = resolve(changelog, this.policies, ctx);
 
-    // Plan § 1.8: a reviewer's choice replaces the policy for its path.
+    // A reviewer's choice replaces the policy for its path.
     const items = await this.escalationCall(() => this.escalation.openFor(entityType, canonicalId));
     const chosen = items.filter((i) => i.resolution !== undefined);
     for (const item of chosen) {
@@ -548,8 +548,7 @@ export class Orchestrator {
 }
 
 /**
- * The write a side needs: the full merged value (field-level patches come
- * with plan § 1.6), asserting the version just read.
+ * The write a side needs: the full merged value, asserting the version just read.
  */
 export function newPending(
   side: SystemPort,
@@ -565,7 +564,7 @@ export function newPending(
 }
 
 /**
- * Plan § 1.2 step 2, as model-checked in `spec/tla/SyncCycle.tla`.
+ * The echo check, as model-checked in `spec/tla/SyncCycle.tla`.
  *
  * For each pending write to this side:
  * - the side reports the key applied (or, when it cannot tell, the side now
@@ -601,7 +600,7 @@ export async function echoCheck(
   return { base, holdsAgreed, pending: kept };
 }
 
-/** `into` with the value of `from` at each blocked path (plan § 1.8). */
+/** `into` with the value of `from` at each blocked path. */
 function keepBlocked(into: JsonValue, from: JsonValue, blocked: readonly string[]): JsonValue {
   if (blocked.length === 0) return into;
   const out = structuredClone(into);
@@ -618,7 +617,7 @@ export function same(x: JsonValue, y: JsonValue): boolean {
 }
 
 /**
- * What to send a side (plan § 1.6): only the paths where it (as read) differs
+ * What to send a side: only the paths where it (as read) differs
  * from the decision, unless it wants whole documents or differs at the root.
  */
 export function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): UpsertPayload {
@@ -631,7 +630,7 @@ export function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue):
   return { kind: "Patch", changes };
 }
 
-/** The value `side` would save for `value` (plan § 1.4); identity by default. */
+/** The value `side` would save for `value`; identity by default. */
 export function normalize(side: Pick<SystemPort, "normalize">, value: JsonValue): JsonValue {
   return side.normalize?.(value) ?? value;
 }

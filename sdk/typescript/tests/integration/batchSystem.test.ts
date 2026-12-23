@@ -1,4 +1,4 @@
-/** Plan § 2.4: BatchSystemPort acceptance tests (mirrors core/tests/batch_system_tests.rs). */
+/** BatchSystemPort acceptance tests (mirrors core/tests/batch_system_tests.rs). */
 import { describe, expect, it } from "vitest";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { SyncError } from "../../src/domain/error.js";
@@ -51,7 +51,7 @@ async function listAll(port: BatchSystemPort, cursor: Cursor | undefined, pageSi
   }
 }
 
-describe("BatchSystemPort (plan 2.4)", () => {
+describe("BatchSystemPort", () => {
   it("upsertMany with item 3 failing reports the others in order", async () => {
     const native = new TestMemoryAdapter("sys").withMaxBatchSize(100);
     await checkIsolatedFailure(native, native);

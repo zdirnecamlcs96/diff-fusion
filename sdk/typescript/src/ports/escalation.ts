@@ -18,7 +18,7 @@ import type { UnresolvedConflict } from "../application/policy/index.js";
 import { idempotencyKeyHex } from "../domain/idempotency.js";
 import type { JsonValue } from "../domain/types.js";
 
-/** Identifies one escalation: one conflicted path of one entity (plan § 1.8). */
+/** Identifies one escalation: one conflicted path of one entity. */
 export interface EscalationKey {
   readonly entityType: string;
   readonly canonicalId: string;

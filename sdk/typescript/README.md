@@ -176,7 +176,7 @@ the current list and why.
 ## Benchmarks
 
 `npm run bench:kernel` and `npm run bench:e2e` write
-`bench-results/typescript/<scenario>.json` (plan § 5.1: kernel-small,
+`bench-results/typescript/<scenario>.json` (kernel-small,
 kernel-wide, kernel-lines, decide-batch, e2e-steady, e2e-burst, e2e-flaky).
 The Rust runner (`cargo run --release --example bench_batch`) writes
 `bench-results/rust/`. The latest numbers are the `bench-results` artifact
@@ -211,7 +211,7 @@ Declare `capabilities(): { conditionalWrites: "Strong" | "Weak" | "None" }` on e
 
 Bulk-capable adapters implement `BatchSystemPort` (`listChangedSince`, `fetchMany`, `findManyByCanonicalId`, `upsertMany`, `maxBatchSize`). Per-item results are `{ ok: true, value } | { ok: false, error }`, in input order. `new Batched(port)` adds one-call-per-record defaults to any `SystemPort`. Check an implementation with `assertBatchPortContract`.
 
-`kernelDecideBatch(items, policyDoc, ctx)` decides many records in one wasm call (plan § 4): positional outputs with `agreed_new`, `push_a`, `push_b`, and a per-record `error` for malformed input.
+`kernelDecideBatch(items, policyDoc, ctx)` decides many records in one wasm call: positional outputs with `agreed_new`, `push_a`, `push_b`, and a per-record `error` for malformed input.
 
 Unresolved conflicts go to the `EscalationQueue`, one item per path, deduplicated by `valuesHash`. `orchestrator.withConflictMode("BlockField")` syncs clean fields while a conflict is open (default `"BlockEntity"`). `orchestrator.resolveEscalation(item.key(), value)` applies a reviewer's choice on the next cycle.
 
@@ -235,7 +235,7 @@ Records on one side only are created on the other and linked (no duplicates if t
 
 ## Ion store format (optional)
 
-`FilesystemAncestorStore` can write Amazon Ion (plan § 7). Install the optional peer dependency `ion-js`, then:
+`FilesystemAncestorStore` can write Amazon Ion. Install the optional peer dependency `ion-js`, then:
 
 ```ts
 const store = await FilesystemAncestorStore.open(dir, {

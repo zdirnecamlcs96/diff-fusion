@@ -1,5 +1,5 @@
 {
-  "description": "Plan § 7.3: sync states that Rust (examples/gen_ion_fixtures.rs) and TypeScript (scripts/gen-ion-fixtures.ts) write as Ion text and binary under <runtime>/<Format>/. Each runtime's tests read both runtimes' files with cif_schema and must get these states back.",
+  "description": "Sync states that Rust (examples/gen_ion_fixtures.rs) and TypeScript (scripts/gen-ion-fixtures.ts) write as Ion text and binary under <runtime>/<Format>/. Each runtime's tests read both runtimes' files with cif_schema and must get these states back.",
   "entity_type": "invoice",
   "cif_schema": {
     "price": { "type": "decimal" },

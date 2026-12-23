@@ -1,9 +1,9 @@
-//! The batch orchestrator (plan § 3): collect → link → decide → apply →
+//! The batch orchestrator: collect → link → decide → apply →
 //! confirm over many records, with the same per-record rules as
 //! [`crate::application::orchestrator::Orchestrator`]. Mirrors
 //! `sdk/typescript/src/application/batchOrchestrator.ts`.
 //!
-//! A run holds the lease for its entity type (plan § 3.4) and fences every
+//! A run holds the lease for its entity type and fences every
 //! store write with it (`spec/tla/BatchLease.tla`). Every decision is
 //! committed before either vendor is written; a write that fails afterwards
 //! stays pending and the next run confirms or retries it
@@ -37,7 +37,7 @@ pub enum BatchInput {
     Ids(Vec<String>),
 }
 
-/// What to do when a linked record is deleted on one side (plan § 3.3).
+/// What to do when a linked record is deleted on one side.
 /// In every case its link becomes a `Deleted` tombstone and it is never
 /// re-created. `Propagate` also deletes it on the other side
 /// ([`BatchSystemPort::delete_many`]); `Escalate` counts it in `escalated`.
@@ -49,7 +49,7 @@ pub enum DeletePolicy {
     Escalate,
 }
 
-/// Retries for `RateLimited` and transient errors (plan § 3.2).
+/// Retries for `RateLimited` and transient errors.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RetryPolicy {
     pub attempts: u32,
@@ -91,7 +91,7 @@ impl BatchClock for SystemClock {
     }
 }
 
-/// `RateLimiter` port (plan § 3.2): called before every request to a
+/// `RateLimiter` port: called before every request to a
 /// system.
 #[async_trait]
 pub trait RateLimiter: Send + Sync {
@@ -147,7 +147,7 @@ pub struct ApiCalls {
     pub b: u64,
 }
 
-/// Plan § 3.1 step 7.
+/// What one run did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchReport {
     pub lease: LeaseOutcome,
@@ -306,7 +306,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
     }
 
     /// Records that must exist on the target side before this one is
-    /// created there (plan § 3.3 `depends_on`).
+    /// created there.
     pub fn with_depends_on(
         mut self,
         f: impl Fn(&str, &str, &Value) -> Vec<AncestorKey> + Send + Sync + 'static,
@@ -370,7 +370,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
         let mut failed = BTreeSet::new();
         let mut retry_next = BTreeSet::new();
 
-        // ---- 1. Collect (plan § 3.1) ----
+        // ---- 1. Collect ----
         let mut views: [HashMap<String, FetchedRecord>; 2] = Default::default();
         // Records a side reported deleted, or does not have.
         let mut gone: [HashSet<String>; 2] = Default::default();
@@ -404,7 +404,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
         let links = self.store.get_links(&keys).map_err(store_err)?;
 
         let mut counts = Counts { seen: ids.len(), ..Counts::default() };
-        // ---- 2. Link (plan § 3.3) ----
+        // ---- 2. Link ----
         let mut link_writes: BTreeMap<String, LinkEntry> = BTreeMap::new();
         let set_link = |writes: &mut BTreeMap<String, LinkEntry>, i: usize, a_id, b_id, status| {
             let seq = links[i].as_ref().map(|l| l.seq);
@@ -451,7 +451,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                     } else {
                         let to = s.other();
                         if link.map(|l| l.status) != Some(to.pending_create()) {
-                            // Plan § 3.3 step 1: record the create before
+                            // Record the create before
                             // calling the vendor.
                             let id = Some(source.ext_ref.external_id.clone());
                             let (a_id, b_id) = if s == Side::A { (id, None) } else { (None, id) };
@@ -468,7 +468,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 let (a_id, b_id) = (Some(va.ext_ref.external_id.clone()), Some(vb.ext_ref.external_id.clone()));
                 set_link(&mut link_writes, i, a_id, b_id, LinkStatus::Linked);
             }
-            // TLA+: EchoCheck (plan § 1.2 step 2)
+            // TLA+: EchoCheck
             let mut state = stored[i].clone().unwrap_or_else(|| SyncState::new(va.canonical.clone(), now_ms));
             for (s, v) in [(Side::A, va), (Side::B, vb)] {
                 let (base, holds, pending) = match s {
@@ -484,7 +484,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
             work.push((i, state, [va.clone(), vb.clone()]));
         }
 
-        // ---- 3. Decide (plan § 4: one kernel call per 1,000 records) ----
+        // ---- 3. Decide (one kernel call per 1,000 records) ----
         let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
         let mut committed: Vec<Committed> = Vec::new();
         for chunk in work.chunks(DECIDE_CHUNK) {
@@ -647,7 +647,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
         // echo check confirms the write through its idempotency key.
         self.store.compare_and_put_many(confirms, Some(&self.fence(cx))).map_err(store_err)?;
 
-        // ---- Deletes (plan § 3.3). Propagate deletes first and tombstones
+        // ---- Deletes. Propagate deletes first and tombstones
         // after, so a failed delete is found again by the next run. ----
         let tombstone = |i: usize| {
             let l = links[i].as_ref();
@@ -696,7 +696,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
             }
         }
 
-        // ---- Creates (plan § 3.3), parents before children ----
+        // ---- Creates, parents before children ----
         let creates: Vec<Create> = creates.into_iter().filter(|c| !lost.contains(&c.cid)).collect();
         let created = self.run_creates(cx, et, creates, &links).await?;
         counts.synced += created.synced;
@@ -720,7 +720,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
     /// Create records in waves: each wave holds the creates whose parents
     /// are all `Linked`. A create is retried only on `RateLimited` (it was
     /// not applied); after a timeout the next run's lookup finds the record
-    /// if it landed (plan § 3.3 step 4), so no duplicate is made.
+    /// if it landed, so no duplicate is made.
     async fn run_creates(
         &self,
         cx: &RunCx<'_>,
@@ -919,9 +919,9 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
     }
 
     /// Split `inputs` into `max_batch_size` chunks and retry items that
-    /// failed with an error `retry_on` accepts (plan § 3.2). Results are
+    /// failed with an error `retry_on` accepts. Results are
     /// positional.
-    // ponytail: chunks run one at a time (the TS orchestrator runs 4 per
+    // Known limit: chunks run one at a time (the TS orchestrator runs 4 per
     // side); add bounded concurrency when a real Rust adapter needs it.
     async fn chunked<I, T, F, Fut>(
         &self,

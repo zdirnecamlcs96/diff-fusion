@@ -28,7 +28,7 @@ thiserror = "2.0.18"
 
 [features]
 schema-gen = ["dep:schemars"]
-# Plan § 7: Amazon Ion formats for the filesystem store (optional).
+# Amazon Ion formats for the filesystem store (optional).
 ion = ["dep:ion-rs"]
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]

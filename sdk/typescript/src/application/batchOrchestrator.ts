@@ -1,13 +1,13 @@
 /**
- * The batch orchestrator (plan § 3): collect → decide → apply → confirm
+ * The batch orchestrator: collect → decide → apply → confirm
  * over many records, with the same per-record rules as `Orchestrator`.
  *
- * A run holds the lease for its entity type (plan § 3.4) and fences every
+ * A run holds the lease for its entity type and fences every
  * store write with it (spec/tla/BatchLease.tla). Every decision is committed
  * before either vendor is written; a write that fails afterwards stays
  * pending and the next run confirms or retries it (spec/tla/SyncCycle.tla).
  *
- * Create, link and delete (plan § 3.3): a record on one side only is
+ * Create, link and delete: a record on one side only is
  * created on the other, without duplicates, and linked; a deleted record
  * follows the `DeletePolicy`. Unresolved conflicts block the record
  * (`BlockEntity`) and are counted in `escalated`; they are not written to an
@@ -58,7 +58,7 @@ import { buildPolicyDocument, parsePolicyDocument } from "./policy/declaration.j
 import { MergeContext, type PolicyMap, resolve } from "./policy/index.js";
 
 /**
- * What to do when a linked record is deleted on one side (plan § 3.3).
+ * What to do when a linked record is deleted on one side.
  * In every case its link becomes a `Deleted` tombstone and it is never
  * re-created. `Propagate` also deletes it on the other side (the port
  * needs `deleteMany`); `Escalate` counts it in `escalated`.
@@ -87,7 +87,7 @@ export interface BatchOrchestratorConfig {
   /** Token buckets per system type; ignored when `rateLimiter` is set. */
   readonly rateLimits?: Readonly<Record<string, RateLimit>>;
   readonly rateLimiter?: RateLimiter;
-  /** Default: 3 attempts, base 500 ms, cap 30 s (plan § 3.2). */
+  /** Default: 3 attempts, base 500 ms, cap 30 s. */
   readonly retry?: RetryPolicy;
   /** Chunks in flight per side. Default 4. */
   readonly concurrency?: number;
@@ -97,7 +97,7 @@ export interface BatchOrchestratorConfig {
   readonly deletePolicy?: DeletePolicy;
   /**
    * Records that must exist on the target side before this one is created
-   * there (plan § 3.3 `depends_on`). Parents are created first; a record
+   * there. Parents are created first; a record
    * whose parent is not `Linked` waits for a later run.
    */
   readonly dependsOn?: (entityType: string, canonicalId: string, value: JsonValue) => AncestorKey[];
@@ -215,7 +215,7 @@ export class BatchOrchestrator {
     const failed = new Set<string>();
     const retryNext = new Set<string>();
 
-    // ---- 1. Collect (plan § 3.1) ----
+    // ---- 1. Collect ----
     const views: Record<Side, Map<string, FetchedRecord>> = { a: new Map(), b: new Map() };
     // Records a side reported deleted, or does not have.
     const gone: Record<Side, Set<string>> = { a: new Set(), b: new Set() };
@@ -253,12 +253,12 @@ export class BatchOrchestrator {
     const stored = await store.getMany(keys);
     const links = await store.getLinks(keys);
 
-    // TLA+: EchoCheck (plan § 1.2 step 2)
+    // TLA+: EchoCheck
     const nowMs = this.clock.nowMs();
     const work: Array<{ i: number; state: SyncState; v: Record<Side, FetchedRecord> }> = [];
     let noop = 0;
     let escalated = 0;
-    // ---- 2. Link (plan § 3.3) ----
+    // ---- 2. Link ----
     const linkWrites = new Map<string, LinkEntry>();
     const setLink = (i: number, l: Omit<Link, "seq">) =>
       linkWrites.set(ids[i]!, {
@@ -296,7 +296,7 @@ export class BatchOrchestrator {
             parents: this.config.dependsOn?.(et, cid, source.canonical) ?? [],
           });
           if (link?.status !== pendingCreate(to)) {
-            // Plan § 3.3 step 1: record the create before calling the vendor.
+            // Record the create before calling the vendor.
             setLink(i, {
               aId: s === "a" ? source.extRef.externalId : undefined,
               bId: s === "b" ? source.extRef.externalId : undefined,
@@ -338,7 +338,7 @@ export class BatchOrchestrator {
     }
 
     // ---- 3. Decide: split diff + resolve per record, as in
-    // Orchestrator.runCycleAt. Plan § 4.3's gate kept this single-record
+    // Orchestrator.runCycleAt. The benchmark gate kept this single-record
     // path: one decideBatch call was slower than per-record calls
     // (bench-results/decide-batch.json). ----
     const committed: Committed[] = [];
@@ -491,7 +491,7 @@ export class BatchOrchestrator {
       if (!r.ok && r.error instanceof LeaseLost) throw r.error;
     }
 
-    // ---- Deletes (plan § 3.3). Propagate deletes first and tombstones
+    // ---- Deletes. Propagate deletes first and tombstones
     // after, so a failed delete is found again by the next run. ----
     const policy = this.config.deletePolicy ?? "Escalate";
     const tombstones: LinkEntry[] = [];
@@ -530,7 +530,7 @@ export class BatchOrchestrator {
       }
     }
 
-    // ---- Creates (plan § 3.3), parents before children ----
+    // ---- Creates, parents before children ----
     const created = await this.runCreates(store, et, creates.filter((c) => !lost.has(c.cid)), links);
     synced += created.synced;
     for (const cid of created.failed) failed.add(cid);
@@ -557,7 +557,7 @@ export class BatchOrchestrator {
    * Create records in waves: each wave holds the creates whose parents are
    * all `Linked`. A create is retried only on `RateLimited` (it was not
    * applied); after a timeout the next run's lookup finds the record if it
-   * landed (plan § 3.3 step 4), so no duplicate is made.
+   * landed, so no duplicate is made.
    */
   private async runCreates(
     store: BatchStore,
@@ -700,7 +700,7 @@ export class BatchOrchestrator {
 
   /**
    * Split `inputs` into `maxBatchSize` chunks, run up to `concurrency` at a
-   * time, and retry items that failed with a retryable error (plan § 3.2).
+   * time, and retry items that failed with a retryable error.
    * Results are positional.
    */
   private async chunked<I, T>(

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Plan § 5.4 benchmark gates. Usage: node scripts/bench-gate.mjs HEAD_DIR [BASE_DIR]
+// Benchmark gates. Usage: node scripts/bench-gate.mjs HEAD_DIR [BASE_DIR]
 // Each dir holds <runtime>/<scenario>.json (bench-results layout).
 // Hard gates fail the run (exit 1). Soft gates print a warning.
 // Writes a Markdown summary to stdout.

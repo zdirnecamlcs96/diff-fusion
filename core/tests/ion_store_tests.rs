@@ -1,4 +1,4 @@
-//! Plan § 7.3: the optional Ion formats of the filesystem store.
+//! The optional Ion formats of the filesystem store.
 //! Run with `cargo test --features ion`.
 #![cfg(feature = "ion")]
 
@@ -163,7 +163,7 @@ fn the_cli_converts_a_store_directory() {
     assert_eq!(snapshot(&dir), before);
 }
 
-/// Plan § 7.3: files written by either runtime read back the same here.
+/// Files written by either runtime read back the same here.
 #[test]
 fn files_written_by_rust_and_typescript_read_back_identically() {
     let f = fixture();

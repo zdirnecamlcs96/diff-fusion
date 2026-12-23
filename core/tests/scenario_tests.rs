@@ -1,4 +1,4 @@
-//! Plan § 6.4: run every spec/scenarios/*.json. The TS runner
+//! Run every spec/scenarios/*.json. The TS runner
 //! (sdk/typescript/tests/integration/scenarios.test.ts) runs the same files.
 
 use async_trait::async_trait;

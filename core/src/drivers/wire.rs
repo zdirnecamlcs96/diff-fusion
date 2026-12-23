@@ -42,7 +42,7 @@ struct WireFieldChange {
     )]
     new_from_b: Option<Option<Value>>,
     source: ChangeSource,
-    // A's base where it differs from `old_value` (plan § 1.2). Absent =
+    // A's base where it differs from `old_value`. Absent =
     // equals `old_value`; present (possibly `null`) = that base value.
     #[serde(
         default,
@@ -133,7 +133,7 @@ pub fn three_way_diff_impl(anc: &str, a: &str, b: &str) -> Result<String, String
     serde_json::to_string(&wire).map_err(|e| e.to_string())
 }
 
-/// Plan § 1.2 split diff: each side is diffed against its own base.
+/// Split diff: each side is diffed against its own base.
 pub fn three_way_diff_split_impl(
     agreed: &str,
     base_a: &str,
@@ -283,7 +283,7 @@ pub struct WirePathValue {
     value: Value,
 }
 
-/// One record of [`decide_batch_impl`]'s output array (plan § 4.1). On a
+/// One record of [`decide_batch_impl`]'s output array. On a
 /// per-record input error only `canonical_id` (when readable) and `error`
 /// are set.
 #[derive(serde::Serialize)]
@@ -324,7 +324,7 @@ pub fn decide_batch_schemas() -> (schemars::schema::RootSchema, schemars::schema
     (schemars::schema_for!(WireDecideInput), schemars::schema_for!(WireDecideOutput))
 }
 
-/// `decide_batch` wire boundary (plan § 4.2): one JSON array in, one JSON
+/// `decide_batch` wire boundary: one JSON array in, one JSON
 /// array out, positional. A malformed record gets its own `error` and never
 /// fails the batch; only a malformed array, policy document or ctx does.
 pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<String, String> {

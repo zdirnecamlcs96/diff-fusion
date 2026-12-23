@@ -1,4 +1,4 @@
-/** Plan § 3.5: batch orchestrator acceptance tests (TS first; Rust in PR 14). */
+/** Batch orchestrator acceptance tests. */
 import { describe, expect, it } from "vitest";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
@@ -83,7 +83,7 @@ async function expectConverged(w: World, ids: readonly string[]) {
   }
 }
 
-describe("BatchOrchestrator (plan 3.5)", () => {
+describe("BatchOrchestrator", () => {
   it("1,000 records, 10% changed per side: converge in one run under 0.2 calls/record/side", async () => {
     const w = await world(1000);
     const touched = await editTenPercent(w);

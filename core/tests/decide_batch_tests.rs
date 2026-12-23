@@ -1,4 +1,4 @@
-//! Plan § 4.3: decide_batch — vectors, positional outputs with per-record
+//! decide_batch — vectors, positional outputs with per-record
 //! errors, and equality with the single-record kernel path.
 
 use diff_fusion::drivers::wire::{decide_batch_impl, resolve_impl, three_way_diff_split_impl};

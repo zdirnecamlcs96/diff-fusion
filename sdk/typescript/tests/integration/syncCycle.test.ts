@@ -421,7 +421,7 @@ describe("bootstrap: missing ancestor uses side-A view as baseline", () => {
   });
 });
 
-// -- plan § 1.3: compare-and-swap on the sync state ----------------------
+// -- Compare-and-swap on the sync state ----------------------
 
 /**
  * Holds the first two `findByCanonicalId` calls until both arrive, so two
@@ -503,7 +503,7 @@ describe("concurrent_cycles_exactly_one_commit_wins", () => {
   });
 });
 
-// -- plan § 1.4: store confirmed values, not sent values -----------------
+// -- Store confirmed values, not sent values -----------------
 
 /** Trims strings and rounds numbers to 2 places, like a reformatting vendor. */
 function vendorNormalize(v: JsonValue): JsonValue {
@@ -565,7 +565,7 @@ class NormalizingAdapter implements SystemPort {
   }
 }
 
-describe("plan § 1.4: a reformatting side converges", () => {
+describe("A reformatting side converges", () => {
   for (const reports of ["confirmed", "normalize"] as const) {
     it(`next cycle is NoOp (${reports})`, async () => {
       const sideA = new TestMemoryAdapter("sys_a");
@@ -592,7 +592,7 @@ describe("plan § 1.4: a reformatting side converges", () => {
   }
 });
 
-// -- plan § 1.6: push field-level patches --------------------------------
+// -- Push field-level patches --------------------------------
 
 /**
  * No conditional writes (ignores expectVersion). The owner edits `x` on this
@@ -652,7 +652,7 @@ describe("push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives", (
   });
 });
 
-// -- plan § 1.8: escalation dedup + BlockField ---------------------------
+// -- Escalation dedup + BlockField ---------------------------
 
 /** `price` has no policy, and both sides moved it: a conflict. */
 async function seedPriceConflict(

@@ -1,5 +1,5 @@
 /**
- * `RateLimiter` (plan § 3.2): the batch orchestrator calls `acquire` before
+ * `RateLimiter`: the batch orchestrator calls `acquire` before
  * every request to a system. `TokenBucketRateLimiter` is the default.
  */
 
