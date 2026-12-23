@@ -395,12 +395,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
             failed.extend(self.fetch_missing(cx, et, s, &ids, v, g).await);
         }
         self.renew(cx)?;
-        // TLA+: ReadState. Read after the listing, because the listing
-        // decides which states to read. SyncCycle_StateLast shows this is
-        // unsafe if another cycle commits in between; the lease rules that
-        // out: only the lease holder commits states of this entity type.
         let keys: Vec<AncestorKey> = ids.iter().map(|c| AncestorKey::new(et, c.clone())).collect();
-        let stored = self.store.get_many(&keys).map_err(store_err)?;
         let links = self.store.get_links(&keys).map_err(store_err)?;
 
         let mut counts = Counts { seen: ids.len(), ..Counts::default() };
@@ -419,76 +414,83 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
         };
         let mut creates: Vec<Create> = Vec::new();
         let mut deletes: Vec<(usize, FetchedRecord, Side)> = Vec::new();
-        let mut work: Vec<(usize, SyncState, [FetchedRecord; 2])> = Vec::new();
+        let mut committed: Vec<Committed> = Vec::new();
+        let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
         let now_ms = self.clock.now_ms();
-        for (i, cid) in ids.iter().enumerate() {
-            if failed.contains(cid) {
-                continue;
-            }
-            let link = links[i].as_ref();
-            let (va, vb) = (views[0].get(cid), views[1].get(cid));
-            if link.is_some_and(|l| l.status == LinkStatus::Deleted) || (va.is_none() && vb.is_none()) {
-                // A tombstone is never re-created; a record gone from both
-                // sides is done.
-                if let Some(l) = link.filter(|l| l.status != LinkStatus::Deleted) {
-                    set_link(&mut link_writes, i, l.a_id.clone(), l.b_id.clone(), LinkStatus::Deleted);
-                }
-                counts.noop += 1;
-                continue;
-            }
-            let (va, vb) = match (va, vb) {
-                (Some(va), Some(vb)) => (va, vb),
-                (va, vb) => {
-                    let (s, source) = match (va, vb) {
-                        (Some(v), _) => (Side::A, v.clone()),
-                        (_, Some(v)) => (Side::B, v.clone()),
-                        _ => unreachable!("handled above"),
-                    };
-                    let known = link.is_some_and(|l| l.status == LinkStatus::Linked)
-                        || (link.is_none() && stored[i].is_some());
-                    if known {
-                        deletes.push((i, source, s));
-                    } else {
-                        let to = s.other();
-                        if link.map(|l| l.status) != Some(to.pending_create()) {
-                            // Record the create before
-                            // calling the vendor.
-                            let id = Some(source.ext_ref.external_id.clone());
-                            let (a_id, b_id) = if s == Side::A { (id, None) } else { (None, id) };
-                            set_link(&mut link_writes, i, a_id, b_id, to.pending_create());
-                        }
-                        let parents = self.depends_on.as_ref().map_or_else(Vec::new, |f| f(et, cid, &source.canonical));
-                        creates.push(Create { cid: cid.clone(), i, to, source, parents });
-                    }
+        // At most DECIDE_CHUNK unchanged records are copied at a time.
+        for start in (0..ids.len()).step_by(DECIDE_CHUNK) {
+            // TLA+: ReadState. Read after the listing, because the listing
+            // decides which states to read. SyncCycle_StateLast shows this is
+            // unsafe if another cycle commits in between; the lease rules that
+            // out: only the lease holder commits states of this entity type.
+            let end = ids.len().min(start + DECIDE_CHUNK);
+            let stored = self.store.get_many(&keys[start..end]).map_err(store_err)?;
+            let mut work: Vec<(usize, SyncState, [FetchedRecord; 2])> = Vec::new();
+            for (i, cid) in ids.iter().enumerate().skip(start).take(DECIDE_CHUNK) {
+                if failed.contains(cid) {
                     continue;
                 }
-            };
-            if link.map(|l| l.status) != Some(LinkStatus::Linked) {
-                // Found on both sides (or a create that landed): link it.
-                let (a_id, b_id) = (Some(va.ext_ref.external_id.clone()), Some(vb.ext_ref.external_id.clone()));
-                set_link(&mut link_writes, i, a_id, b_id, LinkStatus::Linked);
-            }
-            // TLA+: EchoCheck
-            let mut state = stored[i].clone().unwrap_or_else(|| SyncState::new(va.canonical.clone(), now_ms));
-            for (s, v) in [(Side::A, va), (Side::B, vb)] {
-                let (base, holds, pending) = match s {
-                    Side::A => (&mut state.base_a, &mut state.holds_agreed_a, &mut state.pending_a),
-                    Side::B => (&mut state.base_b, &mut state.holds_agreed_b, &mut state.pending_b),
-                };
-                for _ in 0..pending.len() {
-                    self.request(cx, s).await; // one was_applied call each
+                let link = links[i].as_ref();
+                let (va, vb) = (views[0].remove(cid), views[1].remove(cid));
+                if link.is_some_and(|l| l.status == LinkStatus::Deleted) || (va.is_none() && vb.is_none()) {
+                    // A tombstone is never re-created; a record gone from both
+                    // sides is done.
+                    if let Some(l) = link.filter(|l| l.status != LinkStatus::Deleted) {
+                        set_link(&mut link_writes, i, l.a_id.clone(), l.b_id.clone(), LinkStatus::Deleted);
+                    }
+                    counts.noop += 1;
+                    continue;
                 }
-                let agreed = state.agreed.clone();
-                echo_check(self.port(s), et, cid, &v.canonical, &v.ext_ref, &agreed, base, holds, pending).await?;
+                let (va, vb) = match (va, vb) {
+                    (Some(va), Some(vb)) => (va, vb),
+                    (va, vb) => {
+                        let (s, source) = match (va, vb) {
+                            (Some(v), _) => (Side::A, v),
+                            (_, Some(v)) => (Side::B, v),
+                            _ => unreachable!("handled above"),
+                        };
+                        let known = link.is_some_and(|l| l.status == LinkStatus::Linked)
+                            || (link.is_none() && stored[i - start].is_some());
+                        if known {
+                            deletes.push((i, source, s));
+                        } else {
+                            let to = s.other();
+                            if link.map(|l| l.status) != Some(to.pending_create()) {
+                                // Record the create before
+                                // calling the vendor.
+                                let id = Some(source.ext_ref.external_id.clone());
+                                let (a_id, b_id) = if s == Side::A { (id, None) } else { (None, id) };
+                                set_link(&mut link_writes, i, a_id, b_id, to.pending_create());
+                            }
+                            let parents = self.depends_on.as_ref().map_or_else(Vec::new, |f| f(et, cid, &source.canonical));
+                            creates.push(Create { cid: cid.clone(), i, to, source, parents });
+                        }
+                        continue;
+                    }
+                };
+                if link.map(|l| l.status) != Some(LinkStatus::Linked) {
+                    // Found on both sides (or a create that landed): link it.
+                    let (a_id, b_id) = (Some(va.ext_ref.external_id.clone()), Some(vb.ext_ref.external_id.clone()));
+                    set_link(&mut link_writes, i, a_id, b_id, LinkStatus::Linked);
+                }
+                // TLA+: EchoCheck
+                let mut state = stored[i - start].clone().unwrap_or_else(|| SyncState::new(va.canonical.clone(), now_ms));
+                for (s, v) in [(Side::A, &va), (Side::B, &vb)] {
+                    let (base, holds, pending) = match s {
+                        Side::A => (&mut state.base_a, &mut state.holds_agreed_a, &mut state.pending_a),
+                        Side::B => (&mut state.base_b, &mut state.holds_agreed_b, &mut state.pending_b),
+                    };
+                    for _ in 0..pending.len() {
+                        self.request(cx, s).await; // one was_applied call each
+                    }
+                    let agreed = state.agreed.clone();
+                    echo_check(self.port(s), et, cid, &v.canonical, &v.ext_ref, &agreed, base, holds, pending).await?;
+                }
+                work.push((i, state, [va, vb]));
             }
-            work.push((i, state, [va.clone(), vb.clone()]));
-        }
 
-        // ---- 3. Decide (one kernel call per 1,000 records) ----
-        let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
-        let mut committed: Vec<Committed> = Vec::new();
-        for chunk in work.chunks(DECIDE_CHUNK) {
-            let inputs: Vec<DecideInput> = chunk
+            // ---- 3. Decide (one kernel call per 1,000 records) ----
+            let inputs: Vec<DecideInput> = work
                 .iter()
                 .map(|(i, state, v)| DecideInput {
                     canonical_id: ids[*i].clone(),
@@ -499,8 +501,8 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                     b: v[1].canonical.clone(),
                 })
                 .collect();
-            for ((i, state, v), out) in chunk.iter().zip(decide_batch(&inputs, &self.policies, &ctx)) {
-                let cid = &ids[*i];
+            for ((i, state, v), out) in work.into_iter().zip(decide_batch(&inputs, &self.policies, &ctx)) {
+                let cid = &ids[i];
                 let Some(merged) = out.agreed_new else {
                     counts.escalated += 1;
                     continue;
@@ -529,7 +531,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 if let Some(p) = &push[1] {
                     next.pending_b.push(p.clone());
                 }
-                let old = stored[*i].as_ref();
+                let old = stored[i - start].as_ref();
                 let unchanged = match old {
                     Some(old) => same_content(old, &next),
                     // A newly linked record always gets a state, so later
@@ -544,10 +546,10 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 next.updated_at_ms = now_ms;
                 committed.push(Committed {
                     cid: cid.clone(),
-                    key: keys[*i].clone(),
+                    key: keys[i].clone(),
                     expected_seq: old.map(|o| o.seq),
                     next,
-                    views: v.clone(),
+                    views: v,
                     push,
                 });
             }
@@ -613,8 +615,9 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
 
         // ---- 5. Confirm. TLA+: Confirm ----
         let mut confirms = Vec::new();
-        for c in &live {
-            let mut done = c.next.clone();
+        for c in live {
+            let committed_seq = c.next.seq;
+            let mut done = c.next;
             let (mut ok, mut any) = (true, false);
             for s in SIDES {
                 let Some(p) = &c.push[s.i()] else { continue };
@@ -639,7 +642,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
             }
             if any {
                 done.seq += 1;
-                confirms.push(CasEntry { key: c.key.clone(), expected_seq: Some(c.next.seq), state: done });
+                confirms.push(CasEntry { key: c.key.clone(), expected_seq: Some(committed_seq), state: done });
             }
         }
         self.renew(cx)?;
