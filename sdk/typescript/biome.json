@@ -4,7 +4,8 @@
     "ignore": ["dist", "node_modules", "coverage"]
   },
   "organizeImports": {
-    "enabled": true
+    "enabled": true,
+    "ignore": ["src/generated"]
   },
   "linter": {
     "enabled": true,

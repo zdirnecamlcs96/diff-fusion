@@ -1,0 +1,68 @@
+name: TLA+
+
+on:
+  pull_request:
+    paths:
+      - "spec/tla/**"
+      - "core/src/application/**"
+      - "sdk/typescript/src/application/**"
+      - "scripts/tlc.sh"
+      - ".github/workflows/tla.yml"
+  # The two large configs run weekly and on demand, not on every PR.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: tla-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Every small config in one job: one container pull, one jar download.
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Model-check the small configs (TLC in a container)
+        env:
+          CONTAINER: docker
+          TLC_OUT: ${{ runner.temp }}/tlc-out
+        run: |
+          ./scripts/tlc.sh $(printf 'spec/tla/%s.cfg ' \
+            SyncCycle SyncCycle_EchoValue SyncCycle_None SyncCycle_StateLast \
+            SyncCycleLegacy SyncCycleLegacy_Trace \
+            BatchLease BatchLease_HighestSeen CreateLink CreateLink_NoUniqueId)
+
+      - name: Upload TLC output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tlc-small
+          path: ${{ runner.temp }}/tlc-out/*.log
+
+  # The large bounds: about 3 and 6 minutes each.
+  tlc-large:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg: [SyncCycle_Deep, SyncCycle_NoneOwner]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Model-check ${{ matrix.cfg }} (TLC in a container)
+        env:
+          CONTAINER: docker
+          TLC_OUT: ${{ runner.temp }}/tlc-out
+        run: ./scripts/tlc.sh spec/tla/${{ matrix.cfg }}.cfg
+
+      - name: Upload TLC output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tlc-${{ matrix.cfg }}
+          path: ${{ runner.temp }}/tlc-out/*.log

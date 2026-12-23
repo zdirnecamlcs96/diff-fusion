@@ -1,0 +1,289 @@
+# Changelog
+
+## 0.3.0
+
+### Migration (Rust)
+
+- `AncestorStoreError` has two new variants, `LeaseLost(String)` and
+  `Unsupported(String)`. Exhaustive `match`es need an arm for them.
+- `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
+  `deleted: false` (a listing sets `true` for a deleted record).
+
+### Added
+
+- **Optional Ion store format.** `FilesystemAncestorStore` can
+  write Amazon Ion text or binary: Rust `with_format(Format::IonText |
+  IonBinary)` behind the new `ion` feature (`ion-rs`), TS
+  `FilesystemAncestorStore.open(dir, { format })` with `ion-js` as an
+  optional peer dependency. `with_cif_schema` / `cifSchemas` map
+  `decimal` and `datetime` fields to Ion decimals and timestamps and nulls
+  to typed nulls. Reads accept every format; `convert_files` /
+  `convertFiles` and `diff-fusion store-convert <dir> --to …` rewrite a
+  store. ion-js round-trips all 768 vector documents
+  in text and binary, so Ion ships for both runtimes. Default stays JSON;
+  nothing changes for existing stores.
+- `cargo test --features ion` runs in CI.
+- **TypeScript package root exports.** Policies, orchestrators, ports,
+  contract checks and the bundled adapters can be imported from the package
+  root, so an adapter can be written without deep imports.
+- **Performance page.** `docs/performance.md` compares one-at-a-time and
+  batch syncs and breaks `decideBatch` down by stage. `npm run
+  bench:profile` and `examples/profile_decide.rs` reproduce it.
+
+### Added
+
+- **Benchmarks.** Criterion kernel benches
+  (`core/benches/kernel.rs`), Go `testing.B` benches, and end-to-end
+  runners in Rust (`examples/bench_batch.rs`) and TS (`npm run
+  bench:e2e`, `npm run bench:kernel`) writing
+  `bench-results/<runtime>/<scenario>.json`. `.github/workflows/bench.yml`
+  uploads them and gates PRs with `scripts/bench-gate.mjs`.
+- `TestMemoryAdapter.userEdit` / `user_edit` (a user edit with no API
+  call) and `records` (live records, for duplicate counts).
+
+### Changed
+
+- **TS batch runs keep the single-record decision.** The
+  gate needs `decideBatch` on 1,000 records × 50 fields to be at least
+  3× faster than 1,000 single calls. It is slower (about 0.65×), because
+  it parses the same input and returns far more output; see
+  `docs/performance.md`. `BatchOrchestrator` now runs
+  split diff + resolve per record. `decide_batch` stays exported, and its
+  vectors pass in Rust, TS and Go. `tests/bench/kernel.ts` re-measures it
+  into `bench-results/decide-batch.json`.
+
+- `decide_batch` no longer copies each parsed record twice: about 25% less
+  kernel time.
+- Rust batch runs use 34–46% less peak memory in the benchmarks.
+- `npm run lint` passes and runs in CI.
+
+### Fixed
+
+- `migrateLegacyFiles` / `migrate_legacy_files` skip the `__leases`,
+  `__checkpoints` and `__links` directories. In TS the migration
+  failed once a batch run had written a lease. Entity types whose
+  sanitized name starts with `__` are skipped too.
+
+Batch sync, benchmarks and the optional Ion store format.
+
+### Breaking
+
+- **`SyncError` gains `RateLimited { retry_after_ms }` and `Unsupported`**,
+  and derives `Clone` (TS: kinds `"RateLimited"` with
+  `retryAfterMs`, and `"Unsupported"`).
+
+  *Migrate:* exhaustive `match`es on `SyncError` add the two arms.
+  `RateLimited` means "wait `retry_after_ms`, else back off".
+
+### Added
+
+- **Rust batch orchestrator.**
+  `application::batch_orchestrator::BatchOrchestrator::run_batch`, with
+  `BatchClock`, `RateLimiter` / `TokenBucketRateLimiter`, `RetryPolicy`,
+  `DeletePolicy`, `with_depends_on` and a `BatchReport`. `AncestorStore`
+  gains `get_many`, `compare_and_put_many`, leases, checkpoints and links
+  (default methods), implemented by both bundled stores and checked by
+  `assert_batch_store_contract` / `assert_link_store_contract`.
+  `BatchSystemPort::delete_many` (default: unsupported).
+  `TestMemoryAdapter::{timeout_upserts_for, clear_injected_failures,
+  delete_record}`.
+- **Shared scenarios.** `spec/scenarios/*.json` (partial failures,
+  concurrent cycles, batch failures, e2e-flaky at small scale), run by `core/tests/scenario_tests.rs`
+  and `tests/integration/scenarios.test.ts`.
+
+- **Create, link and delete in batch runs.** Link table on the
+  store (`getLinks`, `compareAndPutLinks`; filesystem: `__links/`),
+  checked by `assertLinkStoreContract`. `FetchedRecord.deleted`, optional
+  `BatchSystemPort.deleteMany`, `DeletePolicy` (`Escalate` default,
+  `Propagate`, `Ignore`) and `dependsOn` in `BatchOrchestratorConfig`.
+  `TestMemoryAdapter.deleteRecord` and `timeoutUpsertsFor`. TLA+:
+  `spec/tla/CreateLink.tla`.
+- **Batch orchestrator, TypeScript.**
+  `BatchOrchestrator.runBatch(entityType, ChangedSince | Ids)` returns a
+  `BatchReport`. New `RateLimiter` port with a default
+  `TokenBucketRateLimiter`. Retries use exponential backoff with jitter.
+  Optional `AncestorStore` methods: `getMany`, `compareAndPutMany(entries,
+  fence?)`, `acquireLease` / `renewLease` / `releaseLease` (fencing
+  tokens, as in `spec/tla/BatchLease.tla`) and `getCheckpoint` /
+  `putCheckpoint`. Both bundled stores implement them, checked by the new
+  `assertBatchStoreContract`. The filesystem store keeps leases in
+  `__leases/` and checkpoints in `__checkpoints/`.
+  `TestMemoryAdapter.clearInjectedFailures()`.
+
+- **`decide_batch`.** New pure
+  `application::decide::{decide, decide_batch}` (in `application`, not
+  `domain`, because it uses the policy resolver). Wire
+  entry `decide_batch` / wasip1 `df_decide_batch`, TS `kernelDecideBatch`
+  / `kernelDecideBatchRaw`, Go `Kernel.DecideBatch`. Schemas are
+  `spec/schema/decide-batch-{input,output}.schema.json` (one record
+  each; the wire format is an array), with generated TS zod types.
+  Vectors: `spec/vectors/decide-batch-vectors.json`
+  (`core/examples/gen_decide_batch_vectors.rs`).
+
+- **`BatchSystemPort`.** New `ports::batch_system`
+  (TS `ports/batchSystem`): `list_changed_since`, `fetch_many`,
+  `find_many_by_canonical_id`, `upsert_many`, `max_batch_size`, with
+  default implementations and the `Batched(port)` wrapper.
+  `Page::has_more` lets a caller tell
+  "more pages" from "resume cursor for the next run".
+  `TestMemoryAdapter` implements it natively with `with_max_batch_size`,
+  `with_latency_ms`, `with_rate_limit` (virtual clock: `clock_ms`,
+  `advance_clock`), `fail_upserts_for` and `api_calls`. Its single-record
+  calls also count as API calls and pass the rate limit.
+  `assert_batch_port_contract` / `assertBatchPortContract` check the batch
+  rules.
+
+## 0.2.0
+
+Breaking release: correctness fixes.
+
+### Breaking
+
+- **Conditional-write strength.** New
+  `SystemPort::capabilities() -> Capabilities { conditional_writes:
+  Strong | Weak | None }`, default `None` (TS optional `capabilities?()`).
+  `Orchestrator::new` now returns `Result<Self, CapabilityError>`, and so
+  does `SyncEngineBuilder::build` (TS: the constructor and `build()`
+  throw `CapabilityError`). Construction fails when a shared field (any
+  policy but `OwnedBy`, including the default policy) meets a side that
+  is not `Strong`. Opt in with `Orchestrator::with_options(..,
+  OrchestratorOptions { allow_best_effort_shared_fields: true })`,
+  `SyncEngineBuilder::allow_best_effort_shared_fields()` or TS
+  `{ allowBestEffortSharedFields: true }`. `TestMemoryAdapter` declares
+  `Strong`, and `with_conditional_writes` changes the declaration.
+
+  *Why:* a read-before-write check is not atomic, so a shared field
+  could lose a concurrent write while the docs said it was safe.
+
+  *Migrate:* declare `capabilities()` in each adapter: `Strong` only for
+  an atomic version check. Handle the new `Result` (`?` / `.unwrap()`).
+  Wrappers that forward to an inner adapter forward `capabilities()` as
+  well. Policy maps loaded from a `PolicyStore` at run time are not
+  checked.
+
+- **Idempotency key inputs.** `idempotency_key` /
+  `idempotencyKey` now take `(canonical_id, target_system, operation,
+  expect_version, payload)`. Every key value changes, and
+  `spec/vectors/idempotency-vectors.json` is regenerated.
+
+  *Why:* the old key repeated when a value flipped X → Y → X, so a vendor
+  that remembers keys dropped the third write.
+
+  *Migrate:* pass the target adapter's `system_type()` and the version you
+  send as `expect_version` (`None` / `undefined` when you send none).
+  Keys stored by a vendor before the upgrade will not match new ones; a
+  write in flight across the upgrade may be applied once more by vendors
+  that dedupe only by key.
+
+- **Per-side sync state.** `AncestorEntry` is replaced by
+  `SyncState { agreed, base_a, base_b, pending_a, pending_b, version_a,
+  version_b, seq, updated_at_ms }` (TS: `SyncState`, camelCase).
+  `AncestorStore::get/put` take and return `SyncState`. `FieldChange`
+  gains optional `base_from_a` / `base_from_b`; the wire changelog and
+  JSON schema gain the same keys. New kernel export
+  `three_way_diff_split` (Rust, wasm, wasip1, TS `threeWayDiffSplit`, Go
+  `ThreeWayDiffSplit`). New optional `SystemPort::was_applied` (TS
+  `wasApplied?`), default "cannot tell".
+
+  *Why:* one ancestor could not record that a side's change was merged
+  while the push to the other side failed, so the retry merged it again
+  (Additive 10 → 15 became 18; Append items appeared twice).
+
+  *Behaviour change:* the cycle now commits the decision **before**
+  pushing. When a push fails, the stored state already holds the new
+  `agreed` with that side's write pending and its base unchanged (it used
+  to stay frozen). The test `partial_failure_leaves_ancestor_unchanged`
+  (Rust + TS) is now `partial_failure_commits_decision_and_keeps_b_pending`.
+
+  *Migrate:*
+  - Replace `AncestorEntry::new(canonical, ts)` with
+    `SyncState::new(agreed, ts)` and `.canonical` with `.agreed`.
+  - Stored data needs no action: pre-0.2 entries read as
+    `agreed = base_a = base_b = canonical`, no pending, `seq = 0`.
+    `FilesystemAncestorStore::migrate_legacy_files()` (TS
+    `migrateLegacyFiles()`) rewrites old files in the new format.
+  - Custom `AncestorStore` implementations must persist every field.
+  - Adapters that can look up idempotency keys should implement
+    `was_applied`; without it, the echo check compares values (best
+    effort).
+
+- **Compare-and-swap store writes.** `AncestorStore::put` is
+  replaced by `compare_and_put(key, expected_seq, state)` (TS
+  `compareAndPut`). It writes only when the stored `seq` equals
+  `expected_seq` (`None` / `undefined` = must not exist); otherwise it
+  returns `AncestorStoreError::Conflict` (TS `AncestorStoreConflict`).
+
+  *Why:* two cycles on one entity could overwrite each other's state.
+
+  *Behaviour change:* a cycle that loses the race fails with `StaleWrite`
+  (system `sync_state`) before pushing; retry it. The filesystem store
+  takes an exclusive `<file>.json.lock` and is single-host only.
+
+  *Migrate:* replace `store.put(key, s)` with
+  `store.compare_and_put(key, None, s)` for a new key, or pass the `seq`
+  you read. Custom stores must implement the check atomically; verify with
+  `ports::conformance::assert_ancestor_store_contract` (TS
+  `assertAncestorStoreContract`).
+
+- **`upsert` returns `UpsertOutcome`.** `SystemPort::upsert`
+  now returns `UpsertOutcome { ext_ref, confirmed: Option<Value> }` (TS
+  `{ extRef, confirmed? }`) instead of `ExternalRef`. New optional
+  `SystemPort::normalize(&Value) -> Value` (TS `normalize?`), default
+  identity. `SyncState` gains `holds_agreed_a` / `holds_agreed_b`.
+
+  *Why:* a system that reformats what it receives (trims strings, rounds
+  decimals) produced a false diff on every cycle.
+
+  *Migrate:* wrap the ref you returned: `Ok(UpsertOutcome::new(ext_ref))`
+  (TS `return { extRef }`). Return the saved record as `confirmed` when the
+  API gives it; otherwise implement `normalize` if the system reformats
+  values. Callers of `upsert` read `.ext_ref` (TS `.extRef`). Stored states
+  without the new fields read them as `false`, which costs at most one
+  extra push per entity.
+
+- **`upsert` takes an `UpsertPayload`.** The third argument is
+  now `UpsertPayload::Patch(Vec<(path, Value)>)` with only the paths where
+  the side differs from the decision, or `UpsertPayload::Full(Value)` for
+  adapters that return `true` from the new `wants_full_document` (TS
+  `{ kind: "Patch", changes }` / `{ kind: "Full", value }`,
+  `wantsFullDocument?()`).
+
+  *Why:* writing the whole merged document could overwrite a concurrent
+  edit by the owner of another field on systems without conditional writes.
+
+  *Migrate:* apply a patch with `UpsertPayload::apply_to(&current)` (TS
+  `applyUpsertPayload(payload, current)`), or send each path as a partial
+  update if the API supports it. An adapter that can only write whole
+  documents overrides `wants_full_document` to return `true`. Direct
+  callers wrap the document: `&UpsertPayload::Full(doc)`.
+
+- **Exact comparison.** `compare_json` (and so the three-way
+  diff) reports a missing key against `null` as a change, and compares
+  numbers without an epsilon: `0.1 + 0.2` vs `0.3` is now a change, while
+  `5` vs `5.0` (also inside arrays) is still equal. New
+  `domain::compare::json_equal`. Three kernel vectors are added; the
+  existing ones are unchanged.
+
+  *Why:* the f64 epsilon is unsafe for money, and adding a key set to
+  `null` was not seen as an edit.
+
+  *Migrate:* nothing for most users. Send decimals that need every digit
+  as strings at the boundary.
+
+- **Escalation queue: one item per conflicted path.**
+  `EscalationQueue::push` is replaced by `upsert`, plus `open_for`,
+  `resolve` and `remove` (TS: `upsert`, `openFor`, `resolve`, `remove`).
+  `EscalationItem` now holds one `conflict` (was `conflicts: Vec`), a
+  `values_hash` and an optional `resolution`. Build it with
+  `EscalationItem::new` and get its key with `.key()`. New:
+  `ConflictMode::{BlockEntity, BlockField}` via `with_conflict_mode`
+  (default `BlockEntity`, the old behaviour), and
+  `Orchestrator::resolve_escalation(key, value)`.
+
+  *Why:* every cycle enqueued the same conflict again, and one conflict
+  blocked every field of the entity.
+
+  *Migrate:* a custom queue implements the new methods. `upsert` keeps an
+  existing item with the same key and the same `values_hash`, and replaces
+  it when the hash differs. Readers of `item.conflicts[0]` read
+  `item.conflict`.

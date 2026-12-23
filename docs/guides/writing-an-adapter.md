@@ -87,7 +87,7 @@ if let Some(expect) = expect_version
 }
 ```
 
-If your target system has native OCC (an ETag, a `rev` field, `If-Match`), forward `expect_version` to it and translate its concurrency error into `SyncError::StaleWrite`. If it doesn't, fake it the way `TestMemoryAdapter` does: read the current version under a lock and compare before writing.
+If your target system has native OCC (an ETag, a `rev` field, `If-Match`), forward `expect_version` to it, translate its concurrency error into `SyncError::StaleWrite`, and declare `ConditionalWrites::Strong` in `capabilities()`. If it doesn't, a read-before-write check in the adapter is only best effort: another writer can land between the read and the write. Declare that as `ConditionalWrites::Weak` (or `None` without any check). The orchestrator then refuses shared (non-`OwnedBy`) fields on that side unless the caller sets `allow_best_effort_shared_fields`. `TestMemoryAdapter` is `Strong` because its check and write run under one lock in one process.
 
 ## Idempotency: dedup on `idempotency_key`
 

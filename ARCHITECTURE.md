@@ -94,7 +94,7 @@ what it may depend on.
 src/
 ├─ domain/              Pure computation, no I/O, no async
 │  ├─ error.rs          SyncError { Transient, StaleWrite, Conflict }
-│  ├─ idempotency.rs    hash(canonical_id + op + payload) → [u8; 32]
+│  ├─ idempotency.rs    hash(id + target + op + expect_version + payload) → [u8; 32]
 │  ├─ compare.rs        Two-way JSON diff (inner primitive)
 │  ├─ diff/
 │  │  ├─ mod.rs
@@ -119,14 +119,15 @@ src/
 │
 ├─ ports/               Abstract interfaces at the boundary
 │  ├─ system.rs         SystemPort, ExternalRef, Capabilities
-│  ├─ ancestor.rs       AncestorStore trait + key/entry types
+│  ├─ ancestor.rs       AncestorStore trait + SyncState / Pending types
 │  └─ escalation.rs     EscalationQueue trait + item type
 │
 ├─ adapters/            Concrete port implementations
 │  ├─ test_memory.rs          Reference SystemPort for tests
 │  ├─ in_memory_ancestor.rs   InMemoryAncestorStore
 │  ├─ in_memory_escalation.rs InMemoryEscalationQueue
-│  └─ filesystem_ancestor.rs  FilesystemAncestorStore (durable, JSON files)
+│  ├─ filesystem_ancestor.rs  FilesystemAncestorStore (durable; JSON, or Ion via `Format`)
+│  └─ ion_codec.rs            JSON ↔ Ion, typed by a CIF schema (feature `ion`)
 │
 ├─ drivers/             User-facing entry points
 │  ├─ sync_engine.rs    SyncEngine facade (Tier-1 API)
@@ -227,9 +228,15 @@ App.md § 05.
 
 ```mermaid
 flowchart TB
-  Start([run_cycle_at]) --> S1
+  Start([run_cycle_at]) --> S0
 
-  subgraph S1["1 · Locate & pull"]
+  subgraph S0["1 · ReadState (FIRST)"]
+    L0[ancestor.get<br/>missing → bootstrap from side_a]
+  end
+
+  S0 --> S1
+
+  subgraph S1["2 · ReadA / ReadB"]
     direction TB
     L1A[side_a.find_by_canonical_id] --> L1F[side_a.fetch]
     L1B[side_b.find_by_canonical_id] --> L1G[side_b.fetch]
@@ -237,51 +244,37 @@ flowchart TB
 
   S1 --> S2
 
-  subgraph S2["2 · Load ancestor"]
-    direction TB
-    L2[ancestor.get]
-    L2 --> L2B{{"found?"}}
-    L2B -->|yes| L2C[use stored canonical]
-    L2B -->|no| L2D[bootstrap: use side_a's current view]
+  subgraph S2["3 · EchoCheck per pending write"]
+    L2[was_applied key?<br/>None → value compare, best effort<br/>landed → base = value · dead → drop]
   end
 
   S2 --> S3
 
-  subgraph S3["3 · Three-way diff"]
-    L3[diff::three_way_diff<br/>→ Changelog]
+  subgraph S3["4 · Split diff + resolve"]
+    L3[three_way_diff_split<br/>agreed, base_a, a, base_b, b]
+    L3 --> L4[policy::resolve + invariants]
   end
 
-  S3 --> C1{Changelog empty?}
-  C1 -->|yes| NoOp([NoOp])
-
-  C1 -->|no| S4
-
-  subgraph S4["4 · Resolve per policy"]
-    L4[policy::resolve<br/>→ Resolution]
-  end
-
-  S4 --> C2{Conflicts?}
+  S3 --> C2{Conflicts?}
   C2 -->|yes| ESC[escalation.push<br/>→ Escalated]
-  ESC --> StopNoWrite([return — ancestor UNCHANGED])
+  ESC --> StopNoWrite([return — state UNCHANGED])
 
-  C2 -->|no| S6
+  C2 -->|no| S5
 
-  subgraph S6["5 · Apply & push"]
-    direction TB
-    L6A[apply_resolution<br/>merged = overlay on ancestor]
-    L6A --> L6B{merged ≠ view_a?}
-    L6B -->|yes| L6C[side_a.upsert<br/>w/ expect_version + idempotency_key]
-    L6B -->|no| L6D[skip A]
-    L6C --> L6E{merged ≠ view_b?}
-    L6D --> L6E
-    L6E -->|yes| L6F[side_b.upsert<br/>w/ expect_version + idempotency_key]
-    L6E -->|no| L6G[skip B]
+  subgraph S5["5 · CommitDecision"]
+    L5[agreed = merged · bases = read<br/>pending_x for each side ≠ merged<br/>unchanged → NoOp<br/>compare_and_put on seq · lost → StaleWrite]
+  end
+
+  S5 --> S6
+
+  subgraph S6["6 · PushA / PushB"]
+    L6[upsert pending value<br/>w/ expect_version + idempotency_key<br/>failure keeps pending_x]
   end
 
   S6 --> S7
 
-  subgraph S7["6 · Commit ancestor LAST"]
-    L7[ancestor.put<br/>w/ merged canonical + now_ms]
+  subgraph S7["7 · Confirm"]
+    L7[base_x = saved value: confirmed or normalize·sent<br/>clear pending_x · compare_and_put<br/>skipped if seq moved]
   end
 
   S7 --> Synced([Synced { pushed_to }])
@@ -292,20 +285,91 @@ flowchart TB
   class Synced,NoOp ok
 ```
 
-**Non-negotiable ordering:**
+**Ordering:**
 
-1. Pull from BOTH sides before diffing.
-2. Diff before resolving (no guessing at values without provenance).
-3. Resolve before pushing (no pushing a partially-merged state).
-4. Push BOTH stale sides before touching the ancestor.
-5. Commit the ancestor *only* after every push confirmed.
+1. Read the sync state, **then** both sides (reading the state last lets
+   a concurrent commit slip in — `spec/tla`, `SyncCycle_StateLast`).
+2. **Echo check.** For each pending write, ask the side whether its
+   idempotency key was applied (`SystemPort::was_applied`). If the side
+   cannot tell, compare its current value with the pushed value — best
+   effort: a user edit equal to the pushed value is mistaken for the
+   write. A landed write moves that side's base to the pushed value; a
+   write whose asserted version is gone is dropped.
+3. Split diff (`three_way_diff_split`) and resolve.
+4. **Commit the decision** before pushing: `agreed` = result, bases = what
+   was read, and a pending write for every side that differs from it.
+5. Push each pending side. A failed push leaves its pending write.
+6. On a confirmed push: that side's base = the value it **saved**
+   (`UpsertOutcome::confirmed`, else `SystemPort::normalize` of the sent
+   value), its pending write is cleared.
 
-If step 5 happens before step 4 completes, the next cycle will observe
-the "new" ancestor but fail to re-propagate a missed push — **silent
-drift.** This is the single most-load-bearing ordering constraint in
-the whole library.
+A push sends only the changed paths (`UpsertPayload::Patch`),
+unless the adapter sets `wants_full_document`.
+
+Bulk-capable adapters implement `BatchSystemPort`: positional
+per-item results, a cursor taken at the start of each read, and
+`RateLimited` for vendor-wide throttling. `Batched(port)` gives any
+adapter one-call-per-record defaults. `TestMemoryAdapter` simulates batch
+limits, latency and a rate limit on a virtual clock and counts API calls
+for the benchmarks.
+
+`decide_batch` is the kernel's batch entry point: one JSON
+array in, one out, positional, with per-record errors. It equals the
+single-record path (split diff → resolve → apply), checked by a proptest
+and by `spec/vectors/decide-batch-vectors.json` in Rust, TS and Go.
+
+Unresolved conflicts go to the escalation queue, one item per path,
+deduplicated by a hash of the conflicting values.
+`ConflictMode::BlockEntity` (default) blocks the entity;
+`ConflictMode::BlockField` syncs the clean paths and leaves conflicted
+paths at `agreed`. `resolve_escalation` applies a reviewer's choice on the
+next cycle.
+
+Each change is merged exactly once: a side's change is measured against
+its own base, and a base moves only when that side is known to hold the
+value. The cycle is model-checked in `spec/tla/SyncCycle.tla`; each step
+in both orchestrators is tagged `// TLA+: <Action>`.
 
 ---
+
+### Batch runs
+
+`application/batchOrchestrator.ts` runs the same per-record rules over many
+records: lease → collect → echo check → split diff + resolve per record →
+one fenced
+`compareAndPutMany` → chunked `upsertMany` → fenced confirm → checkpoint.
+Each step carries a `// TLA+:` comment naming its action in
+`SyncCycle.tla` or `BatchLease.tla`. The store gains `getMany`,
+`compareAndPutMany(entries, fence)`, the lease methods
+(`acquireLease`/`renewLease`/`releaseLease`, increasing fencing tokens) and
+checkpoints. All of them are checked by `assertBatchStoreContract`.
+`RateLimiter` is a port; `TokenBucketRateLimiter` is the default. Create,
+link and delete add a link table (`getLinks`,
+`compareAndPutLinks`, `assertLinkStoreContract`), `deleted` on listed
+records, optional `BatchSystemPort.deleteMany` and `DeletePolicy`. The
+create protocol is model-checked in `spec/tla/CreateLink.tla`. The Rust
+port is `core/src/application/batch_orchestrator.rs`. The same store
+methods are on the `AncestorStore` trait (with defaults that loop or
+return `Unsupported`) and are checked by `assert_batch_store_contract` and
+`assert_link_store_contract`. `spec/scenarios/*.json` runs in both
+runtimes.
+
+
+### Benchmarks
+
+- `core/benches/kernel.rs` (criterion) and `sdk/golang/kernel/kernel_bench_test.go`
+  time the kernel. `core/benches/data.rs` and `sdk/typescript/tests/bench/data.ts`
+  generate the same seeded data.
+- `core/examples/bench_batch.rs` and `sdk/typescript/tests/bench/e2e.ts` run
+  e2e-steady, e2e-burst and e2e-flaky on `TestMemoryAdapter`'s virtual clock;
+  `tests/bench/kernel.ts` runs the kernel scenarios and the decide-batch gate.
+  Each writes `bench-results/<runtime>/<scenario>.json` with the commit and
+  the machine. `tests/bench/profile.ts` and `core/examples/profile_decide.rs`
+  give the stage breakdown in `docs/performance.md`.
+- `.github/workflows/bench.yml` runs the TS kernel and both e2e runners on
+  the PR and its base (criterion and Go benches stay local) and applies
+  `scripts/bench-gate.mjs`. Numbers live in the artifact, not in
+  code comments.
 
 ## § 05 — Data flow · three-way diff
 
@@ -459,9 +523,9 @@ Three common "how do I add ___?" answers.
 1. Create `src/adapters/my_system.rs`.
 2. Implement `SystemPort` — at minimum `system_type`, `capabilities`,
    `fetch`, `find_by_canonical_id`, `upsert`.
-3. Declare `Capabilities` honestly. If the system does not support OCC
-   natively, implement a read-before-write check inside `upsert` and
-   leave `supports_optimistic_concurrency: false`.
+3. Declare `capabilities()` honestly: `Strong` only when the system
+   rejects a stale version atomically with the write; a read-before-write
+   check in the adapter is `Weak` (best effort); no check is `None`.
 4. Implement bidirectional transformation (external ↔ canonical) inside
    the adapter — nothing above the port sees the external shape.
 5. Wire it into `tests/integration/contract_tests.rs` by adding a driver:
@@ -528,6 +592,11 @@ See `examples/observe_demo.rs` for a full end-to-end run.
 
 These are load-bearing. If a PR breaks any of them, flag it.
 
+The sync cycle and the batch lease are also model-checked with TLA+ in
+[`spec/tla/`](spec/tla/README.md). Any change to the cycle, the
+compare-and-swap commit or the lease updates those models in the same PR,
+and the `TLA+` CI job must pass.
+
 1. **The canonical core never imports from an adapter.** `orchestrator`,
    `policy`, `diff`, `idempotency`, `port`, `ancestor`, `escalation` do
    not contain the substring `crate::adapters` anywhere.
@@ -540,16 +609,22 @@ These are load-bearing. If a PR breaks any of them, flag it.
    Prefer `OwnedBy` (natural owner exists), `Additive` (counter),
    `StateMachine` (enum with transitions), or escalate. Reach for LWW
    only with explicit justification.
-4. **The ancestor update is the last step of a cycle.** Sequence:
-   (1) compute resolved state, (2) push to stale sides, (3) wait for
-   confirmations, (4) commit ancestor. Any reordering causes silent
-   drift — the next cycle believes state converged when it did not.
+4. **A side's base moves only when that side is known to hold the
+   value.** The decision is committed before pushing, with a pending
+   write per stale side; the base moves on a confirmed push or a later
+   echo check. Moving a base early makes the next cycle miss a change;
+   never moving it makes the next cycle merge a change twice.
 5. **Every push carries a deterministic idempotency key.**
-   `hash(canonical_id + op + payload)`. Non-deterministic keys (timestamps,
-   random IDs) reintroduce the duplicate-record class of bug.
+   `hash(canonical_id + target_system + op + expect_version + payload)`.
+   Non-deterministic keys (timestamps, random IDs) reintroduce the
+   duplicate-record class of bug; leaving out the target or version makes
+   an X → Y → X flip reuse a key and lose the third write.
 6. **Every push uses optimistic concurrency.** `upsert` asserts the
    previous external version; mismatch → `StaleWrite` → restart cycle.
-   Adapters without native OCC fake it with a read-before-write check.
+   Only a check the system makes atomically with the write is safe
+   (`ConditionalWrites::Strong`). A read-before-write check in the adapter
+   is best effort (`Weak`), and the orchestrator refuses shared fields on
+   such a side unless `allow_best_effort_shared_fields` is set.
 
 ### Conflict taxonomy
 
@@ -569,26 +644,18 @@ internal types.
 
 [conflict]: application/policy/struct.UnresolvedConflict.html
 
-### Known caveat — partial failure under `Additive`
+### Partial failure
 
-Pushes are sequential (side A, then side B) without two-phase commit.
-If B's push fails after A has already accepted, A carries its write but
-the ancestor stays frozen (invariant 4 above) so the next cycle
-re-derives from current state. This is **self-healing** for idempotent
-policies like `OwnedBy` and `StateMachine`.
+Pushes are not two-phase. If B's push fails after A accepted, the
+decision is already committed with B's write pending and B's base
+unchanged, so the retry merges each change once — for `Additive` and
+`Append` too (`partial_push_failure_tests::*`). A lost
+response (write landed, error returned) is caught by the echo check.
 
-`Additive` has a subtlety under this scenario: A's view on replay
-already includes the prior merge's delta, so a naive Tier-1 Additive
-pass will double-count. For critical counter fields, pair `Additive`
-with either:
-
-- per-side confirmation tracking on the ancestor (not yet built), or
-- a Tier-2 invariant that caps the delta to a plausible range, or
-- reach for `OwnedBy` instead and let one system own the counter.
-
-Tests `partial_push_failure_tests::*` pin down the self-healing path
-using `OwnedBy`. If you add an `Additive` replay test, document that
-the correct recovery is idempotent only for idempotent policies.
+**Best-effort limit:** when a side cannot answer `was_applied`, the echo
+check compares values. A user edit that equals the pushed value is then
+taken for the write (`spec/tla`, `SyncCycle_EchoValue`). Adapters that can
+look up idempotency keys should implement `was_applied`.
 
 ---
 
@@ -603,12 +670,12 @@ writing code, prefer these over synonyms.
 | **Port** | The `SystemPort` trait (or `AncestorStore`, `EscalationQueue`) | "connector", "driver" |
 | **Adapter** | A per-system implementation of the port | |
 | **Canonical** | The library's internal representation — CIF | "normalized", "common", "unified" |
-| **Ancestor** | The last-synced canonical view, stored in the ancestor store | "baseline", "snapshot" |
+| **Sync state** | Per entity: `agreed`, `base_a`/`base_b`, pending writes per side (§ 04) | "ancestor" (pre-0.2), "baseline", "snapshot" |
 | **Changelog** | The list of per-field changes after a three-way diff | "delta", "diff" |
 | **Resolver** | `policy::resolve` — applies policies to a changelog | "merger" |
 | **Escalation** | Routing unresolved conflicts to human review | "manual intervention", "fallback" |
-| **Cycle** | One pass of pull → diff → resolve → push → commit-ancestor | |
-| **Shadow mode** | Running a cycle without pushing or advancing the ancestor | "dry run" |
+| **Cycle** | One pass of read state → pull → echo check → diff → resolve → commit decision → push → confirm | |
+| **Shadow mode** | Running a cycle without pushing or writing the sync state | "dry run" |
 
 ---
 
@@ -683,7 +750,8 @@ infra that already provides serialisation guarantees.
 
 - Pure three-way diff, policy resolution, and push ordering.
 - **Deterministic idempotency keys** (`src/domain/idempotency.rs`) —
-  `hash(canonical_id + op + payload)` — so infrastructure can dedupe
+  `hash(canonical_id + target_system + op + expect_version + payload)` — so
+  infrastructure can dedupe
   replays without the library knowing how.
 - **Ancestor-last commit order**: compute → push to stale sides → wait for
   confirmations → commit ancestor. Any reordering breaks cycle coherence;

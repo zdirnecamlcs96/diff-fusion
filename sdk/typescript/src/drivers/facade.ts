@@ -12,9 +12,9 @@
  * `transformAndCompare`, `validateCif`, `schema()`.
  */
 
-import type { JsonValue } from "../domain/types.js";
+import { type TransformResult, toCif } from "../application/transform.js";
 import { compareJson } from "../domain/compare.js";
-import { toCif, type TransformResult } from "../application/transform.js";
+import type { JsonValue } from "../domain/types.js";
 
 /**
  * One detected difference between two CIF values.
@@ -38,9 +38,7 @@ export interface ConflictReport {
 }
 
 /** Discriminated result of any compare operation that may have failed upstream. */
-export type CompareResult =
-  | { ok: true; report: ConflictReport }
-  | { ok: false; error: string };
+export type CompareResult = { ok: true; report: ConflictReport } | { ok: false; error: string };
 
 /**
  * Tier-0 facade: transform + detect. No reconciliation, no I/O, no state
@@ -121,7 +119,7 @@ export class DiffFusion {
     const errors: string[] = [];
 
     const schemaObj = asObject(this.schema_);
-    const cifSchema = schemaObj?.["cif_schema"];
+    const cifSchema = schemaObj?.cif_schema;
     if (cifSchema === undefined) {
       return { ok: false, errors: ["Schema missing 'cif_schema' definition"] };
     }
@@ -138,8 +136,7 @@ export class DiffFusion {
 
     for (const [fieldName, fieldDefRaw] of Object.entries(cifFields)) {
       const fieldDef = asObject(fieldDefRaw);
-      const isRequired =
-        fieldDef !== undefined && fieldDef["required"] === true;
+      const isRequired = fieldDef !== undefined && fieldDef.required === true;
 
       if (isRequired && !(fieldName in valueObj)) {
         errors.push(`Missing required field: ${fieldName}`);
@@ -147,16 +144,12 @@ export class DiffFusion {
 
       const fieldValue = valueObj[fieldName];
       const expectedType =
-        fieldDef !== undefined && typeof fieldDef["type"] === "string"
-          ? fieldDef["type"]
-          : undefined;
+        fieldDef !== undefined && typeof fieldDef.type === "string" ? fieldDef.type : undefined;
 
       if (fieldValue !== undefined && expectedType !== undefined) {
         const actualType = typeOfJson(fieldValue);
         if (actualType !== expectedType) {
-          errors.push(
-            `Field '${fieldName}': expected type '${expectedType}', got '${actualType}'`,
-          );
+          errors.push(`Field '${fieldName}': expected type '${expectedType}', got '${actualType}'`);
         }
       }
     }

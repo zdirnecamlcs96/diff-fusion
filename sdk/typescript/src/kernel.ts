@@ -1,3 +1,15 @@
+import { createRequire } from "node:module";
+import { z } from "zod";
+import type { MergePolicyRef, PolicyDocument } from "./application/policy/declaration.js";
+import {
+  type MergeContext,
+  type MergeOutcome,
+  mergeOutcomeSchema,
+} from "./application/policy/index.js";
+import type { TransformResult } from "./application/transform.js";
+import type { CompareChange } from "./domain/compare.js";
+import type { Changelog, FieldChange } from "./domain/diff/threeWay.js";
+import { type JsonValue, jsonValueSchema } from "./domain/types.js";
 /**
  * Typed wrapper over the Rust WASM kernel. The only file allowed to touch
  * the wasm module. Boundary contract: JSON string in → JSON string out.
@@ -8,26 +20,12 @@
  * values). This file is where that translation happens — every other
  * caller only ever sees the TS shape.
  */
-import { createRequire } from "node:module";
-import { z } from "zod";
-import { jsonValueSchema, type JsonValue } from "./domain/types.js";
-import type { Changelog, FieldChange } from "./domain/diff/threeWay.js";
+import { type DecideOutput, decideOutputSchema } from "./generated/decideBatchOutput.js";
 import {
-  mergeOutcomeSchema,
-  type MergeContext,
-  type MergeOutcome,
-} from "./application/policy/index.js";
-import type {
-  MergePolicyRef,
-  PolicyDocument,
-} from "./application/policy/declaration.js";
-import type { CompareChange } from "./domain/compare.js";
-import type { TransformResult } from "./application/transform.js";
-import {
-  wireChangelogSchema,
-  wireFieldChangeSchema,
   type WireChangelog,
   type WireFieldChange,
+  wireChangelogSchema,
+  wireFieldChangeSchema,
 } from "./generated/wireChangelog.js";
 
 /**
@@ -53,6 +51,8 @@ function fieldChangeFromWire(w: WireFieldChange): FieldChange {
     newFromA: "new_from_a" in w ? w.new_from_a : undefined,
     newFromB: "new_from_b" in w ? w.new_from_b : undefined,
     source: w.source,
+    ...(w.base_from_a !== undefined ? { baseFromA: w.base_from_a } : {}),
+    ...(w.base_from_b !== undefined ? { baseFromB: w.base_from_b } : {}),
   };
 }
 
@@ -64,23 +64,49 @@ function fieldChangeToWire(c: FieldChange): WireFieldChange {
   };
   if (c.newFromA !== undefined) wire.new_from_a = c.newFromA;
   if (c.newFromB !== undefined) wire.new_from_b = c.newFromB;
+  if (c.baseFromA !== undefined) wire.base_from_a = c.baseFromA;
+  if (c.baseFromB !== undefined) wire.base_from_b = c.baseFromB;
   return wire;
 }
 
-export function kernelThreeWayDiff(
-  ancestor: JsonValue,
+export function kernelThreeWayDiff(ancestor: JsonValue, a: JsonValue, b: JsonValue): Changelog {
+  const raw: WireChangelog = wireChangelogSchema.parse(
+    JSON.parse(wasm.three_way_diff(JSON.stringify(ancestor), JSON.stringify(a), JSON.stringify(b))),
+  );
+  return { changes: raw.changes.map(fieldChangeFromWire) };
+}
+
+export function kernelThreeWayDiffSplit(
+  agreed: JsonValue,
+  baseA: JsonValue,
   a: JsonValue,
+  baseB: JsonValue,
   b: JsonValue,
 ): Changelog {
-  const raw: WireChangelog = wireChangelogSchema.parse(
-    JSON.parse(
-      wasm.three_way_diff(
-        JSON.stringify(ancestor),
-        JSON.stringify(a),
-        JSON.stringify(b),
-      ),
+  return parseChangelog(
+    kernelThreeWayDiffSplitRaw(
+      JSON.stringify(agreed),
+      JSON.stringify(baseA),
+      JSON.stringify(a),
+      JSON.stringify(baseB),
+      JSON.stringify(b),
     ),
   );
+}
+
+/** Raw string passthrough for `three_way_diff_split` (see the Raw helpers below). */
+export function kernelThreeWayDiffSplitRaw(
+  agreed: string,
+  baseA: string,
+  a: string,
+  baseB: string,
+  b: string,
+): string {
+  return wasm.three_way_diff_split(agreed, baseA, a, baseB, b);
+}
+
+function parseChangelog(json: string): Changelog {
+  const raw: WireChangelog = wireChangelogSchema.parse(JSON.parse(json));
   return { changes: raw.changes.map(fieldChangeFromWire) };
 }
 
@@ -106,19 +132,11 @@ export function kernelMergeField(
  * that must hand the wasm boundary byte-identical input shared across
  * runtimes, rather than a value re-encoded by `JSON.stringify`.
  */
-export function kernelThreeWayDiffRaw(
-  ancestor: string,
-  a: string,
-  b: string,
-): string {
+export function kernelThreeWayDiffRaw(ancestor: string, a: string, b: string): string {
   return wasm.three_way_diff(ancestor, a, b);
 }
 
-export function kernelMergeFieldRaw(
-  change: string,
-  ref: string,
-  ctx: string,
-): string {
+export function kernelMergeFieldRaw(change: string, ref: string, ctx: string): string {
   return wasm.merge_field(change, ref, ctx);
 }
 
@@ -164,11 +182,7 @@ export function kernelMergeBatch(
  * boundary byte-identical input shared across runtimes, mirrors
  * `kernelMergeFieldRaw`.
  */
-export function kernelMergeBatchRaw(
-  changelog: string,
-  policyDoc: string,
-  ctx: string,
-): string {
+export function kernelMergeBatchRaw(changelog: string, policyDoc: string, ctx: string): string {
   return wasm.merge_batch(changelog, policyDoc, ctx);
 }
 
@@ -214,10 +228,7 @@ export function kernelFuseRaw(
   return wasm.fuse(ancestor, a, b, policyDoc, ctx);
 }
 
-const compareChangeSchema = z.tuple([
-  z.string(),
-  z.tuple([jsonValueSchema, jsonValueSchema]),
-]);
+const compareChangeSchema = z.tuple([z.string(), z.tuple([jsonValueSchema, jsonValueSchema])]);
 
 export function kernelCompareJson(a: JsonValue, b: JsonValue): CompareChange[] {
   return z
@@ -245,11 +256,7 @@ export function kernelTransformToCif(
   formatId: string,
 ): TransformResult {
   try {
-    const raw = wasm.transform_to_cif(
-      JSON.stringify(source),
-      JSON.stringify(schema),
-      formatId,
-    );
+    const raw = wasm.transform_to_cif(JSON.stringify(source), JSON.stringify(schema), formatId);
     return { ok: true, value: jsonValueSchema.parse(JSON.parse(raw)) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -262,11 +269,7 @@ export function kernelTransformToCif(
  * that must hand the wasm boundary byte-identical input shared across
  * runtimes, mirrors `kernelCompareJsonRaw`.
  */
-export function kernelTransformToCifRaw(
-  source: string,
-  schema: string,
-  formatId: string,
-): string {
+export function kernelTransformToCifRaw(source: string, schema: string, formatId: string): string {
   return wasm.transform_to_cif(source, schema, formatId);
 }
 
@@ -280,11 +283,7 @@ export function kernelTransformFromCif(
   formatId: string,
 ): TransformResult {
   try {
-    const raw = wasm.transform_from_cif(
-      JSON.stringify(cif),
-      JSON.stringify(schema),
-      formatId,
-    );
+    const raw = wasm.transform_from_cif(JSON.stringify(cif), JSON.stringify(schema), formatId);
     return { ok: true, value: jsonValueSchema.parse(JSON.parse(raw)) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -297,11 +296,7 @@ export function kernelTransformFromCif(
  * that must hand the wasm boundary byte-identical input shared across
  * runtimes, mirrors `kernelTransformToCifRaw`.
  */
-export function kernelTransformFromCifRaw(
-  cif: string,
-  schema: string,
-  formatId: string,
-): string {
+export function kernelTransformFromCifRaw(cif: string, schema: string, formatId: string): string {
   return wasm.transform_from_cif(cif, schema, formatId);
 }
 
@@ -337,18 +332,56 @@ export function kernelResolveRaw(
   return wasm.resolve(ancestor, changelog, policyDoc, ctx);
 }
 
+/** One record of `kernelDecideBatch`. */
+export interface DecideBatchItem {
+  canonical_id: string;
+  agreed: JsonValue;
+  base_a: JsonValue;
+  a: JsonValue;
+  base_b: JsonValue;
+  b: JsonValue;
+}
+
+/**
+ * Split diff + resolve + apply for many records in one wasm call.
+ * Outputs are positional; a malformed record gets its own `error`. The wire
+ * format is an array of `spec/schema/decide-batch-{input,output}.schema.json`.
+ */
+export function kernelDecideBatch(
+  items: readonly DecideBatchItem[],
+  policyDoc: JsonValue,
+  ctx: { system_a: string; system_b: string },
+): DecideOutput[] {
+  return z
+    .array(decideOutputSchema)
+    .parse(
+      JSON.parse(
+        wasm.decide_batch(JSON.stringify(items), JSON.stringify(policyDoc), JSON.stringify(ctx)),
+      ),
+    );
+}
+
+/** Raw string passthrough for `decide_batch`, for byte-identical vectors. */
+export function kernelDecideBatchRaw(items: string, policyDoc: string, ctx: string): string {
+  return wasm.decide_batch(items, policyDoc, ctx);
+}
+
 export function kernelCanonicalJson(doc: JsonValue): string {
   return wasm.canonical_json(JSON.stringify(doc));
 }
 
 export function kernelIdempotencyKeyHex(
   canonicalId: string,
+  targetSystem: string,
   operation: string,
+  expectVersion: string | undefined,
   payload: JsonValue,
 ): string {
   return wasm.idempotency_key_hex(
     canonicalId,
+    targetSystem,
     operation,
+    JSON.stringify(expectVersion ?? null),
     JSON.stringify(payload),
   );
 }

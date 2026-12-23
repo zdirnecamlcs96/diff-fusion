@@ -80,13 +80,14 @@ npx tsx examples/facadeUsage.ts
 
 ## Quick start — Tier 1 (`SyncEngine`)
 
-> **Alpha caveat.** The package root currently re-exports only the two facade surfaces (`DiffFusion`, `SyncEngine`, their builders, and their result types). Policies and adapters live in the repo but aren't on the public barrel yet — plan Phase 10 will expand the exports. For now, clone the repo and import via relative paths, as the shipped `examples/` do. The snippet below uses the eventual published shape so it stays correct across the barrel expansion.
-
 ```ts
 import {
+  Additive,
+  OwnedBy,
+  StateMachine,
+  StateTransition,
   SyncEngine,
-  // Published once the barrel expands:
-  //   Additive, OwnedBy, StateMachine, StateTransition, TestMemoryAdapter
+  TestMemoryAdapter,
 } from "diff-fusion";
 
 const erp = new TestMemoryAdapter("erp");
@@ -173,6 +174,17 @@ benchmark gates passed (git history preserves them). A handful of modules
 are deliberately *not* kernel-backed — see [`CLAUDE.md`](./CLAUDE.md) for
 the current list and why.
 
+## Benchmarks
+
+`npm run bench:kernel` and `npm run bench:e2e` write
+`bench-results/typescript/<scenario>.json` (kernel-small,
+kernel-wide, kernel-lines, decide-batch, e2e-steady, e2e-burst, e2e-flaky).
+The Rust runner (`cargo run --release --example bench_batch`) writes
+`bench-results/rust/`. The latest numbers are the `bench-results` artifact
+of the newest [Bench workflow run](../../actions/workflows/bench.yml), not
+this file. The workflow fails a PR when API calls per record rise,
+duplicates are created, or records do not converge after run 2.
+
 ## Core concepts
 
 **CIF (Common Intermediate Format).** The canonical JSON shape both sides are transformed into. Integrating *n* systems needs *n* transformers (one per system to CIF), not *n(n-1)/2* pairwise ones. CIF also cleanly decouples the merge engine from source-system quirks.
@@ -194,9 +206,47 @@ You can also declare policies as JSON via `MergePolicyRef` and build them with `
 
 **Escalation queue.** Anything a policy can't decide (or that a policy explicitly rejects) routes to a queue with full provenance: the path, the reason, the change, and a `class` tag (`NoPolicy` / `PolicyConflict` / `InvariantViolation`) so your UI can branch disposition per category.
 
-**Ancestor store.** Durable record of "last known reconciled state", keyed by `(entityType, canonicalId)`. The cycle advances it **last**, after the push succeeds, so a crash between push and ancestor-commit means a retry re-does the same safe merge instead of losing history.
+**Sync state.** Durable record per `(entityType, canonicalId)`: `agreed` (last merged decision), `baseA`/`baseB` (each side's value already reflected in `agreed`) and the pending writes per side. The cycle commits the decision before pushing; a side's base moves only once that side is known to hold the value (confirmed push, or the next cycle's echo check via `SystemPort.wasApplied`, falling back to a best-effort value comparison). A failed or lost push is therefore retried without merging any change twice. Pre-0.2 ancestor files are read as settled states; `FilesystemAncestorStore.migrateLegacyFiles()` rewrites them. Stores write with `compareAndPut(key, expectedSeq, state)`, so two cycles on one entity cannot both commit (the loser throws `StaleWrite` before pushing); the filesystem store's lock file makes it single-host only. Check a custom store with `assertAncestorStoreContract`. `upsert` resolves to `{ extRef, confirmed? }`: return the saved record as `confirmed` when the API gives it, or implement `normalize(value)` to predict it, so a system that reformats values (trim, round) is not seen as changing them. `upsert` receives `{ kind: "Patch", changes: [[path, value], ...] }` with only the changed paths (apply it with `applyUpsertPayload`), or `{ kind: "Full", value }` when the adapter sets `wantsFullDocument()`.
 
-**Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, operation, canonical-JSON payload)`. Retries produce the same key, so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
+Declare `capabilities(): { conditionalWrites: "Strong" | "Weak" | "None" }` on each adapter (default `"None"`). A shared field (any policy but `OwnedBy`) needs `"Strong"` on both sides, or `new Orchestrator(..., { allowBestEffortSharedFields: true })` (`SyncEngine.builder(...).allowBestEffortSharedFields()`); otherwise construction throws `CapabilityError`. A read-before-write check in an adapter is `"Weak"`: best effort.
+
+Bulk-capable adapters implement `BatchSystemPort` (`listChangedSince`, `fetchMany`, `findManyByCanonicalId`, `upsertMany`, `maxBatchSize`). Per-item results are `{ ok: true, value } | { ok: false, error }`, in input order. `new Batched(port)` adds one-call-per-record defaults to any `SystemPort`. Check an implementation with `assertBatchPortContract`.
+
+`kernelDecideBatch(items, policyDoc, ctx)` decides many records in one wasm call: positional outputs with `agreed_new`, `push_a`, `push_b`, and a per-record `error` for malformed input.
+
+Unresolved conflicts go to the `EscalationQueue`, one item per path, deduplicated by `valuesHash`. `orchestrator.withConflictMode("BlockField")` syncs clean fields while a conflict is open (default `"BlockEntity"`). `orchestrator.resolveEscalation(item.key(), value)` applies a reviewer's choice on the next cycle.
+
+**Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, targetSystem, operation, expectVersion, canonical-JSON payload)`. Retries of one write produce the same key, and every new write gets a new key because the expected version moves (so an X → Y → X flip is never dropped as a duplicate), so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
+
+## Batch runs
+
+`BatchOrchestrator` (`src/application/batchOrchestrator.ts`) syncs many records per run, with a lease per entity type, chunked `upsertMany`, rate limiting and retries:
+
+```ts
+const report = await new BatchOrchestrator({
+  sideA, sideB,            // BatchSystemPort (wrap a SystemPort in `Batched`)
+  store,                   // InMemoryAncestorStore or FilesystemAncestorStore
+  policies: { fields: { qty: { kind: "additive" } } },
+  rateLimits: { erp: { requestsPerSecond: 10, burst: 10 } },
+}).runBatch("purchase_order", { kind: "ChangedSince" });
+// { lease, seen, noop, synced, escalated, failed, apiCalls: { a, b }, durationMs }
+```
+
+Records on one side only are created on the other and linked (no duplicates if the adapter stores the canonical id in a unique external-id field). Deletes follow `deletePolicy` (`"Escalate"` by default; `"Propagate"`, `"Ignore"`). `dependsOn` orders creates parent-first. See `docs/concepts.md` "Batch runs".
+
+## Ion store format (optional)
+
+`FilesystemAncestorStore` can write Amazon Ion. Install the optional peer dependency `ion-js`, then:
+
+```ts
+const store = await FilesystemAncestorStore.open(dir, {
+  format: "IonBinary",                       // or "IonText"; default "Json"
+  cifSchemas: { invoice: schema.cif_schema }, // decimal/datetime fields → Ion decimal/timestamp
+});
+await store.convertFiles(); // rewrite existing files in this format
+```
+
+Reads accept JSON and Ion files alike. Files written by the Rust store (`--features ion`) read back the same here, and the other way round.
 
 ## API reference (key exports)
 
@@ -205,15 +255,12 @@ From `diff-fusion`:
 - **Tier 0 facade**: `DiffFusion`, `Conflict`, `ConflictReport`, `CompareResult`.
 - **Tier 1 facade**: `SyncEngine`, `SyncEngineBuilder`, `SyncOutcome`, `FacadeConflict`, `FacadePreview`.
 
-Deeper layers — import from sub-paths. Only reach for these when the facades don't cover your case:
-
-- **Policies**: `src/application/policy/{additive,append,ownedBy,stateMachine,escapeHatch,structural,declaration,invariants}.ts`.
-- **Ports**: `src/ports/{system,ancestor,escalation}.ts` — interfaces each adapter implements.
-- **Adapters**: `src/adapters/{testMemory,inMemoryAncestor,inMemoryEscalation,filesystemAncestor}.ts`.
-- **Orchestrator**: `src/application/orchestrator.ts` — the 7-step cycle the `SyncEngine` facade wraps.
-- **Transform / compare primitives**: `src/application/transform.ts`, `src/domain/compare.ts`.
-- **Domain types**: `src/domain/types.ts` (`JsonValue`, `CifFieldDefinition`, `cifFieldDefinition`, `SchemaFields`, `toJsonSchema`, `validateSchema`).
-- **Idempotency**: `src/domain/idempotency.ts` (`idempotencyKey`, `idempotencyKeyHex`, `canonicalStringify`).
+- **Policies**: `Additive`, `Append`, `OwnedBy`, `StateMachine`, `SetByKey`, `LastWriteWins`, `PolicyMap`, `InvariantSet`, `build`, `parsePolicyDocument`.
+- **Orchestrators**: `Orchestrator`, `BatchOrchestrator`.
+- **Ports**: `SystemPort`, `BatchSystemPort`, `Batched`, `AncestorStore`, `EscalationQueue`, `RateLimiter`, `ExternalRef`, `SyncError`, and the types they use.
+- **Contract checks for your own adapter or store**: `assertSystemPortContract`, `assertBatchPortContract`, `assertAncestorStoreContract`, `assertBatchStoreContract`, `assertLinkStoreContract`.
+- **Bundled adapters**: `FilesystemAncestorStore`, `InMemoryAncestorStore`, `InMemoryEscalationQueue`, `TestMemoryAdapter`.
+- **Idempotency**: `idempotencyKey`, `idempotencyKeyHex`.
 
 ## Examples
 
@@ -256,7 +303,7 @@ Port-local conventions live in [`CLAUDE.md`](./CLAUDE.md) — `.js` import speci
 
 The TS port commits to byte-identical output with Rust for:
 
-- `idempotencyKeyHex(canonicalId, operation, payload)` — the BLAKE3 digest of a length-prefixed, canonical-JSON framing.
+- `idempotencyKeyHex(canonicalId, targetSystem, operation, expectVersion, payload)` — the BLAKE3 digest of a length-prefixed, canonical-JSON framing.
 - `threeWayDiff` and `mergeField` — delegate to the same Rust-compiled WASM kernel every runtime shares, now checked against golden vectors on both success and error output, not just asserted by construction.
 - Filesystem ancestor filenames — the on-disk layout produced by `adapters/filesystemAncestor.ts`.
 

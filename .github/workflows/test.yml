@@ -2,7 +2,12 @@ name: Test
 
 on:
   push:
+    branches: [main, dev]
   pull_request:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust:
@@ -19,6 +24,11 @@ jobs:
         working-directory: core
         run: cargo test
 
+      # The optional Ion store formats (their tests only).
+      - name: cargo test --features ion (Ion store tests)
+        working-directory: core
+        run: cargo test --features ion --test ion_store_tests
+
   ts:
     runs-on: ubuntu-latest
     steps:
@@ -30,10 +40,11 @@ jobs:
           cache: npm
           cache-dependency-path: sdk/typescript/package-lock.json
 
-      - name: npm test
+      - name: lint and npm test
         working-directory: sdk/typescript
         run: |
           npm ci
+          npm run lint
           npm test
 
   go:

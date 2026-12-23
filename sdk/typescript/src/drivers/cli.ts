@@ -42,9 +42,9 @@
 import { readFileSync } from "node:fs";
 import { Command } from "commander";
 import pc from "picocolors";
-import type { JsonValue } from "../domain/types.js";
-import { compareJson } from "../domain/compare.js";
 import { toCif } from "../application/transform.js";
+import { compareJson } from "../domain/compare.js";
+import type { JsonValue } from "../domain/types.js";
 
 /** I/O seam — lets tests capture output and file reads without a subprocess. */
 export interface CliIO {
@@ -88,26 +88,20 @@ export function buildProgram(io: CliIO = defaultIO): {
     .requiredOption("-s, --schema <path>", "Schema file defining CIF (Common Intermediate Format)")
     .option("--format-a <id>", "Format identifier for file A", "format_a")
     .option("--format-b <id>", "Format identifier for file B", "format_b")
-    .action(
-      (
-        a: string,
-        b: string,
-        opts: { schema: string; formatA: string; formatB: string },
-      ) => {
-        try {
-          runDiff(io, {
-            a,
-            b,
-            schema: opts.schema,
-            formatA: opts.formatA,
-            formatB: opts.formatB,
-          });
-        } catch (e) {
-          io.stderr(formatError(e));
-          state.exitCode = 1;
-        }
-      },
-    );
+    .action((a: string, b: string, opts: { schema: string; formatA: string; formatB: string }) => {
+      try {
+        runDiff(io, {
+          a,
+          b,
+          schema: opts.schema,
+          formatA: opts.formatA,
+          formatB: opts.formatB,
+        });
+      } catch (e) {
+        io.stderr(formatError(e));
+        state.exitCode = 1;
+      }
+    });
 
   return { program, state };
 }

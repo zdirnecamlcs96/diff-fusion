@@ -1,13 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import {
-  StateMachine,
-  StateTransition,
-} from "../../../../src/application/policy/stateMachine.js";
-import {
-  MergeContext,
-  type FieldChange,
-} from "../../../../src/application/policy/index.js";
+import { type FieldChange, MergeContext } from "../../../../src/application/policy/index.js";
+import { StateMachine, StateTransition } from "../../../../src/application/policy/stateMachine.js";
 import { threeWayDiff } from "../../../../src/domain/diff/threeWay.js";
 
 function ctx(): MergeContext {
@@ -144,31 +138,25 @@ describe("StateMachine — property tests", () => {
     const allowedKey = (from: string, to: string) => `${from}->${to}`;
     const allowedSet = new Set(allowed.map(([f, t]) => allowedKey(f, t)));
 
-    const sm = new StateMachine(
-      allowed.map(([f, t]) => new StateTransition(f, t)),
-    );
+    const sm = new StateMachine(allowed.map(([f, t]) => new StateTransition(f, t)));
 
     fc.assert(
-      fc.property(
-        fc.constantFrom(...states),
-        fc.constantFrom(...states),
-        (from, to) => {
-          const change: FieldChange = {
-            path: "status",
-            oldValue: from,
-            newFromA: to,
-            newFromB: undefined,
-            source: "a",
-          };
-          const out = sm.merge(change, ctx());
-          const shouldAllow = from === to || allowedSet.has(allowedKey(from, to));
-          if (shouldAllow) {
-            expect(out).toEqual({ kind: "Resolved", value: to });
-          } else {
-            expect(out.kind).toBe("Conflict");
-          }
-        },
-      ),
+      fc.property(fc.constantFrom(...states), fc.constantFrom(...states), (from, to) => {
+        const change: FieldChange = {
+          path: "status",
+          oldValue: from,
+          newFromA: to,
+          newFromB: undefined,
+          source: "a",
+        };
+        const out = sm.merge(change, ctx());
+        const shouldAllow = from === to || allowedSet.has(allowedKey(from, to));
+        if (shouldAllow) {
+          expect(out).toEqual({ kind: "Resolved", value: to });
+        } else {
+          expect(out.kind).toBe("Conflict");
+        }
+      }),
       { numRuns: 200 },
     );
   });

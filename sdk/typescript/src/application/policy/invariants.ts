@@ -58,15 +58,11 @@ export class InvariantSet {
           };
         default: {
           const _exhaustive: never = outcome;
-          throw new Error(
-            `unreachable InvariantOutcome: ${JSON.stringify(_exhaustive)}`,
-          );
+          throw new Error(`unreachable InvariantOutcome: ${JSON.stringify(_exhaustive)}`);
         }
       }
     }
-    return jsonEqual(current, candidate)
-      ? { kind: "Pass" }
-      : { kind: "Transform", value: current };
+    return jsonEqual(current, candidate) ? { kind: "Pass" } : { kind: "Transform", value: current };
   }
 }
 

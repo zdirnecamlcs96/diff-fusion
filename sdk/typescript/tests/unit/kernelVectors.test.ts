@@ -109,19 +109,14 @@ type KernelVectors = {
   resolve: ResolveVector[];
 };
 
-const fixtureUrl = new URL(
-  "../../../../spec/vectors/kernel-vectors.json",
-  import.meta.url,
-);
-const vectors = JSON.parse(
-  readFileSync(fileURLToPath(fixtureUrl), "utf8"),
-) as KernelVectors;
+const fixtureUrl = new URL("../../../../spec/vectors/kernel-vectors.json", import.meta.url);
+const vectors = JSON.parse(readFileSync(fileURLToPath(fixtureUrl), "utf8")) as KernelVectors;
 
 const EXPECTED_THREE_WAY_DIFF = 17;
 const EXPECTED_MERGE_FIELD = 29;
 const EXPECTED_MERGE_BATCH = 5;
 const EXPECTED_FUSE = 7;
-const EXPECTED_COMPARE_JSON = 8;
+const EXPECTED_COMPARE_JSON = 11;
 const EXPECTED_TRANSFORM_TO_CIF = 13;
 const EXPECTED_TRANSFORM_FROM_CIF = 10;
 const EXPECTED_RESOLVE = 7;
@@ -156,9 +151,7 @@ describe("kernel vector conformance", () => {
     for (const v of vectors.threeWayDiff) {
       it(v.name, () => {
         if (v.isErr) {
-          expect(messageOf(() => kernelThreeWayDiffRaw(v.ancestor, v.a, v.b))).toBe(
-            v.expected,
-          );
+          expect(messageOf(() => kernelThreeWayDiffRaw(v.ancestor, v.a, v.b))).toBe(v.expected);
         } else {
           expect(kernelThreeWayDiffRaw(v.ancestor, v.a, v.b)).toBe(v.expected);
         }
@@ -170,13 +163,11 @@ describe("kernel vector conformance", () => {
     for (const v of vectors.mergeField) {
       it(v.name, () => {
         if (v.isErr) {
-          expect(
-            messageOf(() => kernelMergeFieldRaw(v.change, v.policyRef, v.ctx)),
-          ).toBe(v.expected);
-        } else {
-          expect(kernelMergeFieldRaw(v.change, v.policyRef, v.ctx)).toBe(
+          expect(messageOf(() => kernelMergeFieldRaw(v.change, v.policyRef, v.ctx))).toBe(
             v.expected,
           );
+        } else {
+          expect(kernelMergeFieldRaw(v.change, v.policyRef, v.ctx)).toBe(v.expected);
         }
       });
     }
@@ -186,13 +177,11 @@ describe("kernel vector conformance", () => {
     for (const v of vectors.mergeBatch) {
       it(v.name, () => {
         if (v.isErr) {
-          expect(
-            messageOf(() => kernelMergeBatchRaw(v.changelog, v.policyDoc, v.ctx)),
-          ).toBe(v.expected);
-        } else {
-          expect(kernelMergeBatchRaw(v.changelog, v.policyDoc, v.ctx)).toBe(
+          expect(messageOf(() => kernelMergeBatchRaw(v.changelog, v.policyDoc, v.ctx))).toBe(
             v.expected,
           );
+        } else {
+          expect(kernelMergeBatchRaw(v.changelog, v.policyDoc, v.ctx)).toBe(v.expected);
         }
       });
     }
@@ -202,13 +191,11 @@ describe("kernel vector conformance", () => {
     for (const v of vectors.fuse) {
       it(v.name, () => {
         if (v.isErr) {
-          expect(
-            messageOf(() => kernelFuseRaw(v.ancestor, v.a, v.b, v.policyDoc, v.ctx)),
-          ).toBe(v.expected);
-        } else {
-          expect(kernelFuseRaw(v.ancestor, v.a, v.b, v.policyDoc, v.ctx)).toBe(
+          expect(messageOf(() => kernelFuseRaw(v.ancestor, v.a, v.b, v.policyDoc, v.ctx))).toBe(
             v.expected,
           );
+        } else {
+          expect(kernelFuseRaw(v.ancestor, v.a, v.b, v.policyDoc, v.ctx)).toBe(v.expected);
         }
       });
     }
@@ -230,13 +217,11 @@ describe("kernel vector conformance", () => {
     for (const v of vectors.transformToCif) {
       it(v.name, () => {
         if (v.isErr) {
-          expect(
-            messageOf(() => kernelTransformToCifRaw(v.source, v.schema, v.formatId)),
-          ).toBe(v.expected);
-        } else {
-          expect(kernelTransformToCifRaw(v.source, v.schema, v.formatId)).toBe(
+          expect(messageOf(() => kernelTransformToCifRaw(v.source, v.schema, v.formatId))).toBe(
             v.expected,
           );
+        } else {
+          expect(kernelTransformToCifRaw(v.source, v.schema, v.formatId)).toBe(v.expected);
         }
       });
     }
@@ -246,13 +231,11 @@ describe("kernel vector conformance", () => {
     for (const v of vectors.transformFromCif) {
       it(v.name, () => {
         if (v.isErr) {
-          expect(
-            messageOf(() => kernelTransformFromCifRaw(v.cif, v.schema, v.formatId)),
-          ).toBe(v.expected);
-        } else {
-          expect(kernelTransformFromCifRaw(v.cif, v.schema, v.formatId)).toBe(
+          expect(messageOf(() => kernelTransformFromCifRaw(v.cif, v.schema, v.formatId))).toBe(
             v.expected,
           );
+        } else {
+          expect(kernelTransformFromCifRaw(v.cif, v.schema, v.formatId)).toBe(v.expected);
         }
       });
     }
@@ -263,14 +246,10 @@ describe("kernel vector conformance", () => {
       it(v.name, () => {
         if (v.isErr) {
           expect(
-            messageOf(() =>
-              kernelResolveRaw(v.ancestor, v.changelog, v.policyDoc, v.ctx),
-            ),
+            messageOf(() => kernelResolveRaw(v.ancestor, v.changelog, v.policyDoc, v.ctx)),
           ).toBe(v.expected);
         } else {
-          expect(
-            kernelResolveRaw(v.ancestor, v.changelog, v.policyDoc, v.ctx),
-          ).toBe(v.expected);
+          expect(kernelResolveRaw(v.ancestor, v.changelog, v.policyDoc, v.ctx)).toBe(v.expected);
         }
       });
     }

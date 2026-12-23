@@ -46,7 +46,7 @@ fn build_orchestrator(
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    );
+    ).unwrap();
     (orch, ancestor, escalation, side_a, side_b)
 }
 
@@ -59,9 +59,9 @@ async fn identical_views_are_noop() {
     b.seed(ENTITY, ID, json!({"qty": 5}));
     // Pre-seed ancestor so three-way diff sees no change.
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"qty": 5}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 5}), NOW - 1),
         )
         .unwrap();
 
@@ -79,9 +79,9 @@ async fn owned_field_propagates_one_way() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -95,7 +95,7 @@ async fn owned_field_propagates_one_way() {
 
     // Ancestor advanced to the new value.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
     assert_eq!(anc.updated_at_ms, NOW);
 
     // sys_b now reflects sys_a's value.
@@ -120,9 +120,9 @@ async fn additive_counters_accumulate_and_push_both_sides() {
     a.seed(ENTITY, ID, json!({"qty": 13})); // +3 on A
     b.seed(ENTITY, ID, json!({"qty": 12})); // +2 on B
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"qty": 10}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -138,7 +138,7 @@ async fn additive_counters_accumulate_and_push_both_sides() {
     }
 
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"qty": 15.0}));
+    assert_eq!(anc.agreed, json!({"qty": 15.0}));
 
     assert_eq!(escalation.len(), 0);
 }
@@ -153,9 +153,9 @@ async fn unresolvable_conflict_routes_to_escalation_and_blocks_writes() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 20}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -170,7 +170,7 @@ async fn unresolvable_conflict_routes_to_escalation_and_blocks_writes() {
 
     // Ancestor unchanged — did NOT advance.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(anc.updated_at_ms, NOW - 1);
 
     // Escalation received the item.
@@ -225,9 +225,9 @@ async fn one_way_mode_propagates_source_and_reverts_target_drift() {
     side_a.seed(ENTITY, ID, json!({"price": 20}));    // source moved
     side_b.seed(ENTITY, ID, json!({"price": 99}));    // target drifted
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -311,9 +311,9 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
     side_a.seed(ENTITY, ID, json!({"must_fail": true, "other": "a-val"}));
     side_b.seed(ENTITY, ID, json!({"must_fail": false, "other": "b-val"}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(
                 json!({"must_fail": false, "other": "anc-val"}),
                 NOW - 1,
             ),
@@ -330,7 +330,7 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    )
+    ).unwrap()
     .with_invariants(invariants);
 
     let outcome = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
@@ -354,7 +354,7 @@ async fn invariant_reject_blocks_pushes_and_escalates() {
     // (3) Ancestor did NOT advance.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
     assert_eq!(
-        anc.canonical,
+        anc.agreed,
         json!({"must_fail": false, "other": "anc-val"}),
         "ancestor must stay frozen when an invariant rejects"
     );
@@ -409,9 +409,9 @@ async fn invariant_transform_rewrites_pushed_value() {
     side_a.seed(ENTITY, ID, json!({"qty": 120}));
     side_b.seed(ENTITY, ID, json!({"qty": 130}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"qty": 100}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 100}), NOW - 1),
         )
         .unwrap();
 
@@ -424,7 +424,7 @@ async fn invariant_transform_rewrites_pushed_value() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    )
+    ).unwrap()
     .with_invariants(invariants);
 
     let outcome = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
@@ -445,7 +445,7 @@ async fn invariant_transform_rewrites_pushed_value() {
     // Ancestor stored the transformed value — the next cycle must see
     // the clamped qty as the new baseline, not the pre-transform 150.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"qty": 100.0}));
+    assert_eq!(anc.agreed, json!({"qty": 100.0}));
 
     assert_eq!(escalation.len(), 0);
 }
@@ -476,9 +476,9 @@ async fn invariant_pass_is_a_noop() {
     side_a.seed(ENTITY, ID, json!({"price": 15}));
     side_b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -491,7 +491,7 @@ async fn invariant_pass_is_a_noop() {
         ancestor.clone() as Arc<dyn AncestorStore>,
         policies,
         escalation.clone() as Arc<dyn EscalationQueue>,
-    )
+    ).unwrap()
     .with_invariants(invariants);
 
     let outcome = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
@@ -502,7 +502,7 @@ async fn invariant_pass_is_a_noop() {
 
     // Ancestor advanced to A's value.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 15}));
+    assert_eq!(anc.agreed, json!({"price": 15}));
     assert_eq!(anc.updated_at_ms, NOW);
 
     // B got the push.
@@ -526,9 +526,9 @@ async fn shadow_mode_reports_without_writing() {
     a.seed(ENTITY, ID, json!({"price": 15}));
     b.seed(ENTITY, ID, json!({"price": 10}));
     ancestor
-        .put(
-            AncestorKey::new(ENTITY, ID),
-            diff_fusion::ports::ancestor::AncestorEntry::new(json!({"price": 10}), NOW - 1),
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID), None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10}), NOW - 1),
         )
         .unwrap();
 
@@ -539,7 +539,7 @@ async fn shadow_mode_reports_without_writing() {
 
     // Nothing actually changed.
     let anc = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
-    assert_eq!(anc.canonical, json!({"price": 10}));
+    assert_eq!(anc.agreed, json!({"price": 10}));
     assert_eq!(anc.updated_at_ms, NOW - 1);
     assert_eq!(escalation.len(), 0);
 
@@ -549,4 +549,407 @@ async fn shadow_mode_reports_without_writing() {
         .await
         .unwrap();
     assert_eq!(b_view, json!({"price": 10}));
+}
+
+// -- Compare-and-swap on the sync state ---------------------
+
+/// Holds the first two `find_by_canonical_id` calls at a barrier, so two
+/// cycles both read the sync state before either commits.
+#[derive(Clone)]
+struct GatedAdapter {
+    inner: TestMemoryAdapter,
+    gate: Arc<tokio::sync::Barrier>,
+    remaining: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl SystemPort for GatedAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &diff_fusion::ports::system::ExternalRef,
+    ) -> Result<(Value, diff_fusion::ports::system::ExternalRef), diff_fusion::domain::error::SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<diff_fusion::ports::system::ExternalRef>, diff_fusion::domain::error::SyncError> {
+        use std::sync::atomic::Ordering;
+        if self
+            .remaining
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            self.gate.wait().await;
+        }
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        canonical: &diff_fusion::ports::system::UpsertPayload,
+        expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
+        self.inner
+            .upsert(entity_type, canonical_id, canonical, expect_version, idempotency_key)
+            .await
+    }
+
+    async fn was_applied(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, diff_fusion::domain::error::SyncError> {
+        self.inner.was_applied(entity_type, canonical_id, idempotency_key).await
+    }
+}
+
+#[tokio::test]
+async fn concurrent_cycles_exactly_one_commit_wins() {
+    // ancestor 10, A 12, B 13 (Additive). Two cycles read the same state;
+    // only one may commit. The loser fails before pushing, and a retry
+    // converges without applying any delta twice.
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let side_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"qty": 12}));
+    side_b.seed(ENTITY, ID, json!({"qty": 13}));
+    let side_a = GatedAdapter {
+        inner: inner_a.clone(),
+        gate: Arc::new(tokio::sync::Barrier::new(2)),
+        remaining: Arc::new(std::sync::atomic::AtomicUsize::new(2)),
+    };
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"qty": 10}), NOW - 1),
+        )
+        .unwrap();
+    let orch = Orchestrator::new(
+        side_a,
+        side_b.clone(),
+        ancestor.clone() as Arc<dyn AncestorStore>,
+        PolicyMap::new().with("qty", Box::new(Additive)),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    ).unwrap();
+
+    let (r1, r2) = tokio::join!(
+        orch.run_cycle_at(ENTITY, ID, NOW),
+        orch.run_cycle_at(ENTITY, ID, NOW)
+    );
+    let wins = [&r1, &r2].iter().filter(|r| r.is_ok()).count();
+    assert_eq!(wins, 1, "exactly one cycle commits: {r1:?} / {r2:?}");
+    let loser = if r1.is_err() { r1 } else { r2 };
+    assert!(
+        matches!(loser, Err(diff_fusion::domain::error::SyncError::StaleWrite { .. })),
+        "the loser reports a stale write: {loser:?}"
+    );
+
+    // Retry converges: nothing left to do, nothing applied twice.
+    let retry = orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+    assert_eq!(retry, CycleOutcome::NoOp);
+    for side in [&inner_a, &side_b] {
+        let r = side.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+        let qty = side.fetch(ENTITY, &r).await.unwrap().0["qty"].as_f64().unwrap();
+        assert_eq!(qty, 15.0);
+    }
+}
+
+// -- Store confirmed values, not sent values -----------------
+
+/// Trims strings and rounds numbers to 2 places on write, like a vendor
+/// that reformats what it receives.
+fn vendor_normalize(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(s.trim().to_string()),
+        Value::Number(n) => json!((n.as_f64().unwrap() * 100.0).round() / 100.0),
+        Value::Array(a) => Value::Array(a.iter().map(vendor_normalize).collect()),
+        Value::Object(o) => {
+            Value::Object(o.iter().map(|(k, v)| (k.clone(), vendor_normalize(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reports {
+    /// `upsert` returns the saved record.
+    Confirmed,
+    /// `upsert` returns nothing; `normalize` predicts the saved form.
+    Normalize,
+}
+
+#[derive(Clone)]
+struct NormalizingAdapter {
+    inner: TestMemoryAdapter,
+    reports: Reports,
+}
+
+#[async_trait::async_trait]
+impl SystemPort for NormalizingAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &diff_fusion::ports::system::ExternalRef,
+    ) -> Result<(Value, diff_fusion::ports::system::ExternalRef), diff_fusion::domain::error::SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<diff_fusion::ports::system::ExternalRef>, diff_fusion::domain::error::SyncError> {
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        canonical: &diff_fusion::ports::system::UpsertPayload,
+        expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
+        use diff_fusion::ports::system::UpsertPayload;
+        let normalized = match canonical {
+            UpsertPayload::Full(doc) => UpsertPayload::Full(vendor_normalize(doc)),
+            UpsertPayload::Patch(changes) => UpsertPayload::Patch(
+                changes.iter().map(|(p, v)| (p.clone(), vendor_normalize(v))).collect(),
+            ),
+        };
+        let out = self
+            .inner
+            .upsert(entity_type, canonical_id, &normalized, expect_version, idempotency_key)
+            .await?;
+        let saved = self.inner.fetch(entity_type, &out.ext_ref).await?.0;
+        Ok(diff_fusion::ports::system::UpsertOutcome {
+            ext_ref: out.ext_ref,
+            confirmed: (self.reports == Reports::Confirmed).then_some(saved),
+        })
+    }
+
+    fn normalize(&self, value: &Value) -> Value {
+        match self.reports {
+            Reports::Normalize => vendor_normalize(value),
+            Reports::Confirmed => value.clone(),
+        }
+    }
+}
+
+async fn reformatting_side_converges(reports: Reports) {
+    let side_a = TestMemoryAdapter::new("sys_a");
+    let inner_b = TestMemoryAdapter::new("sys_b");
+    side_a.seed(ENTITY, ID, json!({"name": "Widget  ", "price": 10.129}));
+    inner_b.seed(ENTITY, ID, json!({"name": "Old", "price": 1.0}));
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"name": "Old", "price": 1.0}), NOW - 1),
+        )
+        .unwrap();
+    let orch = Orchestrator::new(
+        side_a,
+        NormalizingAdapter { inner: inner_b, reports },
+        ancestor as Arc<dyn AncestorStore>,
+        PolicyMap::new().with_default(Box::new(OwnedBy::new("sys_a"))),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    ).unwrap();
+
+    let first = orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
+    assert!(matches!(first, CycleOutcome::Synced { .. }), "{first:?}");
+    let second = orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+    assert_eq!(second, CycleOutcome::NoOp, "B's reformatting is not a change");
+}
+
+#[tokio::test]
+async fn confirmed_value_from_upsert_is_the_new_base() {
+    reformatting_side_converges(Reports::Confirmed).await;
+}
+
+#[tokio::test]
+async fn normalize_predicts_the_saved_value_when_upsert_returns_none() {
+    reformatting_side_converges(Reports::Normalize).await;
+}
+
+// -- Push field-level patches --------------------------------
+
+/// No conditional writes (ignores expect_version). The owner edits `x` on
+/// this side just before the orchestrator's first push lands.
+struct RacingOwnerAdapter {
+    inner: TestMemoryAdapter,
+    raced: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl SystemPort for RacingOwnerAdapter {
+    fn system_type(&self) -> &str {
+        self.inner.system_type()
+    }
+
+    fn capabilities(&self) -> diff_fusion::ports::system::Capabilities {
+        self.inner.capabilities()
+    }
+
+    async fn fetch(
+        &self,
+        entity_type: &str,
+        ext: &diff_fusion::ports::system::ExternalRef,
+    ) -> Result<(Value, diff_fusion::ports::system::ExternalRef), diff_fusion::domain::error::SyncError> {
+        self.inner.fetch(entity_type, ext).await
+    }
+
+    async fn find_by_canonical_id(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+    ) -> Result<Option<diff_fusion::ports::system::ExternalRef>, diff_fusion::domain::error::SyncError> {
+        self.inner.find_by_canonical_id(entity_type, canonical_id).await
+    }
+
+    async fn upsert(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        payload: &diff_fusion::ports::system::UpsertPayload,
+        _expect_version: Option<&str>,
+        idempotency_key: &[u8; 32],
+    ) -> Result<diff_fusion::ports::system::UpsertOutcome, diff_fusion::domain::error::SyncError> {
+        use diff_fusion::ports::system::UpsertPayload;
+        if !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let owner_edit = UpsertPayload::Patch(vec![("x".into(), json!(5))]);
+            self.inner.upsert(entity_type, canonical_id, &owner_edit, None, &[9; 32]).await?;
+        }
+        self.inner.upsert(entity_type, canonical_id, payload, None, idempotency_key).await
+    }
+}
+
+#[tokio::test]
+async fn push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives() {
+    let inner_a = TestMemoryAdapter::new("sys_a");
+    let side_b = TestMemoryAdapter::new("sys_b");
+    inner_a.seed(ENTITY, ID, json!({"x": 1, "y": 1}));
+    side_b.seed(ENTITY, ID, json!({"x": 1, "y": 2}));
+    let ancestor = Arc::new(InMemoryAncestorStore::new());
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"x": 1, "y": 1}), NOW - 1),
+        )
+        .unwrap();
+    let orch = Orchestrator::new(
+        RacingOwnerAdapter { inner: inner_a.clone(), raced: Default::default() },
+        side_b,
+        ancestor as Arc<dyn AncestorStore>,
+        PolicyMap::new()
+            .with("x", Box::new(OwnedBy::new("sys_a")))
+            .with("y", Box::new(OwnedBy::new("sys_b"))),
+        Arc::new(InMemoryEscalationQueue::new()) as Arc<dyn EscalationQueue>,
+    ).unwrap();
+
+    orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
+
+    let r = inner_a.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+    let a = inner_a.fetch(ENTITY, &r).await.unwrap().0;
+    assert_eq!(a, json!({"x": 5, "y": 2}), "A's concurrent x edit survives; y arrives");
+}
+
+// -- Escalation dedup + BlockField ---------------------------
+
+/// `price` has no policy, and both sides moved it: a conflict.
+fn seed_price_conflict(
+    a: &TestMemoryAdapter,
+    b: &TestMemoryAdapter,
+    ancestor: &InMemoryAncestorStore,
+) {
+    a.seed(ENTITY, ID, json!({"price": 15, "qty": 5}));
+    b.seed(ENTITY, ID, json!({"price": 20, "qty": 1}));
+    ancestor
+        .compare_and_put(
+            AncestorKey::new(ENTITY, ID),
+            None,
+            diff_fusion::ports::ancestor::SyncState::new(json!({"price": 10, "qty": 1}), NOW - 1),
+        )
+        .unwrap();
+}
+
+async fn doc(side: &TestMemoryAdapter) -> Value {
+    let r = side.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+    side.fetch(ENTITY, &r).await.unwrap().0
+}
+
+#[tokio::test]
+async fn ten_cycles_with_one_unresolved_conflict_leave_one_queue_item() {
+    let (orch, ancestor, escalation, a, b) =
+        build_orchestrator(PolicyMap::new().with("qty", Box::new(OwnedBy::new("sys_a"))));
+    seed_price_conflict(&a, &b, &ancestor);
+
+    for i in 0..10 {
+        orch.run_cycle_at(ENTITY, ID, NOW + i).await.unwrap();
+    }
+
+    assert_eq!(escalation.len(), 1);
+    assert_eq!(escalation.snapshot()[0].conflict.path, "price");
+}
+
+#[tokio::test]
+async fn block_field_mode_syncs_a_clean_field_and_keeps_the_conflicted_one() {
+    use diff_fusion::application::orchestrator::ConflictMode;
+    let (orch, ancestor, escalation, a, b) =
+        build_orchestrator(PolicyMap::new().with("qty", Box::new(OwnedBy::new("sys_a"))));
+    let orch = orch.with_conflict_mode(ConflictMode::BlockField);
+    seed_price_conflict(&a, &b, &ancestor);
+
+    for i in 0..3 {
+        orch.run_cycle_at(ENTITY, ID, NOW + i).await.unwrap();
+    }
+
+    assert_eq!(doc(&b).await, json!({"price": 20, "qty": 5}), "clean qty synced to B");
+    assert_eq!(doc(&a).await, json!({"price": 15, "qty": 5}), "A's price untouched");
+    let state = ancestor.get(&AncestorKey::new(ENTITY, ID)).unwrap().unwrap();
+    assert_eq!(state.agreed, json!({"price": 10, "qty": 5}), "conflicted price keeps agreed");
+    assert_eq!(escalation.len(), 1);
+}
+
+#[tokio::test]
+async fn resolve_escalation_applies_the_chosen_value_on_the_next_cycle() {
+    let (orch, ancestor, escalation, a, b) =
+        build_orchestrator(PolicyMap::new().with("qty", Box::new(OwnedBy::new("sys_a"))));
+    seed_price_conflict(&a, &b, &ancestor);
+    orch.run_cycle_at(ENTITY, ID, NOW).await.unwrap();
+    let key = escalation.snapshot()[0].key();
+
+    orch.resolve_escalation(&key, json!(18)).unwrap();
+    orch.run_cycle_at(ENTITY, ID, NOW + 1).await.unwrap();
+
+    assert_eq!(doc(&a).await, json!({"price": 18, "qty": 5}));
+    assert_eq!(doc(&b).await, json!({"price": 18, "qty": 5}));
+    assert_eq!(escalation.len(), 0, "a resolved item leaves the queue");
 }

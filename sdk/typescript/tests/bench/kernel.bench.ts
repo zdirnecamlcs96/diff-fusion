@@ -3,7 +3,8 @@
  *
  * Decides whether Task 15 (delete the native TS kernel source) may proceed.
  * Gate criterion: kernel `threeWayDiff` p50 < 500µs on a 50-field doc.
- * Verdict: measured mean ~114µs — PASS (2026-07-24). Not a `.test.ts` file —
+ * Results: the `bench-results` artifact of .github/workflows/bench.yml.
+ * Not a `.test.ts` file —
  * excluded from normal `vitest run` by `vitest.config.ts`'s `include` glob.
  */
 import { bench, describe } from "vitest";
@@ -13,7 +14,10 @@ import type { JsonValue } from "../../src/domain/types.js";
 
 function doc(fields: number): Record<string, unknown> {
   return Object.fromEntries(
-    Array.from({ length: fields }, (_, i) => [`field_${i}`, { qty: i, name: `item ${i}`, tags: ["a", "b"] }]),
+    Array.from({ length: fields }, (_, i) => [
+      `field_${i}`,
+      { qty: i, name: `item ${i}`, tags: ["a", "b"] },
+    ]),
   );
 }
 
@@ -42,6 +46,6 @@ describe("idempotencyKeyHex ~2KB payload", () => {
   const payload = doc(40) as unknown as JsonValue;
 
   bench("kernel (wasm)", () => {
-    idempotencyKeyHex("entity-123", "sync", payload);
+    idempotencyKeyHex("entity-123", "sys_b", "sync", undefined, payload);
   });
 });

@@ -106,8 +106,8 @@ func TestKernelVectors(t *testing.T) {
 	if err := json.Unmarshal(raw, &vs); err != nil {
 		t.Fatalf("parse vectors: %v", err)
 	}
-	if len(vs.ThreeWayDiff) != 17 || len(vs.MergeField) != 29 || len(vs.CompareJSON) != 8 || len(vs.TransformToCif) != 13 || len(vs.MergeBatch) != 5 || len(vs.Fuse) != 7 || len(vs.TransformFromCif) != 10 || len(vs.Resolve) != 7 {
-		t.Fatalf("expected 17 threeWayDiff + 29 mergeField + 8 compareJson + 13 transformToCif + 5 mergeBatch + 7 fuse + 10 transformFromCif + 7 resolve vectors, got %d + %d + %d + %d + %d + %d + %d + %d",
+	if len(vs.ThreeWayDiff) != 17 || len(vs.MergeField) != 29 || len(vs.CompareJSON) != 11 || len(vs.TransformToCif) != 13 || len(vs.MergeBatch) != 5 || len(vs.Fuse) != 7 || len(vs.TransformFromCif) != 10 || len(vs.Resolve) != 7 {
+		t.Fatalf("expected 17 threeWayDiff + 29 mergeField + 11 compareJson + 13 transformToCif + 5 mergeBatch + 7 fuse + 10 transformFromCif + 7 resolve vectors, got %d + %d + %d + %d + %d + %d + %d + %d",
 			len(vs.ThreeWayDiff), len(vs.MergeField), len(vs.CompareJSON), len(vs.TransformToCif), len(vs.MergeBatch), len(vs.Fuse), len(vs.TransformFromCif), len(vs.Resolve))
 	}
 

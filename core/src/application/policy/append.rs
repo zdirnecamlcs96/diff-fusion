@@ -31,6 +31,26 @@ impl MergePolicy for Append {
         let Some(anc) = change.old_value.as_array() else {
             return non_array();
         };
+        // Each side contributes the items it added relative to
+        // its own base, skipping items agreed already holds.
+        if change.has_diverged_base() {
+            let mut out = anc.clone();
+            for (new, base) in [
+                (change.new_from_a.as_ref(), change.base_a()),
+                (change.new_from_b.as_ref(), change.base_b()),
+            ] {
+                let Some(new) = new else { continue };
+                let (Some(new), Some(base)) = (new.as_array(), base.as_array()) else {
+                    return non_array();
+                };
+                out.extend(
+                    new.iter()
+                        .filter(|v| !base.contains(v) && !anc.contains(v))
+                        .cloned(),
+                );
+            }
+            return MergeOutcome::Resolved(Value::Array(out));
+        }
         let a = match side_array(change.new_from_a.as_ref(), anc) {
             Ok(v) => v,
             Err(o) => return o,
@@ -73,6 +93,7 @@ fn non_array() -> MergeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::diff::three_way_diff_split;
     use crate::domain::diff::three_way_diff;
     use serde_json::json;
 
@@ -124,5 +145,36 @@ mod tests {
 
         let out = Append.merge(&log.changes[0], &ctx());
         assert!(matches!(out, MergeOutcome::Conflict { .. }));
+    }
+
+
+    // --- Additions against each side's own base ----------------
+
+    #[test]
+    fn diverged_base_appends_only_new_items() {
+        // agreed already holds a1 and b1; B (base [x, b1]) adds b2.
+        let agreed = json!({"notes": ["x", "a1", "b1"]});
+        let log = three_way_diff_split(
+            &agreed, &agreed, &agreed,
+            &json!({"notes": ["x", "b1"]}), &json!({"notes": ["x", "b1", "b2"]}),
+        );
+        assert_eq!(
+            Append.merge(&log.changes[0], &ctx()),
+            MergeOutcome::Resolved(json!(["x", "a1", "b1", "b2"]))
+        );
+    }
+
+    #[test]
+    fn diverged_base_skips_items_already_in_agreed() {
+        // B adds a1, which agreed already holds.
+        let agreed = json!({"notes": ["x", "a1", "b1"]});
+        let log = three_way_diff_split(
+            &agreed, &agreed, &agreed,
+            &json!({"notes": ["x", "b1"]}), &json!({"notes": ["x", "b1", "a1"]}),
+        );
+        assert_eq!(
+            Append.merge(&log.changes[0], &ctx()),
+            MergeOutcome::Resolved(json!(["x", "a1", "b1"]))
+        );
     }
 }

@@ -72,21 +72,51 @@ function setRecursive(
   if (head === undefined) return;
 
   if (rest.length === 0) {
-    target[head] = newValue;
+    setOwn(target, head, newValue);
     return;
   }
 
-  const existing = target[head];
+  // Paths come from untrusted side data: read own keys only, so a segment
+  // like `__proto__` or `constructor` never reaches a shared prototype.
+  const existing = Object.hasOwn(target, head) ? target[head] : undefined;
   let child: { [k: string]: JsonValue };
   if (isMutableObject(existing)) {
     child = existing;
   } else {
     child = {};
-    target[head] = child;
+    setOwn(target, head, child);
   }
   setRecursive(child, rest, newValue);
 }
 
+/**
+ * Plain assignment of `__proto__` would change the object's prototype;
+ * define it as an own data key instead, as `JSON.parse` and Rust do.
+ */
+function setOwn(target: { [k: string]: JsonValue }, key: string, value: JsonValue): void {
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 function isMutableObject(v: JsonValue | undefined): v is { [k: string]: JsonValue } {
   return v !== undefined && v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+/**
+ * Value at the dotted `path` inside `value`, or `null` when any segment is
+ * missing (own keys only). An empty path returns `value`. Mirrors Rust
+ * `get_at_path`.
+ */
+export function getAtPath(value: JsonValue, path: string): JsonValue {
+  if (path === "") return value;
+  let cur: JsonValue = value;
+  for (const seg of splitPath(path)) {
+    if (!isMutableObject(cur) || !Object.hasOwn(cur, seg)) return null;
+    cur = cur[seg] as JsonValue;
+  }
+  return cur;
 }

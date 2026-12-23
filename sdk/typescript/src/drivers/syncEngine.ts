@@ -12,33 +12,21 @@
  * assert this and the TS port preserves the property.
  */
 
-import type { JsonValue } from "../domain/types.js";
-import {
-  InMemoryAncestorStore,
-} from "../adapters/inMemoryAncestor.js";
+import { InMemoryAncestorStore } from "../adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../adapters/inMemoryEscalation.js";
-import {
-  AncestorEntry,
-  AncestorKey,
-  type AncestorStore,
-} from "../ports/ancestor.js";
-import type { EscalationQueue } from "../ports/escalation.js";
-import type { SystemPort } from "../ports/system.js";
-import {
-  type CycleOutcome,
-  Orchestrator,
-} from "../application/orchestrator.js";
+import { type CycleOutcome, Orchestrator } from "../application/orchestrator.js";
 import {
   type ConflictClass,
   type MergePolicy,
   PolicyMap,
   type UnresolvedConflict,
 } from "../application/policy/index.js";
-import {
-  type Invariant,
-  InvariantSet,
-} from "../application/policy/invariants.js";
+import { type Invariant, InvariantSet } from "../application/policy/invariants.js";
 import { OwnedBy } from "../application/policy/ownedBy.js";
+import type { JsonValue } from "../domain/types.js";
+import { AncestorKey, type AncestorStore, SyncState } from "../ports/ancestor.js";
+import type { EscalationQueue } from "../ports/escalation.js";
+import type { SystemPort } from "../ports/system.js";
 
 /**
  * What happened during a sync. The facade flattens the orchestrator's
@@ -98,15 +86,8 @@ export class SyncEngine {
    * Run one reconciliation cycle for the given entity. Uses the system
    * clock for the ancestor timestamp.
    */
-  async sync(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<SyncOutcome> {
-    const out = await this.orchestrator.runCycleAt(
-      entityType,
-      canonicalId,
-      Date.now(),
-    );
+  async sync(entityType: string, canonicalId: string): Promise<SyncOutcome> {
+    const out = await this.orchestrator.runCycleAt(entityType, canonicalId, Date.now());
     return flatten(out);
   }
 
@@ -114,10 +95,7 @@ export class SyncEngine {
    * Preview what `sync` would do, without writing or advancing the
    * ancestor. The equivalent of a dry run.
    */
-  async preview(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<FacadePreview> {
+  async preview(entityType: string, canonicalId: string): Promise<FacadePreview> {
     const report = await this.orchestrator.runShadow(entityType, canonicalId);
     return {
       wouldWrite: report.wouldWrite,
@@ -144,6 +122,7 @@ export class SyncEngineBuilder {
    */
   private defaultAncestor: InMemoryAncestorStore | undefined;
   private escalation: EscalationQueue | undefined;
+  private allowBestEffort = false;
 
   constructor(sideA: SystemPort, sideB: SystemPort) {
     this.sideA = sideA;
@@ -203,19 +182,9 @@ export class SyncEngineBuilder {
    * baseline. Useful in tests and for explicit initial-sync seeding. No
    * effect when a custom ancestor store was supplied.
    */
-  seedAncestor(
-    entityType: string,
-    canonicalId: string,
-    canonical: JsonValue,
-  ): this {
+  seedAncestor(entityType: string, canonicalId: string, canonical: JsonValue): this {
     const store = this.ensureDefaultAncestor();
-    // InMemoryAncestorStore.put is async but the in-memory impl resolves
-    // synchronously. Calling it and discarding the promise is safe here
-    // because the backing Map is mutated before the promise resolves.
-    void store.put(
-      new AncestorKey(entityType, canonicalId),
-      new AncestorEntry(canonical, 0),
-    );
+    store.seed(new AncestorKey(entityType, canonicalId), new SyncState(canonical, 0));
     return this;
   }
 
@@ -239,14 +208,25 @@ export class SyncEngineBuilder {
    * misalignment. Each error is prefixed with the policy path. Call before
    * `build()` to fail fast rather than at first cycle.
    */
-  validateAgainstSchema(
-    schema: JsonValue,
-  ): { ok: true } | { ok: false; errors: string[] } {
+  validateAgainstSchema(schema: JsonValue): { ok: true } | { ok: false; errors: string[] } {
     const errors = this.policies.validateAgainstSchema(schema);
     if (errors.length === 0) return { ok: true };
     return { ok: false, errors };
   }
 
+  /**
+   * Allow shared (non-`OwnedBy`) fields on a side without strong conditional
+   * writes; they are then best effort.
+   */
+  allowBestEffortSharedFields(): this {
+    this.allowBestEffort = true;
+    return this;
+  }
+
+  /**
+   * Throws `CapabilityError` when a shared field targets a side without
+   * strong conditional writes.
+   */
   build(): SyncEngine {
     const ancestor = this.ancestor ?? new InMemoryAncestorStore();
     const escalation = this.escalation ?? new InMemoryEscalationQueue();
@@ -257,6 +237,7 @@ export class SyncEngineBuilder {
       ancestor,
       this.policies,
       escalation,
+      { allowBestEffortSharedFields: this.allowBestEffort },
     ).withInvariants(this.invariants);
 
     return new SyncEngine(orchestrator, escalation);
@@ -280,16 +261,12 @@ function flatten(out: CycleOutcome): SyncOutcome {
       };
     default: {
       const _exhaustive: never = out;
-      throw new Error(
-        `unreachable CycleOutcome: ${JSON.stringify(_exhaustive)}`,
-      );
+      throw new Error(`unreachable CycleOutcome: ${JSON.stringify(_exhaustive)}`);
     }
   }
 }
 
-function toFacadeConflicts(
-  conflicts: readonly UnresolvedConflict[],
-): FacadeConflict[] {
+function toFacadeConflicts(conflicts: readonly UnresolvedConflict[]): FacadeConflict[] {
   return conflicts.map((c) => ({
     path: c.path,
     reason: c.reason,

@@ -15,12 +15,7 @@
 
 import { kernelMergeField } from "../../kernel.js";
 import type { MergePolicyRef } from "./declaration.js";
-import type {
-  FieldChange,
-  MergeContext,
-  MergeOutcome,
-  MergePolicy,
-} from "./index.js";
+import type { FieldChange, MergeContext, MergeOutcome, MergePolicy } from "./index.js";
 
 /**
  * Pick the side with the most recent write.

@@ -11,12 +11,9 @@
  * in `Resolution.conflicts` for the escalation queue.
  */
 
+import type { Changelog, FieldChange } from "../../domain/diff/threeWay.js";
 import type { JsonValue } from "../../domain/types.js";
-import type {
-  Changelog,
-  FieldChange,
-} from "../../domain/diff/threeWay.js";
-import { mergeOutcomeSchema, type MergeOutcome } from "../../generated/mergeOutcome.js";
+import { type MergeOutcome, mergeOutcomeSchema } from "../../generated/mergeOutcome.js";
 
 // Re-export the canonical Changelog shape from the domain layer so individual
 // policy modules have a single import surface.
@@ -72,10 +69,7 @@ export interface MergePolicy {
  * Values kept as the Rust variant names (PascalCase) so JSON logs are
  * interchangeable.
  */
-export type ConflictClass =
-  | "NoPolicy"
-  | "PolicyConflict"
-  | "InvariantViolation";
+export type ConflictClass = "NoPolicy" | "PolicyConflict" | "InvariantViolation";
 
 /** A conflict that survived resolution and must go to the escalation queue. */
 export interface UnresolvedConflict {
@@ -94,10 +88,7 @@ export class Resolution {
   readonly resolved: Map<string, JsonValue>;
   readonly conflicts: UnresolvedConflict[];
 
-  constructor(
-    resolved: Map<string, JsonValue> = new Map(),
-    conflicts: UnresolvedConflict[] = [],
-  ) {
+  constructor(resolved: Map<string, JsonValue> = new Map(), conflicts: UnresolvedConflict[] = []) {
     this.resolved = resolved;
     this.conflicts = conflicts;
   }
@@ -142,16 +133,28 @@ export class PolicyMap {
    * list of problems with each entry prefixed by its path. An empty array
    * means everything lines up.
    */
+  /**
+   * Paths whose policy can write to both sides (any policy but `owned_by`),
+   * sorted, with the policy name. The default policy is listed as `"*"`.
+   * Mirrors Rust `shared_fields`.
+   */
+  sharedFields(): Array<[path: string, policy: string]> {
+    const out: Array<[string, string]> = [...this.byPath]
+      .filter(([, p]) => p.name() !== "owned_by")
+      .map(([path, p]): [string, string] => [path, p.name()])
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+    if (this.default_ !== undefined && this.default_.name() !== "owned_by") {
+      out.push(["*", this.default_.name()]);
+    }
+    return out;
+  }
+
   validateAgainstSchema(schema: JsonValue): string[] {
     const errors: string[] = [];
-    const cifSchema = isPlainObject(schema)
-      ? (schema["cif_schema"] ?? null)
-      : null;
+    const cifSchema = isPlainObject(schema) ? (schema.cif_schema ?? null) : null;
     for (const [path, policy] of this.byPath) {
       const fieldSchema: JsonValue =
-        isPlainObject(cifSchema) && path in cifSchema
-          ? (cifSchema[path] as JsonValue)
-          : null;
+        isPlainObject(cifSchema) && path in cifSchema ? (cifSchema[path] as JsonValue) : null;
       if (policy.validateAgainstSchema) {
         for (const e of policy.validateAgainstSchema(fieldSchema)) {
           errors.push(`${path}: ${e}`);
@@ -171,11 +174,7 @@ export class PolicyMap {
  * the policy in all cases so overrides like `OwnedBy` (which can veto a
  * non-owner's change) work uniformly.
  */
-export function resolve(
-  changelog: Changelog,
-  policies: PolicyMap,
-  ctx: MergeContext,
-): Resolution {
+export function resolve(changelog: Changelog, policies: PolicyMap, ctx: MergeContext): Resolution {
   const resolved = new Map<string, JsonValue>();
   const conflicts: UnresolvedConflict[] = [];
 
@@ -206,9 +205,7 @@ export function resolve(
         break;
       default: {
         const _exhaustive: never = outcome;
-        throw new Error(
-          `unreachable MergeOutcome: ${JSON.stringify(_exhaustive)}`,
-        );
+        throw new Error(`unreachable MergeOutcome: ${JSON.stringify(_exhaustive)}`);
       }
     }
   }
@@ -216,13 +213,8 @@ export function resolve(
   return new Resolution(resolved, conflicts);
 }
 
-function isPlainObject(
-  value: JsonValue | null | undefined,
-): value is { [k: string]: JsonValue } {
+function isPlainObject(value: JsonValue | null | undefined): value is { [k: string]: JsonValue } {
   return (
-    value !== null &&
-    value !== undefined &&
-    typeof value === "object" &&
-    !Array.isArray(value)
+    value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value)
   );
 }

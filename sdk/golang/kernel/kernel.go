@@ -66,7 +66,7 @@ func New(ctx context.Context) (*Kernel, error) {
 	for _, name := range []string{
 		"df_three_way_diff", "df_merge_field", "df_canonical_json", "df_idempotency_key_hex",
 		"df_compare_json", "df_transform_to_cif", "df_merge_batch", "df_fuse",
-		"df_transform_from_cif", "df_resolve",
+		"df_transform_from_cif", "df_resolve", "df_three_way_diff_split", "df_decide_batch",
 	} {
 		fn := mod.ExportedFunction(name)
 		if fn == nil {
@@ -84,6 +84,13 @@ func (k *Kernel) Close(ctx context.Context) error { return k.runtime.Close(ctx) 
 // 2: detect), returning the changelog Resolve expects.
 func (k *Kernel) ThreeWayDiff(ctx context.Context, ancestor, a, b []byte) ([]byte, error) {
 	return k.call(ctx, "df_three_way_diff", ancestor, a, b)
+}
+
+// ThreeWayDiffSplit is ThreeWayDiff with a separate base per side:
+// a side changed a path when it differs from its own base.
+// old_value in the changelog is agreed.
+func (k *Kernel) ThreeWayDiffSplit(ctx context.Context, agreed, baseA, a, baseB, b []byte) ([]byte, error) {
+	return k.call(ctx, "df_three_way_diff_split", agreed, baseA, a, baseB, b)
 }
 
 func (k *Kernel) mergeField(ctx context.Context, change, policyRef, mergeCtx []byte) ([]byte, error) {
@@ -109,8 +116,15 @@ func (k *Kernel) TransformFromCIF(ctx context.Context, cif, schema []byte, forma
 	return k.call(ctx, "df_transform_from_cif", cif, schema, []byte(formatID))
 }
 
-func (k *Kernel) idempotencyKeyHex(ctx context.Context, canonicalID, operation string, payload []byte) (string, error) {
-	out, err := k.call(ctx, "df_idempotency_key_hex", []byte(canonicalID), []byte(operation), payload)
+// idempotencyKeyHex mirrors core/src/domain/idempotency.rs. A nil
+// expectVersion means the push carries no expected version.
+func (k *Kernel) idempotencyKeyHex(ctx context.Context, canonicalID, targetSystem, operation string, expectVersion *string, payload []byte) (string, error) {
+	version, err := json.Marshal(expectVersion)
+	if err != nil {
+		return "", err
+	}
+	out, err := k.call(ctx, "df_idempotency_key_hex",
+		[]byte(canonicalID), []byte(targetSystem), []byte(operation), version, payload)
 	return string(out), err
 }
 
@@ -122,6 +136,14 @@ func (k *Kernel) mergeBatch(ctx context.Context, changelog, policyDoc, mergeCtx 
 // onto ancestor (step 3), returning {"value":...,"conflicts":[...]}.
 func (k *Kernel) Resolve(ctx context.Context, ancestor, changelog, policyDoc, mergeCtx []byte) ([]byte, error) {
 	return k.call(ctx, "df_resolve", ancestor, changelog, policyDoc, mergeCtx)
+}
+
+// DecideBatch runs split diff + resolve + apply for many records in one
+// call. items is a JSON array of {canonical_id, agreed, base_a,
+// a, base_b, b}; the result is a positional JSON array where a malformed
+// record carries its own "error".
+func (k *Kernel) DecideBatch(ctx context.Context, items, policyDoc, mergeCtx []byte) ([]byte, error) {
+	return k.call(ctx, "df_decide_batch", items, policyDoc, mergeCtx)
 }
 
 func (k *Kernel) fuse(ctx context.Context, ancestor, a, b, policyDoc, mergeCtx []byte) ([]byte, error) {

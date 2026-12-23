@@ -57,6 +57,16 @@ export const CONFIGS: readonly FileConfig[] = [
     outFile: "policyDocument.ts",
     crossFile: { MergePolicyRef: "./policyConfig.js" },
   },
+  {
+    schemaFile: "decide-batch-input.schema.json",
+    outFile: "decideBatchInput.ts",
+    rootExportName: "DecideInput",
+  },
+  {
+    schemaFile: "decide-batch-output.schema.json",
+    outFile: "decideBatchOutput.ts",
+    rootExportName: "DecideOutput",
+  },
 ];
 
 // ---------- indentation toolkit ----------

@@ -1,20 +1,21 @@
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../../src/domain/types.js";
 import { TestMemoryAdapter } from "../../../src/adapters/testMemory.js";
 import { Additive } from "../../../src/application/policy/additive.js";
-import { OwnedBy } from "../../../src/application/policy/ownedBy.js";
-import {
-  SyncEngine,
-  SyncEngineBuilder,
-  type FacadeConflict,
-  type SyncOutcome,
-} from "../../../src/drivers/syncEngine.js";
 import type {
   FieldChange,
   MergeContext,
   MergeOutcome,
   MergePolicy,
 } from "../../../src/application/policy/index.js";
+import { OwnedBy } from "../../../src/application/policy/ownedBy.js";
+import type { JsonValue } from "../../../src/domain/types.js";
+import {
+  type FacadeConflict,
+  SyncEngine,
+  SyncEngineBuilder,
+  type SyncOutcome,
+} from "../../../src/drivers/syncEngine.js";
+import type { EscalationItem } from "../../../src/ports/escalation.js";
 
 // --- Unit-level smoke tests matching the Rust inline `#[tokio::test]` trio ---
 
@@ -57,10 +58,7 @@ describe("builder API", () => {
     const builder = SyncEngine.builder(a, b);
     expect(builder).toBeInstanceOf(SyncEngineBuilder);
 
-    const chained = builder
-      .policy("x", new OwnedBy("a"))
-      .oneWay()
-      .seedAncestor("e", "1", { v: 1 });
+    const chained = builder.policy("x", new OwnedBy("a")).oneWay().seedAncestor("e", "1", { v: 1 });
     expect(chained).toBe(builder);
   });
 
@@ -81,9 +79,7 @@ describe("outcome flattening", () => {
     const b = new TestMemoryAdapter("b");
     a.seed("e", "1", { x: 1 });
     b.seed("e", "1", { x: 1 });
-    const engine = SyncEngine.builder(a, b)
-      .seedAncestor("e", "1", { x: 1 })
-      .build();
+    const engine = SyncEngine.builder(a, b).seedAncestor("e", "1", { x: 1 }).build();
     const out = await engine.sync("e", "1");
     expect(out.kind).toBe("NoOp");
 
@@ -117,9 +113,7 @@ describe("outcome flattening", () => {
     const b = new TestMemoryAdapter("b");
     a.seed("e", "1", { x: 2 });
     b.seed("e", "1", { x: 3 });
-    const engine = SyncEngine.builder(a, b)
-      .seedAncestor("e", "1", { x: 1 })
-      .build();
+    const engine = SyncEngine.builder(a, b).seedAncestor("e", "1", { x: 1 }).build();
     const out = await engine.sync("e", "1");
     expect(out.kind).toBe("Escalated");
     if (out.kind === "Escalated") {
@@ -140,20 +134,26 @@ describe("custom store + queue wiring", () => {
     async get(): Promise<undefined> {
       return undefined;
     }
-    async put(
+    async compareAndPut(
       key: { entityType: string; canonicalId: string },
-      entry: { canonical: JsonValue },
+      _expectedSeq: number | undefined,
+      state: { agreed: JsonValue },
     ): Promise<void> {
-      this.entries.set(`${key.entityType}/${key.canonicalId}`, entry.canonical);
+      this.entries.set(`${key.entityType}/${key.canonicalId}`, state.agreed);
     }
     async delete(): Promise<void> {}
   }
 
   class RecordingQueue {
     readonly items: unknown[] = [];
-    async push(item: unknown): Promise<void> {
+    async upsert(item: EscalationItem): Promise<void> {
       this.items.push(item);
     }
+    async openFor(): Promise<EscalationItem[]> {
+      return [];
+    }
+    async resolve(): Promise<void> {}
+    async remove(): Promise<void> {}
     async len(): Promise<number> {
       return this.items.length;
     }

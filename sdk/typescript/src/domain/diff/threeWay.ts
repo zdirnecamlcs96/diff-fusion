@@ -16,7 +16,7 @@
  * re-implemented leaf comparison.
  */
 
-import { kernelThreeWayDiff } from "../../kernel.js";
+import { kernelThreeWayDiff, kernelThreeWayDiffSplit } from "../../kernel.js";
 import type { JsonValue } from "../types.js";
 
 export type ChangeSource = "a" | "b" | "both";
@@ -27,6 +27,12 @@ export interface FieldChange {
   newFromA: JsonValue | undefined;
   newFromB: JsonValue | undefined;
   source: ChangeSource;
+  /**
+   * A's base at this path when A changed it AND that base differs from
+   * `oldValue` (the agreed value). Absent otherwise.
+   */
+  baseFromA?: JsonValue;
+  baseFromB?: JsonValue;
 }
 
 export interface Changelog {
@@ -39,4 +45,19 @@ export function changelogIsEmpty(log: Changelog): boolean {
 
 export function threeWayDiff(ancestor: JsonValue, a: JsonValue, b: JsonValue): Changelog {
   return kernelThreeWayDiff(ancestor, a, b);
+}
+
+/**
+ * Three-way diff with a separate base per side: a side changed
+ * a path when its value differs from its own base. `oldValue` is `agreed`.
+ * `threeWayDiff(anc, a, b)` equals `threeWayDiffSplit(anc, anc, a, anc, b)`.
+ */
+export function threeWayDiffSplit(
+  agreed: JsonValue,
+  baseA: JsonValue,
+  a: JsonValue,
+  baseB: JsonValue,
+  b: JsonValue,
+): Changelog {
+  return kernelThreeWayDiffSplit(agreed, baseA, a, baseB, b);
 }

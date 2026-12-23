@@ -2,114 +2,137 @@
   {
     "canonicalId": "PO-1",
     "canonicalPayloadJson": "{\"qty\":5,\"sku\":\"A1\"}",
-    "expectedHex": "3daac4644b7a2b7e7b22f1b32f77b7f6b7fcfd1047e1bbb96c66f89c5bd2a4bb",
+    "expectVersion": null,
+    "expectedHex": "7447c7989e66fa207888356ca34728b351488d2d6e3aab8e0a3cbe2aaf470ba6",
     "operation": "upsert",
     "payload": {
       "qty": 5,
       "sku": "A1"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "PO-1",
     "canonicalPayloadJson": "{\"qty\":5,\"sku\":\"A1\"}",
-    "expectedHex": "3daac4644b7a2b7e7b22f1b32f77b7f6b7fcfd1047e1bbb96c66f89c5bd2a4bb",
+    "expectVersion": null,
+    "expectedHex": "7447c7989e66fa207888356ca34728b351488d2d6e3aab8e0a3cbe2aaf470ba6",
     "operation": "upsert",
     "payload": {
       "qty": 5,
       "sku": "A1"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "PO-1",
     "canonicalPayloadJson": "{}",
-    "expectedHex": "929ef722c00f19bd61e22e0fc0f45b606197e13557af94db403a4bc98e516415",
+    "expectVersion": null,
+    "expectedHex": "17e8ab90ff7c7b4aa337597cd2188c93b7ea6282410bd4bc7ebf05b9d619658d",
     "operation": "upsert",
-    "payload": {}
+    "payload": {},
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "PO-1",
     "canonicalPayloadJson": "null",
-    "expectedHex": "1543138a07b5facc990667c9f081c7ed6325ae9f51f8ccf91c1a4412f8b3c5df",
+    "expectVersion": null,
+    "expectedHex": "f352ec5947229ec23ed972e1320e6ff36949f7b09f7099b35f7afd528ff7d166",
     "operation": "delete",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "PO-1",
     "canonicalPayloadJson": "[]",
-    "expectedHex": "f0ac79ebc34c9916245d47ef8f562a336df66c3d6943546f88a47f1b4d5435ab",
+    "expectVersion": null,
+    "expectedHex": "f2de432e8584c3036ed2528fa085a8da85b207a8b21b9ea319bd63e82afe460d",
     "operation": "upsert",
-    "payload": []
+    "payload": [],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER",
     "canonicalPayloadJson": "{\"a\":1,\"b\":2,\"c\":3}",
-    "expectedHex": "ec75a29869882c65303255b3151597ef6265a10e8e0c7d9c4b1b6a74d634b371",
+    "expectVersion": null,
+    "expectedHex": "1dbb7613e325e41e6386c79eaf636127616b6daa0f61a03ce65904d10319eb82",
     "operation": "sync",
     "payload": {
       "a": 1,
       "b": 2,
       "c": 3
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER",
     "canonicalPayloadJson": "{\"a\":1,\"b\":2,\"c\":3}",
-    "expectedHex": "ec75a29869882c65303255b3151597ef6265a10e8e0c7d9c4b1b6a74d634b371",
+    "expectVersion": null,
+    "expectedHex": "1dbb7613e325e41e6386c79eaf636127616b6daa0f61a03ce65904d10319eb82",
     "operation": "sync",
     "payload": {
       "a": 1,
       "b": 2,
       "c": 3
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER",
     "canonicalPayloadJson": "{\"a\":1,\"b\":2,\"c\":3}",
-    "expectedHex": "ec75a29869882c65303255b3151597ef6265a10e8e0c7d9c4b1b6a74d634b371",
+    "expectVersion": null,
+    "expectedHex": "1dbb7613e325e41e6386c79eaf636127616b6daa0f61a03ce65904d10319eb82",
     "operation": "sync",
     "payload": {
       "a": 1,
       "b": 2,
       "c": 3
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER",
     "canonicalPayloadJson": "{\"a\":1,\"b\":2,\"c\":3}",
-    "expectedHex": "ec75a29869882c65303255b3151597ef6265a10e8e0c7d9c4b1b6a74d634b371",
+    "expectVersion": null,
+    "expectedHex": "1dbb7613e325e41e6386c79eaf636127616b6daa0f61a03ce65904d10319eb82",
     "operation": "sync",
     "payload": {
       "a": 1,
       "b": 2,
       "c": 3
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER",
     "canonicalPayloadJson": "{\"a\":1,\"b\":2,\"c\":3}",
-    "expectedHex": "ec75a29869882c65303255b3151597ef6265a10e8e0c7d9c4b1b6a74d634b371",
+    "expectVersion": null,
+    "expectedHex": "1dbb7613e325e41e6386c79eaf636127616b6daa0f61a03ce65904d10319eb82",
     "operation": "sync",
     "payload": {
       "a": 1,
       "b": 2,
       "c": 3
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER",
     "canonicalPayloadJson": "{\"a\":1,\"b\":2,\"c\":3}",
-    "expectedHex": "ec75a29869882c65303255b3151597ef6265a10e8e0c7d9c4b1b6a74d634b371",
+    "expectVersion": null,
+    "expectedHex": "1dbb7613e325e41e6386c79eaf636127616b6daa0f61a03ce65904d10319eb82",
     "operation": "sync",
     "payload": {
       "a": 1,
       "b": 2,
       "c": 3
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NESTED-REORDER",
     "canonicalPayloadJson": "{\"meta\":{\"ts\":100,\"ver\":1},\"outer\":{\"x\":1,\"y\":2}}",
-    "expectedHex": "120301efd564e5b92812963acda1ff5c2edf8f47e0def706ed53f453cd0d75d9",
+    "expectVersion": null,
+    "expectedHex": "6c115a09cc2d86049cd3bb3c3301e4c1623c92c491ea2ebe590fe2d7d46b8f9b",
     "operation": "sync",
     "payload": {
       "meta": {
@@ -120,12 +143,14 @@
         "x": 1,
         "y": 2
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NESTED-REORDER",
     "canonicalPayloadJson": "{\"meta\":{\"ts\":100,\"ver\":1},\"outer\":{\"x\":1,\"y\":2}}",
-    "expectedHex": "120301efd564e5b92812963acda1ff5c2edf8f47e0def706ed53f453cd0d75d9",
+    "expectVersion": null,
+    "expectedHex": "6c115a09cc2d86049cd3bb3c3301e4c1623c92c491ea2ebe590fe2d7d46b8f9b",
     "operation": "sync",
     "payload": {
       "meta": {
@@ -136,12 +161,14 @@
         "x": 1,
         "y": 2
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DEEP-1",
     "canonicalPayloadJson": "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":42}}}}}}",
-    "expectedHex": "16a4f0659cb95a3b6a12283a9b7a6904cb09d363d47c9edba7b26c0af2037ba5",
+    "expectVersion": null,
+    "expectedHex": "94cee5d75188103214c0210c0a073543fab544dc99a49c91fa1b9ec20dba5b24",
     "operation": "upsert",
     "payload": {
       "a": {
@@ -155,12 +182,14 @@
           }
         }
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DEEP-2",
     "canonicalPayloadJson": "{\"l1\":{\"l2\":{\"l3\":{\"l4\":{\"l5\":{\"l6\":{\"leaf\":\"found\"}}}}}}}",
-    "expectedHex": "379df4ca0c16cd1a62b3f551ea8f47ea55e739069727ad74f0a44dd6bd40a578",
+    "expectVersion": null,
+    "expectedHex": "64467a7910f233382ea414fee5d1149bb4b041e49f9a9cc6df6b5659e58d3c56",
     "operation": "upsert",
     "payload": {
       "l1": {
@@ -176,12 +205,14 @@
           }
         }
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DEEP-ARRAY",
     "canonicalPayloadJson": "[[[[[[[1,2,3]]]]]]]",
-    "expectedHex": "3623d1831b28edc7884fa5847278c33c423e19d69ac3e78d0a4c06e55d1cc8a8",
+    "expectVersion": null,
+    "expectedHex": "74fa51bc3b1878b1a77cf14cc4892de30e5a5332b823378859208dbb1c321bca",
     "operation": "upsert",
     "payload": [
       [
@@ -199,12 +230,14 @@
           ]
         ]
       ]
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DEEP-MIXED",
     "canonicalPayloadJson": "{\"root\":{\"children\":[{\"id\":1,\"kids\":[{\"id\":2,\"kids\":[{\"id\":3,\"kids\":[]}]}]}]}}",
-    "expectedHex": "4e031ac38d171bc1837d18868ac619ba1e65e04af1fa787051e23c781681ca04",
+    "expectVersion": null,
+    "expectedHex": "bf14de46fccab71dd9a416e4c92f6628f5ffcd02d6fe38717dda04c25a9b902d",
     "operation": "sync",
     "payload": {
       "root": {
@@ -225,223 +258,271 @@
           }
         ]
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-ZERO",
     "canonicalPayloadJson": "{\"n\":0}",
-    "expectedHex": "264fabefef37e8bbcf90147e7dd614ebe21216d22ca777ec11e122da0ca4e3ec",
+    "expectVersion": null,
+    "expectedHex": "ec1192318f4b7aa75843bb40265dee0308cd280e54583e1aff4849bc0e5eefd0",
     "operation": "upsert",
     "payload": {
       "n": 0
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-NEG",
     "canonicalPayloadJson": "{\"n\":-1}",
-    "expectedHex": "16925b9230539d86952a7063aebd916bfcbfc03d868b44267155f7a34e4250ed",
+    "expectVersion": null,
+    "expectedHex": "65a4dc79b0f6607311d09405d631a9c7da9682cdb551ee2e70d643ae2d6a7eb6",
     "operation": "upsert",
     "payload": {
       "n": -1
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-POS",
     "canonicalPayloadJson": "{\"n\":1}",
-    "expectedHex": "5a4ebe251958be6b91053f53a47184ed4473b9becee2e208f588c2e69ca1422a",
+    "expectVersion": null,
+    "expectedHex": "3a3b053fa0c4a84445af631f3d90dd44ef5ddb14fb8e344c44817838e199330c",
     "operation": "upsert",
     "payload": {
       "n": 1
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-I32-MAX",
     "canonicalPayloadJson": "{\"n\":2147483647}",
-    "expectedHex": "311c6081d43aade8b4d4fbc008b1a5da0e818a372001a109ab494d0d41cd2437",
+    "expectVersion": null,
+    "expectedHex": "2334aaba23fc82bbe8f70bce3102c9a2c35714e87e55bc9928ba5ec1df2e647e",
     "operation": "upsert",
     "payload": {
       "n": 2147483647
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-I32-MIN",
     "canonicalPayloadJson": "{\"n\":-2147483648}",
-    "expectedHex": "c6be833e4f0ce30f82bd9acf972940cffb70037abe252e1164a72cd43c61d582",
+    "expectVersion": null,
+    "expectedHex": "7489a51cecbe1ebe44445a8870d802d984587e8a9e5903255b57cbccd4ab9b40",
     "operation": "upsert",
     "payload": {
       "n": -2147483648
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-SAFE-MAX",
     "canonicalPayloadJson": "{\"n\":9007199254740991}",
-    "expectedHex": "e6f27b18a52ea09f79d48ec94f72ea4ae85568da1e67ca4c17fbf09ee47a8d4e",
+    "expectVersion": null,
+    "expectedHex": "1f119acd859123a8ba52ca5c865faba64a4291b967d70fad005e0b70f3fa808a",
     "operation": "upsert",
     "payload": {
       "n": 9007199254740991
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "N-SAFE-MIN",
     "canonicalPayloadJson": "{\"n\":-9007199254740991}",
-    "expectedHex": "7e6825f59b78e4e19cea18e12e9d4a08db69f6aa518fc0d230d3a49f7b9d5d5d",
+    "expectVersion": null,
+    "expectedHex": "c1c2f94902672ff5760a5bac31a4e465063e0a3e647516ed51768ac27c9ca83d",
     "operation": "upsert",
     "payload": {
       "n": -9007199254740991
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "F-HALF",
     "canonicalPayloadJson": "{\"n\":0.5}",
-    "expectedHex": "bdee7d781c3fa637ba16385bfdd868c7d05a25d1c76ea4191408ffcc1c435916",
+    "expectVersion": null,
+    "expectedHex": "a5069bed7526c2bfe6ec8be49a231184b074763360e4c3d55368a0fdf2335188",
     "operation": "upsert",
     "payload": {
       "n": 0.5
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "F-NEG-HALF",
     "canonicalPayloadJson": "{\"n\":-0.5}",
-    "expectedHex": "677b970de05099b87451e74107e245d51099ea6a9aed70a700acd99cae9cd916",
+    "expectVersion": null,
+    "expectedHex": "46c3b31a339f4d5afc9d54e6e8e70a9093ab26788075c2eb14594bdf7e6c21e0",
     "operation": "upsert",
     "payload": {
       "n": -0.5
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "F-PI",
     "canonicalPayloadJson": "{\"n\":3.14}",
-    "expectedHex": "9a7790efa382dd1cd671576e88a1df9428f9e7866580559956ee8819e38b4b5f",
+    "expectVersion": null,
+    "expectedHex": "e6257a705a53ef16a7dd6ba2891c8efe87398f821b3e077965bbbc0d01718d66",
     "operation": "upsert",
     "payload": {
       "n": 3.14
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "F-SMALL",
     "canonicalPayloadJson": "{\"n\":0.001}",
-    "expectedHex": "0cc4e04a0d59e1ba1b0a9ec8cb928adeb010d0d77b198322587c6142cd054bd5",
+    "expectVersion": null,
+    "expectedHex": "3704a56274127006b1675fa665288acce1b7f308224e173717e75bda2ac8e2ef",
     "operation": "upsert",
     "payload": {
       "n": 0.001
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "F-MIXED",
     "canonicalPayloadJson": "{\"frac\":0.25,\"int\":5,\"neg_frac\":-1.5}",
-    "expectedHex": "33c4e33d7de27a3c7a2820167593fd0a42b68e988b1ad8e62d052c3c89a98026",
+    "expectVersion": null,
+    "expectedHex": "0fc772979071427b0047d4c67a8f186d6891f03deb31abd0c96ef163e2c683be",
     "operation": "upsert",
     "payload": {
       "frac": 0.25,
       "int": 5,
       "neg_frac": -1.5
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-LATIN-EXT",
     "canonicalPayloadJson": "{\"name\":\"café ☕\",\"tag\":\"naïve\"}",
-    "expectedHex": "eab59fb4adb3cd8c14a21928ca7b5ebfffb34984f732ea74c70f168544297416",
+    "expectVersion": null,
+    "expectedHex": "a7e0f3072d27119ee2488155b22b02bf72675d962c87b4692a553c10db602cb4",
     "operation": "upsert",
     "payload": {
       "name": "café ☕",
       "tag": "naïve"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-CJK",
     "canonicalPayloadJson": "{\"msg\":\"你好世界\"}",
-    "expectedHex": "5f7729ebe7e479c15a3839d2d28e36d032257708baf5b94242e3b7d1932dbbb8",
+    "expectVersion": null,
+    "expectedHex": "487bcb9030721671c01008de3da0e57238de82815661d80ef490238eac3261a2",
     "operation": "upsert",
     "payload": {
       "msg": "你好世界"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-RTL-HEBREW",
     "canonicalPayloadJson": "{\"msg\":\"שלום עולם\"}",
-    "expectedHex": "2d6dffe2736b7b102fe9ac1353f233c6a06c1642de151133d81a10c99ecc1417",
+    "expectVersion": null,
+    "expectedHex": "cbf59831da2fcca8d188a314797ff89ebff3e40473f797093a09595356fd49a9",
     "operation": "upsert",
     "payload": {
       "msg": "שלום עולם"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-RTL-ARABIC",
     "canonicalPayloadJson": "{\"msg\":\"مرحبا بالعالم\"}",
-    "expectedHex": "04e03d42eb0974587b31b7e1a385483416a71166a2a95e4a9d902aaf096c4de4",
+    "expectVersion": null,
+    "expectedHex": "6c297df0509896c7e095615157909e7329c6a923f84874ec00796455fc63619e",
     "operation": "upsert",
     "payload": {
       "msg": "مرحبا بالعالم"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-BIDI",
     "canonicalPayloadJson": "{\"s\":\"abc‎def‏ghi\"}",
-    "expectedHex": "fe05fe49d1631c3fb1b1757d1ac11a95760517e929a0e4b9dd1cb6a17115b4f7",
+    "expectVersion": null,
+    "expectedHex": "48f60df451c36059992b7ebc8c89182157b21dfce0299220e9662f4142f42990",
     "operation": "upsert",
     "payload": {
       "s": "abc‎def‏ghi"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-ZWJ",
     "canonicalPayloadJson": "{\"s\":\"a​b‌c‍d﻿e\"}",
-    "expectedHex": "256af9ce7b1bbe2e46df448a2acab7bc9d27ed5e4e23e314ed008c8a41629179",
+    "expectVersion": null,
+    "expectedHex": "260602f9d4a9d1331568d56ebbbb7da612081533a6bfdc1e401cd0fd46b20ebb",
     "operation": "upsert",
     "payload": {
       "s": "a​b‌c‍d﻿e"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-COMBINING",
     "canonicalPayloadJson": "{\"a\":\"café\",\"b\":\"café\"}",
-    "expectedHex": "18a77f8a52c5bdf6f60234358958df6b991a308e750b552ab4f8f3270a6414dd",
+    "expectVersion": null,
+    "expectedHex": "8b216d414b964b1ef4bcac5acaedb275477282cff38495adf71410f42111df9e",
     "operation": "upsert",
     "payload": {
       "a": "café",
       "b": "café"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-EMOJI",
     "canonicalPayloadJson": "{\"emoji\":\"😀🎉🚀\"}",
-    "expectedHex": "c052bcb3b017bb8f24addbfcd569862e1df7460c4a1f2af3afcfac7a0a1676f5",
+    "expectVersion": null,
+    "expectedHex": "688cae2cf8fb649c4e4dd6a7acf3d091d430eb30dee9ed38c525f7b358905bf5",
     "operation": "upsert",
     "payload": {
       "emoji": "😀🎉🚀"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-ZWJ-FAMILY",
     "canonicalPayloadJson": "{\"s\":\"👨‍👩‍👧‍👦\"}",
-    "expectedHex": "e2834fdf3408f3e5afe2d02c3864bba3217daa731179b13f9c37950af0e42a2d",
+    "expectVersion": null,
+    "expectedHex": "f9cd977d8a737edab9e49b8ccb6d967b5063c8c253da2ca7e2f0a3cb07ef5cc4",
     "operation": "upsert",
     "payload": {
       "s": "👨‍👩‍👧‍👦"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-MATH",
     "canonicalPayloadJson": "{\"s\":\"𝐇𝐞𝐥𝐥𝐨\"}",
-    "expectedHex": "f3931f5ee8794e702ddf23c9b295d9a63a6d0474b4398724d6df061991408687",
+    "expectVersion": null,
+    "expectedHex": "9152f756c86496e07642f860e1d8871a984b00cbb095f71852f54f29e8103bc4",
     "operation": "upsert",
     "payload": {
       "s": "𝐇𝐞𝐥𝐥𝐨"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-SEPARATORS",
     "canonicalPayloadJson": "{\"s\":\"line one two\"}",
-    "expectedHex": "0eaab19b5af98e36037ad09ca1f56777e52c06d1691fa16280a5d28a42d21ac8",
+    "expectVersion": null,
+    "expectedHex": "588903b8028b91c018d66e77cbe0f1f521b24ad6267b43bbc8d835e15fe4f0bb",
     "operation": "upsert",
     "payload": {
       "s": "line one two"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-KEY-MIXED",
     "canonicalPayloadJson": "{\"ascii\":\"plain-key\",\"é\":\"combining-key\",\"中文\":\"cjk-key\",\"🔑\":\"emoji-key\",\"𠀀\":\"cjk-ext-b-key\"}",
-    "expectedHex": "d9bedd507fd1d59189e96050ecc10cd53d47c8cae8a6724a4dca3117241b9f46",
+    "expectVersion": null,
+    "expectedHex": "47ee5cebd13768edd1552fbc3d718ebbddc03258cdacb36e16b21ce40f0f6dda",
     "operation": "upsert",
     "payload": {
       "ascii": "plain-key",
@@ -449,42 +530,50 @@
       "中文": "cjk-key",
       "🔑": "emoji-key",
       "𠀀": "cjk-ext-b-key"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-PROTO-KEY",
     "canonicalPayloadJson": "{\"__proto__\":\"not-special-in-rust\",\"ascii\":\"plain-key\"}",
-    "expectedHex": "fde9119409f4acee6b4f3ce1704ea835bf1ed858c81e47dc0cadd87dcdfc10d1",
+    "expectVersion": null,
+    "expectedHex": "9900ac22ff0bcfd7e0b26c9701ca24aa35903afe69ab160f56b878b551f3462f",
     "operation": "upsert",
     "payload": {
       "__proto__": "not-special-in-rust",
       "ascii": "plain-key"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-KEY-SUPPLEMENTARY-VS-BMP",
     "canonicalPayloadJson": "{\"豈\":\"bmp-compat-ideograph-key\",\"𝕂\":\"supplementary-plane-key\"}",
-    "expectedHex": "3719cc1cef16d4eed8555e8eaae86683d1a457829459f586a8b8b940f7f6b82f",
+    "expectVersion": null,
+    "expectedHex": "50266722f60029cd20df3a4569f6d3ea0d8f7cb2a7b008faba3a70c954832212",
     "operation": "upsert",
     "payload": {
       "豈": "bmp-compat-ideograph-key",
       "𝕂": "supplementary-plane-key"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "U-KEY-INT-LIKE-ORDER",
     "canonicalPayloadJson": "{\"!\":1,\"0\":2}",
-    "expectedHex": "1747322fa0b10a35beb9c9cd8d0240f7edba09ba404d612ac02a926d3d58680d",
+    "expectVersion": null,
+    "expectedHex": "e5d9703fda0af77f1366e62803d16b5bb348d64f51cb34090f9897cf8ade7369",
     "operation": "upsert",
     "payload": {
       "!": 1,
       "0": 2
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER-BIG",
     "canonicalPayloadJson": "{\"k1\":1,\"k10\":10,\"k11\":11,\"k12\":12,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9}",
-    "expectedHex": "fd094798ee4ad2bc5e0b038bf0b6bb634a6968a986c78967b9dc83f86493f693",
+    "expectVersion": null,
+    "expectedHex": "ff90d7826ebbe168d5313ab330c6add8d962070248dfae18f139bae7538a6185",
     "operation": "sync",
     "payload": {
       "k1": 1,
@@ -499,12 +588,14 @@
       "k7": 7,
       "k8": 8,
       "k9": 9
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "REORDER-BIG",
     "canonicalPayloadJson": "{\"k1\":1,\"k10\":10,\"k11\":11,\"k12\":12,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9}",
-    "expectedHex": "fd094798ee4ad2bc5e0b038bf0b6bb634a6968a986c78967b9dc83f86493f693",
+    "expectVersion": null,
+    "expectedHex": "ff90d7826ebbe168d5313ab330c6add8d962070248dfae18f139bae7538a6185",
     "operation": "sync",
     "payload": {
       "k1": 1,
@@ -519,142 +610,174 @@
       "k7": 7,
       "k8": 8,
       "k9": 9
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "EMPTY-NESTED-OBJ",
     "canonicalPayloadJson": "{\"a\":{},\"b\":[]}",
-    "expectedHex": "07fe3cf50bdb6b0ccf2d6ef1e93e7169bcc5e87aa1b6e608f20e6db4a9e23956",
+    "expectVersion": null,
+    "expectedHex": "19acb78cddceea2b34794c54d652f671b7dba05fdddc76de51f2619b88c0a132",
     "operation": "upsert",
     "payload": {
       "a": {},
       "b": []
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "EMPTY-NESTED-ARR",
     "canonicalPayloadJson": "[{},[],{},[]]",
-    "expectedHex": "723f53173577e4a8d6764e0e5a50abb2d70800338e5e2bea88361ce91a13f978",
+    "expectVersion": null,
+    "expectedHex": "6d35f46b2b93fb9d8a10ac1e489ea44228c89e3af9a961290c9f9e9980d897cc",
     "operation": "upsert",
     "payload": [
       {},
       [],
       {},
       []
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "EMPTY-DEEP",
     "canonicalPayloadJson": "{\"outer\":{\"inner_arr\":[],\"inner_obj\":{}}}",
-    "expectedHex": "931a7edaaf44eb5aef190fabc553891b0eaa6b7c8328db4aa77f7d82ce267678",
+    "expectVersion": null,
+    "expectedHex": "b4b9a97cb4e6a78d1d75fbae2c9857d41213cba40fba5c12dfbf7eb1a81376e3",
     "operation": "upsert",
     "payload": {
       "outer": {
         "inner_arr": [],
         "inner_obj": {}
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "EMPTY-ARRAY-OF-EMPTY",
     "canonicalPayloadJson": "[[],[],[]]",
-    "expectedHex": "51ea8ff938a63e336be2a4f985fd07d3f7efc65975535a6d45dea352d2acd725",
+    "expectVersion": null,
+    "expectedHex": "06e7244dbb52593d295468ff90645f4fa854876dbfeb71b17b5e0b44e2d84d96",
     "operation": "upsert",
     "payload": [
       [],
       [],
       []
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "EMPTY-OBJ-OF-EMPTY",
     "canonicalPayloadJson": "{\"a\":{},\"b\":{},\"c\":{}}",
-    "expectedHex": "0e712271fc38aba7b848d1d9c4f3323b604053e4c5d691c70a5f6ce25c53cf3f",
+    "expectVersion": null,
+    "expectedHex": "694d94046598245ccada29bb280f5a9511b1a17e611b09064180e420d78effeb",
     "operation": "upsert",
     "payload": {
       "a": {},
       "b": {},
       "c": {}
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "LONG-STRING",
     "canonicalPayloadJson": "{\"s\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
-    "expectedHex": "573ae1c2dd1525012620e0197c2fe9ff6c8b8db8cd07fb149e38b78e4386c6da",
+    "expectVersion": null,
+    "expectedHex": "83b9a8d651cc6df3fc5d365d7627eed6e1fb37231c64775b738ab78643cd6625",
     "operation": "upsert",
     "payload": {
       "s": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "LONG-STRING-UNICODE",
     "canonicalPayloadJson": "{\"s\":\"日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日\"}",
-    "expectedHex": "38321c0188ad2f1c5d55d19bbb901700b7706967af9e5fd66a13ac482ab140f8",
+    "expectVersion": null,
+    "expectedHex": "8202f7dfe2f8a8ad20f39a46c626d76d01c23b3ae789bdbd42ecdbe526849206",
     "operation": "upsert",
     "payload": {
       "s": "日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "a",
     "canonicalPayloadJson": "null",
-    "expectedHex": "dd864423a377c8d1ca4afdd0a18563e1608efabb8de51ba867803abe23bfd7b9",
+    "expectVersion": null,
+    "expectedHex": "9954f6e740e563ccefd80628becc5b2f531301f987b463a3c76e25f9bba40222",
     "operation": "bc",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "ab",
     "canonicalPayloadJson": "null",
-    "expectedHex": "c80f1061bf52f87f45b00accc72e3698e0661356254ee9286fefb607a004bdf0",
+    "expectVersion": null,
+    "expectedHex": "bfe0c179014dc8b488c54fb782a2f21c1ee09b98fb738cb24442c2a1172638fd",
     "operation": "c",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "",
     "canonicalPayloadJson": "null",
-    "expectedHex": "0bb662926669852c67a78f0bd5f738bd9f2a82f0f9552da21435892b2c554b5a",
+    "expectVersion": null,
+    "expectedHex": "eff9edef9532e0dd6e15895e599a888ebb56c501538b27a4cd88245f813ba5ff",
     "operation": "",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "",
     "canonicalPayloadJson": "null",
-    "expectedHex": "9c0dff8cec6b2ea2ed0c0074aa056764d1bec51c271b56eeb2312cf4dba83d6a",
+    "expectVersion": null,
+    "expectedHex": "8af66f44d9f7fc416905d653bdbcd133cd3bc6417e0b532d820d4a1236b84597",
     "operation": "x",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "x",
     "canonicalPayloadJson": "null",
-    "expectedHex": "b997f6f08a28b30709c8855da65cc2c4d424b4b00ea9528f0c8fdc222fa28daf",
+    "expectVersion": null,
+    "expectedHex": "91bc6bca155f2e58c303d41cc3c604d4a2e522e978139d072779c4e0191a3f0a",
     "operation": "",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "aaaaaaa",
     "canonicalPayloadJson": "{}",
-    "expectedHex": "46f9c7ab336be2cb8f45d583ca0572b6dfb1b554db6d2df7b9832088e29042d4",
+    "expectVersion": null,
+    "expectedHex": "945426eb4b28c7c301afbe376ba09fa2d8d7262a583c21702856a336e38572c3",
     "operation": "op",
-    "payload": {}
+    "payload": {},
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "aaaaaaaa",
     "canonicalPayloadJson": "{}",
-    "expectedHex": "a3ac05eb9fdcb7a77c6be1d468a46bfb49b1759d3e49a938b98217108a59c6b6",
+    "expectVersion": null,
+    "expectedHex": "c93263e068d0d1e109ba338f3cb16c6e19dce8871681bb0e38f2ed7ee2d2db44",
     "operation": "op",
-    "payload": {}
+    "payload": {},
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "aaaaaaaaa",
     "canonicalPayloadJson": "{}",
-    "expectedHex": "9d89c1d0879574e6ec58232b0423e0ca6b66bb993c3d5c2ef1a3f618ad0375ee",
+    "expectVersion": null,
+    "expectedHex": "8e28d3b2d1d567e170f972e44dde5304e1eb7a08421a17b74124c3e39e378e87",
     "operation": "op",
-    "payload": {}
+    "payload": {},
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "A-MIX",
     "canonicalPayloadJson": "[1,\"two\",null,true,false,3.14]",
-    "expectedHex": "665710e18b950f9eb78636958d6f130d043b0fbf347f40adcbd87215f4ab4198",
+    "expectVersion": null,
+    "expectedHex": "ee942d110fff819fe74cd2622b71b4f26a4db00fc087a20cbb047eacbcc8a18b",
     "operation": "upsert",
     "payload": [
       1,
@@ -663,12 +786,14 @@
       true,
       false,
       3.14
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "A-NESTED-MIX",
     "canonicalPayloadJson": "[[1,2],[\"a\",\"b\"],[null,true],[{\"k\":\"v\"}]]",
-    "expectedHex": "e382c820bf869f7669e5146aa2fcba1f83bb58c310dfe7195e6eed5d40314523",
+    "expectVersion": null,
+    "expectedHex": "aeef0de9da4be149e75deb090debfcf97fd9ea5c2a69a61b975c17c9e87ad318",
     "operation": "upsert",
     "payload": [
       [
@@ -688,12 +813,14 @@
           "k": "v"
         }
       ]
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "A-OBJECTS",
     "canonicalPayloadJson": "[{\"id\":1},{\"id\":2},{\"id\":3}]",
-    "expectedHex": "e8fff0048096d97bf59462bc876cef3a2fe91e8ecfb2225cdc6d991ef0809c4e",
+    "expectVersion": null,
+    "expectedHex": "26abd308ea8901345b1ceca19012754ac7a42b1b27ddc72e2286c3c219928f0f",
     "operation": "upsert",
     "payload": [
       {
@@ -705,12 +832,14 @@
       {
         "id": 3
       }
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "A-REORDER",
     "canonicalPayloadJson": "[{\"a\":1,\"b\":2},{\"a\":1,\"b\":2}]",
-    "expectedHex": "d45e4dcd62ae5a0f24c0a5127ae873593a6fe58560d7f81cc7a8c7f55ae7a270",
+    "expectVersion": null,
+    "expectedHex": "e4b346e06b477734bacf6de8cbea6476a75ed9ffe89696efe075ce869fd00460",
     "operation": "upsert",
     "payload": [
       {
@@ -721,29 +850,35 @@
         "a": 1,
         "b": 2
       }
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NULL-ROOT",
     "canonicalPayloadJson": "null",
-    "expectedHex": "78d44d25003bf15748d0742d60d83d1dd705c5552e549a0fe6c467bde21da6ae",
+    "expectVersion": null,
+    "expectedHex": "aa8085d5dc04d339ab8fca4551d241fb0be200142ebe79106c435216b20653bf",
     "operation": "upsert",
-    "payload": null
+    "payload": null,
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NULL-LEAF",
     "canonicalPayloadJson": "{\"a\":null,\"b\":1}",
-    "expectedHex": "199c7784e80c1e5c49e9f4ad27f7360c75e4833f5482665780d0de09722041b2",
+    "expectVersion": null,
+    "expectedHex": "b522e34bbe85fd5e31c62333527165eb97894007ef67f7b534341a5a01580336",
     "operation": "upsert",
     "payload": {
       "a": null,
       "b": 1
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NULL-DEEP",
     "canonicalPayloadJson": "{\"a\":{\"b\":{\"c\":null}}}",
-    "expectedHex": "8971961075dec2ccdbf5874d4342ff4792e9f1e443112dc4b3ec7ed7b49b1cc0",
+    "expectVersion": null,
+    "expectedHex": "a3866a297a090831e3d81eee706a97e5d85aac2572033fcff15cc56a026bf096",
     "operation": "upsert",
     "payload": {
       "a": {
@@ -751,23 +886,27 @@
           "c": null
         }
       }
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NULL-ARRAY",
     "canonicalPayloadJson": "[null,null,null]",
-    "expectedHex": "23372c6239f82bb418e37e520df98db51594ee72d51b90d10ac2ae44b22213bd",
+    "expectVersion": null,
+    "expectedHex": "52b5dd89c7633e1af8db8d0ee8029d44c4052576c5b822690fa391930bbd0f38",
     "operation": "upsert",
     "payload": [
       null,
       null,
       null
-    ]
+    ],
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "NULL-MIXED",
     "canonicalPayloadJson": "{\"a\":[null,1,null],\"b\":null}",
-    "expectedHex": "1c982044db2c26cccf52074d8dfaccf384ce608d697763a3c99c1b325515c2ed",
+    "expectVersion": null,
+    "expectedHex": "c321794585018182a2cf7e1bc1df86f7e705cf40026b5b6ebe255ec8a3020889",
     "operation": "upsert",
     "payload": {
       "a": [
@@ -776,116 +915,185 @@
         null
       ],
       "b": null
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "ESC-CTRL",
     "canonicalPayloadJson": "{\"s\":\"line1\\nline2\\ttab\\u0001end\"}",
-    "expectedHex": "64c966b7acead4c2fe0c6d2eba0fd3609676083eef077626efc9cac877a0d645",
+    "expectVersion": null,
+    "expectedHex": "8b1d69daa1569c26e5831465133f9e3c72215678c7672aec28b086daa2923493",
     "operation": "upsert",
     "payload": {
       "s": "line1\nline2\ttab\u0001end"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "ESC-BACK",
     "canonicalPayloadJson": "{\"s\":\"a\\\\b\\\"c\"}",
-    "expectedHex": "76a21a51aef5f543c2b48078a3f0cffa7c61c545a81aefa245fc1bdeed48f8f0",
+    "expectVersion": null,
+    "expectedHex": "331ae803c5562b54a86c741b5a49f8cc64bef953465e68c9cae0ebbd83ba4cb7",
     "operation": "upsert",
     "payload": {
       "s": "a\\b\"c"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "ESC-ALL-CTRL",
     "canonicalPayloadJson": "{\"s\":\"\\u0000\\u0001\\u0002\\u001f\"}",
-    "expectedHex": "9c4e670bf5bab19053ead694ed2a4c326084cfa5415a13a9860977bf2e7ba9c7",
+    "expectVersion": null,
+    "expectedHex": "f33e2d5a05cbf93c2351e02d5d22f965c4dcafffe9afed7758404a097fc2701e",
     "operation": "upsert",
     "payload": {
       "s": "\u0000\u0001\u0002\u001f"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "ESC-SLASH",
     "canonicalPayloadJson": "{\"url\":\"https://example.com/path\"}",
-    "expectedHex": "8e11fcd641b11afaf436b1e618ddea435d1556f98332ff4cbb01794657cd2f3f",
+    "expectVersion": null,
+    "expectedHex": "aef623eef49549a42e7b399b7b418cb5569129dd63c29165cec49e2cd5de2f33",
     "operation": "upsert",
     "payload": {
       "url": "https://example.com/path"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "ESC-MIXED",
     "canonicalPayloadJson": "{\"s\":\"tab\\there\\nnewline\\\"quote\\\\back\"}",
-    "expectedHex": "e1a995b5ec81bdbb3e71d9cc1dcbf30f8ec6b6de6be980890f7284cba2e2fa30",
+    "expectVersion": null,
+    "expectedHex": "38f16b3effcff52bdcfcc97b34e9410e7839962bf1f91af1a6aec436b71a49f9",
     "operation": "upsert",
     "payload": {
       "s": "tab\there\nnewline\"quote\\back"
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "B-TRUE",
     "canonicalPayloadJson": "{\"flag\":true}",
-    "expectedHex": "f8968c10ca90f080bcbd22c80fc7edf143eaee2027950451cdcb926b49101cab",
+    "expectVersion": null,
+    "expectedHex": "19cb003a3df03790d0e16774a492198e578bc007b95184fa5082b76ed7e3dcbe",
     "operation": "upsert",
     "payload": {
       "flag": true
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "B-FALSE",
     "canonicalPayloadJson": "{\"flag\":false}",
-    "expectedHex": "d71026bae2aca2b1716d469c516b9ac7d0137648fdc993a6240106d008553bdf",
+    "expectVersion": null,
+    "expectedHex": "5cd41bf5c57e0c02fed03e57480bf56bb617751efbb37e5fb7efb9599b0260e0",
     "operation": "upsert",
     "payload": {
       "flag": false
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "B-ALL",
     "canonicalPayloadJson": "{\"f\":false,\"n\":null,\"t\":true}",
-    "expectedHex": "26b9d55f0d23463cfac83ed292a343242adec184d813010c816e9e3340004d6a",
+    "expectVersion": null,
+    "expectedHex": "1b3b26551eb62d4894d8d437c7d7f908bdd78c422ede1c103373e2065ca45f32",
     "operation": "upsert",
     "payload": {
       "f": false,
       "n": null,
       "t": true
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DIFF-ID-1",
     "canonicalPayloadJson": "{\"x\":1}",
-    "expectedHex": "3bf2179158b925410a55adb6d9e186fe2db570763af17ab20b82077ac894adcf",
+    "expectVersion": null,
+    "expectedHex": "3bacd5dfce2ff3e1b7667e01b2385837bc4173b4432ff2bc44a4c1690fdff00a",
     "operation": "upsert",
     "payload": {
       "x": 1
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DIFF-ID-2",
     "canonicalPayloadJson": "{\"x\":1}",
-    "expectedHex": "1f63a37123301200d04e9c8e08b72122530b61bf4d8a8282c6cbce2906804398",
+    "expectVersion": null,
+    "expectedHex": "643ffc69e552b2969a9d3864af952791c883e00195a9c44d7ce9c2a0fae10b87",
     "operation": "upsert",
     "payload": {
       "x": 1
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DIFF-OP-1",
     "canonicalPayloadJson": "{\"x\":1}",
-    "expectedHex": "54b47311fc020488ca2abcc92dbab72dfb560d26588ac7bd816ee17727353076",
+    "expectVersion": null,
+    "expectedHex": "035ef6a9c0eac6d895e605244b4b10e9b297a7b945f7877fcea9222ca4af9c44",
     "operation": "create",
     "payload": {
       "x": 1
-    }
+    },
+    "targetSystem": "sys_b"
   },
   {
     "canonicalId": "DIFF-OP-2",
     "canonicalPayloadJson": "{\"x\":1}",
-    "expectedHex": "ffac66a79751f563475e9d42ce73b57071f6d060c4563831db88fe67361cc8ca",
+    "expectVersion": null,
+    "expectedHex": "b794d4414db9e2b5ec296fb20e1e1902cab4977a23ef71c2e14f10fc49fe68de",
     "operation": "delete",
     "payload": {
       "x": 1
-    }
+    },
+    "targetSystem": "sys_b"
+  },
+  {
+    "canonicalId": "FLIP",
+    "canonicalPayloadJson": "{\"status\":\"open\"}",
+    "expectVersion": "1",
+    "expectedHex": "682269023899c587abeeb47d36036e0b7084783c08605cf6aa8290fea44ccc0b",
+    "operation": "upsert",
+    "payload": {
+      "status": "open"
+    },
+    "targetSystem": "sys_b"
+  },
+  {
+    "canonicalId": "FLIP",
+    "canonicalPayloadJson": "{\"status\":\"closed\"}",
+    "expectVersion": "2",
+    "expectedHex": "e9d06ec667f9ca9ad2c2a84937f46cf51a637ca6de079f1c28e36d593c61609e",
+    "operation": "upsert",
+    "payload": {
+      "status": "closed"
+    },
+    "targetSystem": "sys_b"
+  },
+  {
+    "canonicalId": "FLIP",
+    "canonicalPayloadJson": "{\"status\":\"open\"}",
+    "expectVersion": "3",
+    "expectedHex": "ea92c6f4d5c6aa9afa8296ad31185e91472e23f5d5e73d436d4b28338951cdd4",
+    "operation": "upsert",
+    "payload": {
+      "status": "open"
+    },
+    "targetSystem": "sys_b"
+  },
+  {
+    "canonicalId": "FLIP",
+    "canonicalPayloadJson": "{\"status\":\"open\"}",
+    "expectVersion": "1",
+    "expectedHex": "c6450a0b6498b5ff6b675eec35ccc47ef66e445e1ad60b68441a4445954163f9",
+    "operation": "upsert",
+    "payload": {
+      "status": "open"
+    },
+    "targetSystem": "sys_a"
   }
 ]

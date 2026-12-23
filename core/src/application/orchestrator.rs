@@ -19,17 +19,19 @@
 //! the push and ancestor update. Use it to let a new adapter run alongside
 //! production for a week and review the changelog it *would* have applied.
 
-use crate::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStore};
-use crate::domain::diff::{Changelog, three_way_diff};
+use crate::ports::ancestor::{AncestorKey, AncestorStore, AncestorStoreError, Pending, SyncState};
+use crate::domain::diff::{Changelog, three_way_diff_split};
 use crate::domain::error::SyncError;
-use crate::ports::escalation::{EscalationItem, EscalationQueue};
+use crate::ports::escalation::{EscalationItem, EscalationKey, EscalationQueue};
 use crate::ports::policy_store::PolicyStore;
 use crate::domain::idempotency::idempotency_key;
 use crate::application::policy::{
     InvariantOutcome, InvariantSet, MergeContext, OwnedBy, PolicyMap, Resolution,
     UnresolvedConflict, resolve,
 };
-use crate::ports::system::SystemPort;
+use crate::domain::compare::compare_json;
+use crate::domain::json_path::{get_at_path, set_at_path};
+use crate::ports::system::{ConditionalWrites, ExternalRef, SystemPort, UpsertPayload};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -58,6 +60,59 @@ pub struct ShadowReport {
     pub would_write: Option<Value>,
 }
 
+/// Construction options.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OrchestratorOptions {
+    /// Allow shared (non-`OwnedBy`) fields on a side without
+    /// [`ConditionalWrites::Strong`]. Such fields are then best effort: a
+    /// concurrent write on that side can be lost.
+    pub allow_best_effort_shared_fields: bool,
+}
+
+/// A shared field targets a side without strong conditional writes, and
+/// [`OrchestratorOptions::allow_best_effort_shared_fields`] is not set.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "field '{path}' uses policy '{policy}', which writes to both sides, but system \
+     '{system}' declares {strength:?} conditional writes; a concurrent write there can \
+     be lost. Use a Strong adapter, make the field OwnedBy, or set \
+     allow_best_effort_shared_fields"
+)]
+pub struct CapabilityError {
+    pub path: String,
+    pub policy: &'static str,
+    pub system: String,
+    pub strength: ConditionalWrites,
+}
+
+/// Refuse the first shared field when a side is not Strong.
+fn check_capabilities(
+    policies: &PolicyMap,
+    sides: [(&str, ConditionalWrites); 2],
+) -> Result<(), CapabilityError> {
+    let Some((path, policy)) = policies.shared_fields().into_iter().next() else {
+        return Ok(());
+    };
+    match sides.into_iter().find(|(_, s)| *s != ConditionalWrites::Strong) {
+        Some((system, strength)) => {
+            Err(CapabilityError { path, policy, system: system.into(), strength })
+        }
+        None => Ok(()),
+    }
+}
+
+/// What a cycle does with a conflict it cannot resolve.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ConflictMode {
+    /// Nothing is committed or pushed for the entity until the conflict is
+    /// resolved.
+    #[default]
+    BlockEntity,
+    /// Clean paths sync. A conflicted path keeps `agreed`, and each side
+    /// keeps its own value there.
+    BlockField,
+}
+
 /// Holds the two sides, the ancestor store, the policy map, and the
 /// escalation queue. A single [`Orchestrator`] runs many cycles over time.
 pub struct Orchestrator<A: SystemPort, B: SystemPort> {
@@ -72,10 +127,45 @@ pub struct Orchestrator<A: SystemPort, B: SystemPort> {
     /// Host-backed policy source. When set, loaded fresh once per cycle
     /// and used in place of `policies` — see [`Orchestrator::with_policy_store`].
     pub policy_store: Option<Arc<dyn PolicyStore>>,
+    /// Default [`ConflictMode::BlockEntity`].
+    pub conflict_mode: ConflictMode,
 }
 
 impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
+    /// Fails when a shared field targets a side without strong conditional
+    /// writes; see [`Orchestrator::with_options`].
     pub fn new(
+        side_a: A,
+        side_b: B,
+        ancestor: Arc<dyn AncestorStore>,
+        policies: PolicyMap,
+        escalation: Arc<dyn EscalationQueue>,
+    ) -> Result<Self, CapabilityError> {
+        Self::with_options(side_a, side_b, ancestor, policies, escalation, OrchestratorOptions::default())
+    }
+
+    /// [`Orchestrator::new`] with options.
+    pub fn with_options(
+        side_a: A,
+        side_b: B,
+        ancestor: Arc<dyn AncestorStore>,
+        policies: PolicyMap,
+        escalation: Arc<dyn EscalationQueue>,
+        options: OrchestratorOptions,
+    ) -> Result<Self, CapabilityError> {
+        if !options.allow_best_effort_shared_fields {
+            check_capabilities(
+                &policies,
+                [
+                    (side_a.system_type(), side_a.capabilities().conditional_writes),
+                    (side_b.system_type(), side_b.capabilities().conditional_writes),
+                ],
+            )?;
+        }
+        Ok(Self::unchecked(side_a, side_b, ancestor, policies, escalation))
+    }
+
+    fn unchecked(
         side_a: A,
         side_b: B,
         ancestor: Arc<dyn AncestorStore>,
@@ -90,6 +180,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             escalation,
             invariants: InvariantSet::default(),
             policy_store: None,
+            conflict_mode: ConflictMode::default(),
         }
     }
 
@@ -109,6 +200,19 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         self
     }
 
+    /// Set what a cycle does with an unresolved conflict.
+    pub fn with_conflict_mode(mut self, mode: ConflictMode) -> Self {
+        self.conflict_mode = mode;
+        self
+    }
+
+    /// Record a reviewer's choice for an escalated path. The next cycle for
+    /// the entity uses `chosen` at that path (in place of its policy),
+    /// writes it to both sides, and removes the item.
+    pub fn resolve_escalation(&self, key: &EscalationKey, chosen: Value) -> Result<(), SyncError> {
+        self.escalation.resolve(key, chosen).map_err(|e| SyncError::transient(e.to_string()))
+    }
+
     /// Construct a one-way orchestrator: `side_a` is the source of truth,
     /// `side_b` mirrors it. Target-side edits revert on the next cycle
     /// (Synology's "download only" semantics, expressed as an
@@ -124,96 +228,234 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
     ) -> Self {
         let source_name = side_a.system_type().to_string();
         let policies = PolicyMap::new().with_default(Box::new(OwnedBy::new(source_name)));
-        Self::new(side_a, side_b, ancestor, policies, escalation)
+        // Only OwnedBy: nothing to check.
+        Self::unchecked(side_a, side_b, ancestor, policies, escalation)
     }
 
     /// Execute one full cycle. `now_ms` is the wall-clock timestamp
-    /// stamped onto the ancestor on success; tests pass a fixed value.
+    /// stamped onto the sync state; tests pass a fixed value.
+    ///
+    /// Each step names the action it implements in `spec/tla/SyncCycle.tla`.
     pub async fn run_cycle_at(
         &self,
         entity_type: &str,
         canonical_id: &str,
         now_ms: u64,
     ) -> Result<CycleOutcome, SyncError> {
-        let prepared = self.prepare(entity_type, canonical_id).await?;
+        let key = AncestorKey::new(entity_type, canonical_id);
 
-        if prepared.changelog.is_empty() {
+        // TLA+: ReadState. The state is read BEFORE either side; reading it
+        // last lets a concurrent commit slip in (spec: SyncCycle_StateLast).
+        let stored = self.ancestor.get(&key).map_err(store_err)?;
+
+        // TLA+: ReadA / ReadB
+        let views = self.read_sides(entity_type, canonical_id).await?;
+
+        // Bootstrap: no state yet means A's current view is the baseline,
+        // so the first cycle propagates A -> B.
+        let mut state = stored
+            .clone()
+            .unwrap_or_else(|| SyncState::new(views.a.clone(), now_ms));
+
+        // TLA+: EchoCheck
+        self.echo_checks(entity_type, canonical_id, &views, &mut state).await?;
+
+        // Split diff + resolve.
+        let changelog = three_way_diff_split(
+            &state.agreed, &state.base_a, &views.a, &state.base_b, &views.b,
+        );
+        let (merged, blocked, chosen) = if changelog.is_empty() {
+            (state.agreed.clone(), Vec::new(), Vec::new())
+        } else {
+            match self.decide(entity_type, canonical_id, &state.agreed, &changelog, now_ms)? {
+                Decision::Merged { value, blocked, chosen } => (value, blocked, chosen),
+                Decision::Escalated(conflicts) => return Ok(CycleOutcome::Escalated { conflicts }),
+            }
+        };
+        // BlockField: at a blocked path each side keeps its own
+        // value (it is not pushed), and its base keeps the old value there,
+        // so the next cycle sees the same conflict again.
+        let target_a = keep_blocked(&merged, &views.a, &blocked);
+        let target_b = keep_blocked(&merged, &views.b, &blocked);
+        let base_a = keep_blocked(&views.a, &state.base_a, &blocked);
+        let base_b = keep_blocked(&views.b, &state.base_b, &blocked);
+
+        // TLA+: CommitDecision. Bases become what we
+        // read; every side that does not hold the decision gets a pending
+        // write. A side holds it when it equals the decision, or when it is
+        // unchanged, the decision is unchanged and it already held `agreed`
+        // in its own (possibly reformatted) form.
+        let holds = |view: &Value, target: &Value, base: &Value, held: bool| {
+            same(view, target) || (same(&merged, &state.agreed) && same(view, base) && held)
+        };
+        let holds_a = holds(&views.a, &target_a, &state.base_a, state.holds_agreed_a);
+        let holds_b = holds(&views.b, &target_b, &state.base_b, state.holds_agreed_b);
+        let mut next = state.clone();
+        next.holds_agreed_a = holds_a;
+        next.holds_agreed_b = holds_b;
+        next.agreed = merged.clone();
+        next.base_a = base_a;
+        next.base_b = base_b;
+        next.version_a = views.ref_a.version.clone();
+        next.version_b = views.ref_b.version.clone();
+        let push_a =
+            (!holds_a).then(|| new_pending(&self.side_a, canonical_id, &target_a, &views.ref_a));
+        let push_b =
+            (!holds_b).then(|| new_pending(&self.side_b, canonical_id, &target_b, &views.ref_b));
+        next.pending_a.extend(push_a.clone());
+        next.pending_b.extend(push_b.clone());
+
+        let unchanged = match &stored {
+            Some(old) => same_content(old, &next),
+            // Nothing stored and nothing to do: keep the old "no writes" rule.
+            None => changelog.is_empty() && next.is_settled(),
+        };
+        if unchanged {
             return Ok(CycleOutcome::NoOp);
         }
-
-        let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
-        let loaded = self.load_policy_override(entity_type)?;
-        let resolution = resolve(
-            &prepared.changelog,
-            loaded.as_ref().unwrap_or(&self.policies),
-            &ctx,
-        );
-
-        if !resolution.is_clean() {
-            self.enqueue_escalation(
-                entity_type,
-                canonical_id,
-                resolution.conflicts.clone(),
-                now_ms,
-            )?;
-            return Ok(CycleOutcome::Escalated {
-                conflicts: resolution.conflicts,
-            });
+        let expected_seq = stored.as_ref().map(|s| s.seq);
+        next.seq = expected_seq.map_or(0, |s| s) + 1;
+        next.updated_at_ms = now_ms;
+        // Compare-and-swap: if another cycle committed since
+        // ReadState, this one lost; it pushes nothing and reports StaleWrite.
+        self.ancestor
+            .compare_and_put(key.clone(), expected_seq, next.clone())
+            .map_err(store_err)?;
+        // The reviewer's choices are now in `agreed`: their items are done.
+        for path in chosen {
+            let done = EscalationKey {
+                entity_type: entity_type.into(),
+                canonical_id: canonical_id.into(),
+                path,
+            };
+            self.escalation.remove(&done).map_err(|e| SyncError::transient(e.to_string()))?;
         }
 
-        let candidate = apply_resolution(&prepared.ancestor_view, &resolution);
+        // TLA+: PushA / PushB. Both sides are attempted;
+        // a failed side keeps its pending write for the next cycle.
+        let mut pushed_to = Vec::new();
+        // (side, pending, the value the side saved)
+        let mut confirmed: Vec<(Side, Pending, Value)> = Vec::new();
+        let mut first_err = None;
+        for (side, pending) in [(Side::A, push_a), (Side::B, push_b)] {
+            let Some(pending) = pending else { continue };
+            let result = match side {
+                Side::A => push(&self.side_a, entity_type, canonical_id, &views.a, &pending).await,
+                Side::B => push(&self.side_b, entity_type, canonical_id, &views.b, &pending).await,
+            };
+            match result {
+                Ok(saved) => {
+                    pushed_to.push(self.system_type(side).to_string());
+                    confirmed.push((side, pending, saved));
+                }
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+
+        // TLA+: Confirm: base_x = the value the side
+        // saved, clear pending_x, compare-and-swap on our own
+        // commit. Skipped if another
+        // cycle wrote meanwhile; the next cycle's echo check then confirms
+        // via the idempotency key.
+        if !confirmed.is_empty() {
+            let mut done = next.clone();
+            for (side, pending, saved) in confirmed {
+                let (base, held, list) = match side {
+                    Side::A => (&mut done.base_a, &mut done.holds_agreed_a, &mut done.pending_a),
+                    Side::B => (&mut done.base_b, &mut done.holds_agreed_b, &mut done.pending_b),
+                };
+                *base = keep_blocked(&saved, base, &blocked);
+                *held = true;
+                list.retain(|p| p.idempotency_key != pending.idempotency_key);
+            }
+            done.seq += 1;
+            match self.ancestor.compare_and_put(key, Some(next.seq), done) {
+                Ok(()) | Err(AncestorStoreError::Conflict { .. }) => {}
+                Err(e) => return Err(store_err(e)),
+            }
+        }
+
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(CycleOutcome::Synced { pushed_to }),
+        }
+    }
+
+    async fn echo_checks(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        views: &SideViews,
+        state: &mut SyncState,
+    ) -> Result<(), SyncError> {
+        let agreed = state.agreed.clone();
+        echo_check(&self.side_a, entity_type, canonical_id, &views.a, &views.ref_a, &agreed,
+                   &mut state.base_a, &mut state.holds_agreed_a, &mut state.pending_a).await?;
+        echo_check(&self.side_b, entity_type, canonical_id, &views.b, &views.ref_b, &agreed,
+                   &mut state.base_b, &mut state.holds_agreed_b, &mut state.pending_b).await
+    }
+
+    fn system_type(&self, side: Side) -> &str {
+        match side {
+            Side::A => self.side_a.system_type(),
+            Side::B => self.side_b.system_type(),
+        }
+    }
+
+    /// Resolve a non-empty changelog against `agreed`, apply Tier-2
+    /// invariants, and escalate on any conflict.
+    fn decide(
+        &self,
+        entity_type: &str,
+        canonical_id: &str,
+        agreed: &Value,
+        changelog: &Changelog,
+        now_ms: u64,
+    ) -> Result<Decision, SyncError> {
+        let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
+        let loaded = self.load_policy_override(entity_type)?;
+        let mut resolution = resolve(changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
+
+        // A reviewer's choice replaces the policy for its path.
+        let chosen: Vec<(String, Value)> = self
+            .escalation
+            .open_for(entity_type, canonical_id)
+            .map_err(|e| SyncError::transient(e.to_string()))?
+            .into_iter()
+            .filter_map(|i| i.resolution.map(|v| (i.conflict.path, v)))
+            .collect();
+        let is_chosen = |path: &str| chosen.iter().any(|(p, _)| p == path);
+        resolution.conflicts.retain(|c| !is_chosen(&c.path));
+        resolution.resolved.retain(|(p, _)| !is_chosen(p));
+        resolution.resolved.extend(chosen.iter().cloned());
+        let chosen: Vec<String> = chosen.into_iter().map(|(p, _)| p).collect();
+
+        if !resolution.is_clean() {
+            self.enqueue_escalation(entity_type, canonical_id, resolution.conflicts.clone(), now_ms)?;
+            if self.conflict_mode == ConflictMode::BlockEntity {
+                return Ok(Decision::Escalated(resolution.conflicts));
+            }
+        }
+        // BlockField: conflicted paths are not in `resolved`, so they keep
+        // `agreed`.
+        let blocked: Vec<String> = resolution.conflicts.iter().map(|c| c.path.clone()).collect();
+
+        let candidate = apply_resolution(agreed, &resolution);
 
         // Tier-2: post-merge invariants. A Transform rewrites the value;
         // a Reject blocks the cycle — the Tier-1 result was structurally
         // valid but violated a rule about entity state.
-        let merged = match self.invariants.apply(&prepared.ancestor_view, &candidate) {
-            InvariantOutcome::Pass => candidate,
-            InvariantOutcome::Transform(v) => v,
+        match self.invariants.apply(agreed, &candidate) {
+            InvariantOutcome::Pass => Ok(Decision::Merged { value: candidate, blocked, chosen }),
+            InvariantOutcome::Transform(v) => Ok(Decision::Merged { value: v, blocked, chosen }),
             InvariantOutcome::Reject { reason } => {
-                let conflicts =
-                    vec![invariant_conflict(reason, &prepared.ancestor_view, &candidate)];
+                let conflicts = vec![invariant_conflict(reason, agreed, &candidate)];
                 self.enqueue_escalation(entity_type, canonical_id, conflicts.clone(), now_ms)?;
-                return Ok(CycleOutcome::Escalated { conflicts });
+                Ok(Decision::Escalated(conflicts))
             }
-        };
-
-        // Push stale sides. Deterministic A-then-B order keeps logs sane;
-        // a mid-sequence failure leaves the ancestor untouched so the next
-        // cycle re-derives everything.
-        let mut pushed_to = Vec::new();
-        if merged != prepared.view_a {
-            self.push_to(
-                &self.side_a,
-                entity_type,
-                canonical_id,
-                &merged,
-                &prepared.fresh_ref_a,
-            )
-            .await?;
-            pushed_to.push(self.side_a.system_type().to_string());
         }
-        if merged != prepared.view_b {
-            self.push_to(
-                &self.side_b,
-                entity_type,
-                canonical_id,
-                &merged,
-                &prepared.fresh_ref_b,
-            )
-            .await?;
-            pushed_to.push(self.side_b.system_type().to_string());
-        }
-
-        // Commit the new ancestor LAST. Every earlier step retries
-        // idempotently; this one must not happen until both sides confirmed.
-        self.ancestor
-            .put(
-                AncestorKey::new(entity_type, canonical_id),
-                AncestorEntry::new(merged, now_ms),
-            )
-            .map_err(|e| SyncError::transient(e.to_string()))?;
-
-        Ok(CycleOutcome::Synced { pushed_to })
     }
 
     /// Fresh policy map from `policy_store` for this cycle, or `None` if
@@ -238,33 +480,12 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         conflicts: Vec<UnresolvedConflict>,
         now_ms: u64,
     ) -> Result<(), SyncError> {
-        self.escalation
-            .push(EscalationItem {
-                entity_type: entity_type.into(),
-                canonical_id: canonical_id.into(),
-                conflicts,
-                created_at_ms: now_ms,
-            })
-            .map_err(|e| SyncError::transient(e.to_string()))
-    }
-
-    async fn push_to<P: SystemPort>(
-        &self,
-        side: &P,
-        entity_type: &str,
-        canonical_id: &str,
-        merged: &Value,
-        fresh_ref: &crate::ports::system::ExternalRef,
-    ) -> Result<(), SyncError> {
-        let ik = idempotency_key(canonical_id, "upsert", merged);
-        side.upsert(
-            entity_type,
-            canonical_id,
-            merged,
-            fresh_ref.version.as_deref(),
-            &ik,
-        )
-        .await?;
+        // One item per path; the same conflict seen again is not added twice.
+        for conflict in conflicts {
+            self.escalation
+                .upsert(EscalationItem::new(entity_type, canonical_id, conflict, now_ms))
+                .map_err(|e| SyncError::transient(e.to_string()))?;
+        }
         Ok(())
     }
 
@@ -274,11 +495,18 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         entity_type: &str,
         canonical_id: &str,
     ) -> Result<ShadowReport, SyncError> {
-        let prepared = self.prepare(entity_type, canonical_id).await?;
+        let key = AncestorKey::new(entity_type, canonical_id);
+        let stored = self.ancestor.get(&key).map_err(store_err)?;
+        let views = self.read_sides(entity_type, canonical_id).await?;
+        let mut state = stored.unwrap_or_else(|| SyncState::new(views.a.clone(), 0));
+        self.echo_checks(entity_type, canonical_id, &views, &mut state).await?;
+        let changelog = three_way_diff_split(
+            &state.agreed, &state.base_a, &views.a, &state.base_b, &views.b,
+        );
 
-        if prepared.changelog.is_empty() {
+        if changelog.is_empty() {
             return Ok(ShadowReport {
-                changelog: prepared.changelog,
+                changelog,
                 resolution: Resolution::default(),
                 would_write: None,
             });
@@ -286,30 +514,26 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
 
         let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
         let loaded = self.load_policy_override(entity_type)?;
-        let resolution = resolve(
-            &prepared.changelog,
-            loaded.as_ref().unwrap_or(&self.policies),
-            &ctx,
-        );
+        let resolution = resolve(&changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
 
         let would_write = if resolution.is_clean() {
-            Some(apply_resolution(&prepared.ancestor_view, &resolution))
+            Some(apply_resolution(&state.agreed, &resolution))
         } else {
             None
         };
 
         Ok(ShadowReport {
-            changelog: prepared.changelog,
+            changelog,
             resolution,
             would_write,
         })
     }
 
-    async fn prepare(
+    async fn read_sides(
         &self,
         entity_type: &str,
         canonical_id: &str,
-    ) -> Result<PreparedCycle, SyncError> {
+    ) -> Result<SideViews, SyncError> {
         let ref_a = self
             .side_a
             .find_by_canonical_id(entity_type, canonical_id)
@@ -331,29 +555,169 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
                 ))
             })?;
 
-        let (view_a, fresh_ref_a) = self.side_a.fetch(entity_type, &ref_a).await?;
-        let (view_b, fresh_ref_b) = self.side_b.fetch(entity_type, &ref_b).await?;
-
-        // Bootstrap (App.md § 05 row iii): missing ancestor treats A's
-        // current view as the baseline so the first cycle propagates A→B.
-        let ancestor_view = self
-            .ancestor
-            .get(&AncestorKey::new(entity_type, canonical_id))
-            .map_err(|e| SyncError::transient(e.to_string()))?
-            .map(|e| e.canonical)
-            .unwrap_or_else(|| view_a.clone());
-
-        let changelog = three_way_diff(&ancestor_view, &view_a, &view_b);
-
-        Ok(PreparedCycle {
-            view_a,
-            view_b,
-            fresh_ref_a,
-            fresh_ref_b,
-            ancestor_view,
-            changelog,
-        })
+        let (a, ref_a) = self.side_a.fetch(entity_type, &ref_a).await?;
+        let (b, ref_b) = self.side_b.fetch(entity_type, &ref_b).await?;
+        Ok(SideViews { a, b, ref_a, ref_b })
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Side {
+    A,
+    B,
+}
+
+enum Decision {
+    /// `blocked`: conflicted paths left at `agreed` (BlockField).
+    /// `chosen`: paths set from a reviewer's choice.
+    Merged { value: Value, blocked: Vec<String>, chosen: Vec<String> },
+    Escalated(Vec<UnresolvedConflict>),
+}
+
+/// `into` with the value of `from` at each blocked path.
+fn keep_blocked(into: &Value, from: &Value, blocked: &[String]) -> Value {
+    let mut out = into.clone();
+    for path in blocked {
+        set_at_path(&mut out, path, get_at_path(from, path));
+    }
+    out
+}
+
+struct SideViews {
+    a: Value,
+    b: Value,
+    ref_a: ExternalRef,
+    ref_b: ExternalRef,
+}
+
+/// A lost compare-and-swap means another actor moved first: StaleWrite
+/// (restart the cycle). Anything else is a transient backend failure.
+fn store_err(e: AncestorStoreError) -> SyncError {
+    match e {
+        AncestorStoreError::Conflict { .. } => SyncError::stale("sync_state", None, e.to_string()),
+        AncestorStoreError::Backend(_)
+        | AncestorStoreError::LeaseLost(_)
+        | AncestorStoreError::Unsupported(_) => SyncError::transient(e.to_string()),
+    }
+}
+
+/// "This cycle changes nothing": same decision, bases and pending writes.
+/// Recorded versions alone do not justify a write.
+pub(crate) fn same_content(old: &SyncState, new: &SyncState) -> bool {
+    old.agreed == new.agreed
+        && old.base_a == new.base_a
+        && old.base_b == new.base_b
+        && old.pending_a == new.pending_a
+        && old.pending_b == new.pending_b
+        && old.holds_agreed_a == new.holds_agreed_a
+        && old.holds_agreed_b == new.holds_agreed_b
+}
+
+/// The write a side needs: the full merged value, asserting the version just read.
+pub(crate) fn new_pending<P: SystemPort + ?Sized>(
+    side: &P,
+    canonical_id: &str,
+    merged: &Value,
+    fresh: &ExternalRef,
+) -> Pending {
+    let expect_version = fresh.version.clone();
+    Pending {
+        value: merged.clone(),
+        idempotency_key: idempotency_key(
+            canonical_id,
+            side.system_type(),
+            "upsert",
+            expect_version.as_deref(),
+            merged,
+        ),
+        expect_version,
+    }
+}
+
+/// Equality as the diff sees it (`compare_json`: `5` equals `5.0`), so a
+/// side the diff considers unchanged is not pushed again.
+pub(crate) fn same(x: &Value, y: &Value) -> bool {
+    compare_json(x, y).is_empty()
+}
+
+/// Push a pending write. Sends only the paths where the side (as read,
+/// `view`) differs from the decision, unless the side wants
+/// whole documents. Returns the value the side saved: the confirmed value
+/// when the side reports it, else `normalize` of the decision.
+async fn push<P: SystemPort>(
+    side: &P,
+    entity_type: &str,
+    canonical_id: &str,
+    view: &Value,
+    pending: &Pending,
+) -> Result<Value, SyncError> {
+    let payload = payload_for(side, view, &pending.value);
+    let out = side
+        .upsert(
+            entity_type,
+            canonical_id,
+            &payload,
+            pending.expect_version.as_deref(),
+            &pending.idempotency_key,
+        )
+        .await?;
+    Ok(out.confirmed.unwrap_or_else(|| side.normalize(&pending.value)))
+}
+
+/// What to send a side: only the paths where it (as read)
+/// differs from `value`, unless it wants whole documents. A root-level
+/// difference (a side that is not an object) has no path to patch; send
+/// the whole document.
+pub(crate) fn payload_for<P: SystemPort + ?Sized>(side: &P, view: &Value, value: &Value) -> UpsertPayload {
+    let changes: Vec<(String, Value)> =
+        compare_json(view, value).into_iter().map(|(path, (_, new))| (path, new)).collect();
+    if side.wants_full_document() || changes.iter().any(|(p, _)| p.is_empty()) {
+        UpsertPayload::Full(value.clone())
+    } else {
+        UpsertPayload::Patch(changes)
+    }
+}
+
+/// The echo check, as model-checked in `spec/tla/SyncCycle.tla`.
+///
+/// For each pending write to this side:
+/// - the side reports the key applied (or, when it cannot tell, the side
+///   now equals the pushed value as the side would save it): the write
+///   landed, so the base moves to that saved value;
+/// - it did not land and the side's version still equals the version the
+///   write asserted: it may still land, keep it;
+/// - otherwise it can never land: drop it.
+pub(crate) async fn echo_check<P: SystemPort + ?Sized>(
+    side: &P,
+    entity_type: &str,
+    canonical_id: &str,
+    view: &Value,
+    fresh: &ExternalRef,
+    agreed: &Value,
+    base: &mut Value,
+    holds_agreed: &mut bool,
+    pending: &mut Vec<Pending>,
+) -> Result<(), SyncError> {
+    let mut kept = Vec::new();
+    for p in pending.drain(..) {
+        let saved = side.normalize(&p.value);
+        let landed = match side
+            .was_applied(entity_type, canonical_id, &p.idempotency_key)
+            .await?
+        {
+            Some(applied) => applied,
+            // Best effort (see SystemPort::was_applied).
+            None => same(view, &saved),
+        };
+        if landed {
+            *holds_agreed = same(&p.value, agreed);
+            *base = saved;
+        } else if fresh.version.is_some() && fresh.version == p.expect_version {
+            kept.push(p);
+        }
+    }
+    *pending = kept;
+    Ok(())
 }
 
 /// Wall-clock helper for tests that don't care about determinism. Real
@@ -365,14 +729,6 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-struct PreparedCycle {
-    view_a: Value,
-    view_b: Value,
-    fresh_ref_a: crate::ports::system::ExternalRef,
-    fresh_ref_b: crate::ports::system::ExternalRef,
-    ancestor_view: Value,
-    changelog: Changelog,
-}
 
 /// Start from the ancestor and overlay every `(path, value)` resolved by the
 /// policies. Paths are dotted object keys (matching the three-way diff's
@@ -402,6 +758,8 @@ fn invariant_conflict(
             new_from_a: Some(candidate.clone()),
             new_from_b: None,
             source: crate::domain::diff::ChangeSource::Both,
+            base_from_a: None,
+            base_from_b: None,
         },
     }
 }
@@ -454,10 +812,7 @@ mod tests {
     // Minimal stubs (never invoked) so an Orchestrator can be constructed
     // without depending on the adapters layer.
 
-    use crate::ports::ancestor::{AncestorEntry, AncestorKey, AncestorStoreError};
-    use crate::ports::escalation::{EscalationError, EscalationItem};
     use crate::ports::policy_store::PolicyStoreError;
-    use crate::ports::system::ExternalRef;
 
     struct StubSystem;
     #[async_trait::async_trait]
@@ -483,31 +838,26 @@ mod tests {
             &self,
             _entity_type: &str,
             _canonical_id: &str,
-            _canonical: &Value,
+            _canonical: &crate::ports::system::UpsertPayload,
             _expect_version: Option<&str>,
             _idempotency_key: &[u8; 32],
-        ) -> Result<ExternalRef, SyncError> {
+        ) -> Result<crate::ports::system::UpsertOutcome, SyncError> {
             unimplemented!("not exercised by load_policy_override tests")
         }
     }
 
     struct StubAncestor;
     impl AncestorStore for StubAncestor {
-        fn get(&self, _key: &AncestorKey) -> Result<Option<AncestorEntry>, AncestorStoreError> {
+        fn get(&self, _key: &AncestorKey) -> Result<Option<SyncState>, AncestorStoreError> {
             unimplemented!()
         }
-        fn put(&self, _key: AncestorKey, _entry: AncestorEntry) -> Result<(), AncestorStoreError> {
+        fn compare_and_put(
+            &self,
+            _key: AncestorKey,
+            _expected_seq: Option<u64>,
+            _entry: SyncState,
+        ) -> Result<(), AncestorStoreError> {
             unimplemented!()
-        }
-    }
-
-    struct StubEscalation;
-    impl EscalationQueue for StubEscalation {
-        fn push(&self, _item: EscalationItem) -> Result<(), EscalationError> {
-            unimplemented!()
-        }
-        fn len(&self) -> usize {
-            0
         }
     }
 
@@ -524,8 +874,8 @@ mod tests {
             StubSystem,
             Arc::new(StubAncestor),
             PolicyMap::new(),
-            Arc::new(StubEscalation),
-        )
+            Arc::new(crate::adapters::in_memory_escalation::InMemoryEscalationQueue::new()),
+        ).unwrap()
     }
 
     #[test]

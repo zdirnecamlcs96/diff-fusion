@@ -16,8 +16,11 @@
  *
  * Every {@link SystemPort.upsert} takes an `expectVersion`. If the external
  * system moved since the orchestrator last fetched, the adapter throws a
- * {@link SyncError} with `kind: "StaleWrite"` and the cycle restarts. Adapters
- * against systems without native OCC fake it with a read-before-write check.
+ * {@link SyncError} with `kind: "StaleWrite"` and the cycle restarts. Only a
+ * check the system makes atomically with the write is safe (`"Strong"`). A
+ * read-before-write check in the adapter is best effort (`"Weak"`): another
+ * writer can land between the read and the write. Declare what the system
+ * really does in `SystemPort.capabilities`.
  *
  * # Idempotency
  *
@@ -27,6 +30,7 @@
  * when not.
  */
 
+import { setAtPath } from "../domain/jsonPath.js";
 import type { JsonValue } from "../domain/types.js";
 
 /**
@@ -49,6 +53,53 @@ export class ExternalRef {
 }
 
 /**
+ * What `SystemPort.upsert` writes. Mirrors Rust `UpsertPayload`.
+ * - `Full`: the whole canonical document; sent only to adapters that declare
+ *   `wantsFullDocument()`.
+ * - `Patch`: only the dotted paths where the side differs from the decision.
+ *   Fields not named are left alone, so a concurrent edit to them survives
+ *   even without conditional writes.
+ */
+export type UpsertPayload =
+  | { kind: "Full"; value: JsonValue }
+  | { kind: "Patch"; changes: Array<[path: string, value: JsonValue]> };
+
+/** The document after applying `payload` onto `current` (`Full` replaces it). */
+export function applyUpsertPayload(payload: UpsertPayload, current: JsonValue): JsonValue {
+  if (payload.kind === "Full") return payload.value;
+  const out = structuredClone(current);
+  for (const [path, value] of payload.changes) setAtPath(out, path, value);
+  return out;
+}
+
+/**
+ * How a system enforces `expectVersion` on writes. Mirrors Rust
+ * `ConditionalWrites`.
+ * - `Strong`: the system rejects a stale version atomically with the write.
+ * - `Weak`: the adapter reads the version, then writes: best effort.
+ * - `None`: `expectVersion` is ignored.
+ */
+export type ConditionalWrites = "Strong" | "Weak" | "None";
+
+/** What a system supports. See `SystemPort.capabilities`. */
+export interface Capabilities {
+  readonly conditionalWrites: ConditionalWrites;
+}
+
+/** Result of `SystemPort.upsert`. Mirrors Rust `UpsertOutcome`. */
+export interface UpsertOutcome {
+  /** The ref after the write, with the post-write version. */
+  readonly extRef: ExternalRef;
+  /**
+   * The record as saved, in canonical form, when the system returns it.
+   * Systems reformat values (trim, round); the orchestrator stores this as
+   * the side's base so the reformatting is not seen as a user edit. Omitted:
+   * the orchestrator uses `normalize` of the sent value instead.
+   */
+  readonly confirmed?: JsonValue;
+}
+
+/**
  * The adapter interface.
  *
  * Methods throw {@link SyncError} (from `domain/error.ts`) on adapter/IO
@@ -64,7 +115,10 @@ export interface SystemPort {
   systemType(): string;
 
   /** Fetch the current canonical view for the given external ref. */
-  fetch(entityType: string, ext: ExternalRef): Promise<{
+  fetch(
+    entityType: string,
+    ext: ExternalRef,
+  ): Promise<{
     canonical: JsonValue;
     ref: ExternalRef;
   }>;
@@ -77,14 +131,12 @@ export interface SystemPort {
    * adapter can't tell whether the entity already exists externally, it
    * creates a second record.
    */
-  findByCanonicalId(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<ExternalRef | undefined>;
+  findByCanonicalId(entityType: string, canonicalId: string): Promise<ExternalRef | undefined>;
 
   /**
    * Upsert canonical state. Resolves to the new {@link ExternalRef} (with the
-   * post-write version). The `idempotencyKey` is supplied by the orchestrator
+   * post-write version) and, when the system reports it, the saved record in
+   * canonical form ({@link UpsertOutcome.confirmed}). The `idempotencyKey` is supplied by the orchestrator
    * via `idempotencyKey()` from `domain/idempotency.ts`.
    *
    * `expectVersion` is the orchestrator's assertion about the version it last
@@ -97,8 +149,44 @@ export interface SystemPort {
   upsert(
     entityType: string,
     canonicalId: string,
-    canonical: JsonValue,
+    payload: UpsertPayload,
     expectVersion: string | undefined,
     idempotencyKey: Uint8Array,
-  ): Promise<ExternalRef>;
+  ): Promise<UpsertOutcome>;
+
+  /**
+   * What this system supports. Omitted: no conditional writes. The
+   * orchestrator refuses a shared (non-`OwnedBy`) field unless both sides
+   * are `"Strong"`.
+   */
+  capabilities?(): Capabilities;
+
+  /**
+   * True when this system can only write whole documents; the orchestrator
+   * then sends a `Full` payload. Omitted: patches.
+   */
+  wantsFullDocument?(): boolean;
+
+  /**
+   * The canonical value this system would save for `value`.
+   * Used when `upsert` returns no `confirmed` value. Omitted: identity.
+   */
+  normalize?(value: JsonValue): JsonValue;
+
+  /**
+   * Whether an earlier upsert carrying `idempotencyKey` was applied.
+   *
+   * The orchestrator calls this for writes whose outcome it does not know
+   * (a failed push, a lost response). `true` / `false` is an exact answer.
+   * Omit the method, or resolve to `undefined`, when the system cannot
+   * tell; the orchestrator then falls back to comparing the side's current
+   * value with the pushed value, which is **best effort**: a user edit that
+   * happens to equal the pushed value is mistaken for the write (see
+   * `spec/tla/README.md`, `SyncCycle_EchoValue`).
+   */
+  wasApplied?(
+    entityType: string,
+    canonicalId: string,
+    idempotencyKey: Uint8Array,
+  ): Promise<boolean | undefined>;
 }

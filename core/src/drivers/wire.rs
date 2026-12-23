@@ -42,6 +42,20 @@ struct WireFieldChange {
     )]
     new_from_b: Option<Option<Value>>,
     source: ChangeSource,
+    // A's base where it differs from `old_value`. Absent =
+    // equals `old_value`; present (possibly `null`) = that base value.
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    base_from_a: Option<Option<Value>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    base_from_b: Option<Option<Value>>,
 }
 
 fn double_option<'de, D>(d: D) -> Result<Option<Option<Value>>, D::Error>
@@ -75,6 +89,8 @@ impl From<FieldChange> for WireFieldChange {
             new_from_a: c.new_from_a.map(Some),
             new_from_b: c.new_from_b.map(Some),
             source: c.source,
+            base_from_a: c.base_from_a.map(Some),
+            base_from_b: c.base_from_b.map(Some),
         }
     }
 }
@@ -97,6 +113,8 @@ impl From<WireFieldChange> for FieldChange {
             new_from_a: unwrap_presence(w.new_from_a),
             new_from_b: unwrap_presence(w.new_from_b),
             source: w.source,
+            base_from_a: unwrap_presence(w.base_from_a),
+            base_from_b: unwrap_presence(w.base_from_b),
         }
     }
 }
@@ -111,6 +129,25 @@ impl From<Changelog> for WireChangelog {
 
 pub fn three_way_diff_impl(anc: &str, a: &str, b: &str) -> Result<String, String> {
     let log = diff3(&parse("ancestor", anc)?, &parse("a", a)?, &parse("b", b)?);
+    let wire: WireChangelog = log.into();
+    serde_json::to_string(&wire).map_err(|e| e.to_string())
+}
+
+/// Split diff: each side is diffed against its own base.
+pub fn three_way_diff_split_impl(
+    agreed: &str,
+    base_a: &str,
+    a: &str,
+    base_b: &str,
+    b: &str,
+) -> Result<String, String> {
+    let log = crate::domain::diff::three_way_diff_split(
+        &parse("agreed", agreed)?,
+        &parse("base_a", base_a)?,
+        &parse("a", a)?,
+        &parse("base_b", base_b)?,
+        &parse("b", b)?,
+    );
     let wire: WireChangelog = log.into();
     serde_json::to_string(&wire).map_err(|e| e.to_string())
 }
@@ -226,6 +263,150 @@ pub fn merge_batch_impl(changelog: &str, policy_doc: &str, ctx: &str) -> Result<
     Ok(out.to_string())
 }
 
+/// One record of [`decide_batch_impl`]'s input array.
+#[derive(serde::Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub struct WireDecideInput {
+    canonical_id: String,
+    agreed: Value,
+    base_a: Value,
+    a: Value,
+    base_b: Value,
+    b: Value,
+}
+
+impl WireDecideInput {
+    /// Moves the documents out of a well-formed record. `from_value` alone
+    /// would copy them, which cost about 30% of a `decide_batch` call.
+    fn from_raw(mut raw: Value) -> Result<Self, serde_json::Error> {
+        const DOCS: [&str; 5] = ["agreed", "base_a", "a", "base_b", "b"];
+        if let Some(m) = raw.as_object_mut()
+            && DOCS.iter().all(|k| m.contains_key(*k))
+            && let Some(canonical_id) = m.get("canonical_id").and_then(Value::as_str).map(str::to_string)
+        {
+            let [agreed, base_a, a, base_b, b] = DOCS.map(|k| m.remove(k).expect("checked above"));
+            return Ok(Self { canonical_id, agreed, base_a, a, base_b, b });
+        }
+        // Malformed: let serde name the problem.
+        serde_json::from_value(raw)
+    }
+}
+
+/// A path and its value.
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub struct WirePathValue {
+    path: String,
+    value: Value,
+}
+
+/// One record of [`decide_batch_impl`]'s output array. On a
+/// per-record input error only `canonical_id` (when readable) and `error`
+/// are set.
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub struct WireDecideOutput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "String"))]
+    canonical_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "WireChangelog"))]
+    changelog: Option<WireChangelog>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<WirePathValue>"))]
+    resolved: Option<Vec<WirePathValue>>,
+    // Same shape as `resolve`'s conflicts: {path, class, reason, change}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<Value>"))]
+    conflicts: Option<Vec<Value>>,
+    // New agreed value; absent when a conflict is unresolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Value"))]
+    agreed_new: Option<Value>,
+    // Paths where A must change to match `agreed_new`; absent = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<WirePathValue>"))]
+    push_a: Option<Vec<WirePathValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Vec<WirePathValue>"))]
+    push_b: Option<Vec<WirePathValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "String"))]
+    error: Option<String>,
+}
+
+#[cfg(feature = "schema-gen")]
+pub fn decide_batch_schemas() -> (schemars::schema::RootSchema, schemars::schema::RootSchema) {
+    // One record each; the wire format is a JSON array of them.
+    (schemars::schema_for!(WireDecideInput), schemars::schema_for!(WireDecideOutput))
+}
+
+/// `decide_batch` wire boundary: one JSON array in, one JSON
+/// array out, positional. A malformed record gets its own `error` and never
+/// fails the batch; only a malformed array, policy document or ctx does.
+pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<String, String> {
+    use crate::application::decide::{DecideInput, decide};
+    let items: Vec<Value> =
+        serde_json::from_str(items).map_err(|e| format!("invalid items JSON array: {e}"))?;
+    let doc: PolicyDocument =
+        serde_json::from_str(policy_doc).map_err(|e| format!("invalid policy_doc JSON: {e}"))?;
+    #[derive(serde::Deserialize)]
+    struct Ctx {
+        system_a: String,
+        system_b: String,
+    }
+    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    let policies = doc.build();
+    let merge_ctx = MergeContext::new(c.system_a, c.system_b);
+    let path_values = |p: Vec<(String, Value)>| {
+        p.into_iter().map(|(path, value)| WirePathValue { path, value }).collect::<Vec<_>>()
+    };
+
+    let out: Vec<WireDecideOutput> = items
+        .into_iter()
+        .map(|raw| {
+            let id = raw.get("canonical_id").and_then(Value::as_str).map(str::to_string);
+            match WireDecideInput::from_raw(raw) {
+                Err(e) => WireDecideOutput {
+                    canonical_id: id,
+                    changelog: None,
+                    resolved: None,
+                    conflicts: None,
+                    agreed_new: None,
+                    push_a: None,
+                    push_b: None,
+                    error: Some(format!("invalid record: {e}")),
+                },
+                Ok(w) => {
+                    let d = decide(
+                        &DecideInput {
+                            canonical_id: w.canonical_id,
+                            agreed: w.agreed,
+                            base_a: w.base_a,
+                            a: w.a,
+                            base_b: w.base_b,
+                            b: w.b,
+                        },
+                        &policies,
+                        &merge_ctx,
+                    );
+                    WireDecideOutput {
+                        canonical_id: Some(d.canonical_id),
+                        changelog: Some(d.changelog.into()),
+                        resolved: Some(path_values(d.resolution.resolved)),
+                        conflicts: Some(conflicts_to_wire(d.resolution.conflicts)),
+                        agreed_new: d.agreed_new,
+                        push_a: d.push_a.map(path_values),
+                        push_b: d.push_b.map(path_values),
+                        error: None,
+                    }
+                }
+            }
+        })
+        .collect();
+    serde_json::to_string(&out).map_err(|e| e.to_string())
+}
+
 /// `resolve` wire boundary — runs the existing application-layer [`resolve`]
 /// over an already-computed `changelog` (the same `{"changes": [...]}` shape
 /// [`three_way_diff_impl`] emits) against a [`PolicyDocument`], applies the
@@ -310,10 +491,22 @@ pub fn canonical_json_impl(doc: &str) -> Result<String, String> {
     serde_json::to_string(&parse("doc", doc)?).map_err(|e| e.to_string())
 }
 
-pub fn idempotency_key_hex_impl(id: &str, op: &str, payload: &str) -> Result<String, String> {
+/// `expect_version` is JSON: `null` when the push carries no expected
+/// version, otherwise a JSON string.
+pub fn idempotency_key_hex_impl(
+    id: &str,
+    target: &str,
+    op: &str,
+    expect_version: &str,
+    payload: &str,
+) -> Result<String, String> {
+    let expect_version: Option<String> =
+        serde_json::from_str(expect_version).map_err(|e| format!("expect_version: {e}"))?;
     Ok(crate::domain::idempotency::idempotency_key_hex(
         id,
+        target,
         op,
+        expect_version.as_deref(),
         &parse("payload", payload)?,
     ))
 }
@@ -368,10 +561,21 @@ mod tests {
 
     #[test]
     fn idempotency_matches_domain() {
-        let hex = idempotency_key_hex_impl("id1", "upsert", r#"{"x":1}"#).unwrap();
+        let payload = serde_json::from_str(r#"{"x":1}"#).unwrap();
+        let hex = idempotency_key_hex_impl("id1", "sys_b", "upsert", "null", r#"{"x":1}"#).unwrap();
         let expected = crate::domain::idempotency::idempotency_key_hex(
-            "id1", "upsert", &serde_json::from_str(r#"{"x":1}"#).unwrap());
+            "id1", "sys_b", "upsert", None, &payload);
         assert_eq!(hex, expected);
+
+        let hex = idempotency_key_hex_impl("id1", "sys_b", "upsert", r#""7""#, r#"{"x":1}"#).unwrap();
+        let expected = crate::domain::idempotency::idempotency_key_hex(
+            "id1", "sys_b", "upsert", Some("7"), &payload);
+        assert_eq!(hex, expected);
+    }
+
+    #[test]
+    fn idempotency_expect_version_must_be_json_string_or_null() {
+        assert!(idempotency_key_hex_impl("id1", "sys_b", "upsert", "7", "{}").is_err());
     }
 
     #[test]

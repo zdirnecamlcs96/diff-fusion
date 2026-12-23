@@ -45,6 +45,23 @@ pub(crate) fn split_path(path: &str) -> Vec<String> {
     parts
 }
 
+/// Value at the dotted `path` inside `value`, or `Null` when any segment is
+/// missing — the same convention [`crate::domain::compare::compare_json`]
+/// uses for a missing key. An empty path returns `value` itself.
+pub fn get_at_path(value: &Value, path: &str) -> Value {
+    if path.is_empty() {
+        return value.clone();
+    }
+    let mut cur = value;
+    for seg in split_path(path) {
+        match cur.get(&seg) {
+            Some(next) => cur = next,
+            None => return Value::Null,
+        }
+    }
+    cur.clone()
+}
+
 /// Set `new_value` at the dotted `path` inside `target`. Intermediate
 /// objects are created when missing; non-object values along the path
 /// are replaced with a fresh empty object so descent can continue.

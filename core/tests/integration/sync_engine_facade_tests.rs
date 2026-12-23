@@ -37,7 +37,7 @@ async fn happy_path_uses_only_facade_and_defaults() {
     let engine = SyncEngine::builder(erp, inv)
         .policy("price", Box::new(OwnedBy::new("erp")))
         .policy("qty_recv", Box::new(Additive))
-        .build();
+        .build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     match outcome {
@@ -59,7 +59,7 @@ async fn preview_reports_without_writing() {
     let engine = SyncEngine::builder(erp, inv)
         .policy("price", Box::new(OwnedBy::new("erp")))
         .policy("qty_recv", Box::new(Additive))
-        .build();
+        .build().unwrap();
 
     let preview = engine.preview(ENTITY, ID).await.unwrap();
     assert!(preview.would_write.is_some());
@@ -109,7 +109,7 @@ async fn invariant_rejection_escalates_through_facade() {
         .invariant(Box::new(NeverNegativeQty))
         // Force a stored ancestor so the math is explicit.
         .seed_ancestor(ENTITY, ID, json!({"qty_recv": 10}))
-        .build();
+        .build().unwrap();
 
     // a delta = 3 - 10 = -7, b delta = 2 - 10 = -8, merged = 10 - 7 - 8 = -5
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
@@ -134,7 +134,7 @@ async fn one_way_preset_is_a_single_call() {
     erp.seed(ENTITY, ID, json!({"price": 20}));
     inv.seed(ENTITY, ID, json!({"price": 99})); // target drift
 
-    let engine = SyncEngine::builder(erp, inv).one_way().build();
+    let engine = SyncEngine::builder(erp, inv).one_way().build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     assert!(matches!(outcome, CycleOutcome::Synced { .. }));
@@ -167,7 +167,7 @@ async fn set_by_key_merges_additions_from_both_sides() {
     let engine = SyncEngine::builder(erp.clone(), inv.clone())
         .policy("items", Box::new(SetByKey::new(vec!["sku".to_string()], "sku", "sku")))
         .seed_ancestor(ENTITY, ID, ancestor_state)
-        .build();
+        .build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     assert!(matches!(outcome, CycleOutcome::Synced { .. }));
@@ -203,7 +203,7 @@ async fn set_by_key_escalates_when_same_element_diverges() {
     let engine = SyncEngine::builder(erp.clone(), inv.clone())
         .policy("items", Box::new(SetByKey::new(vec!["sku".to_string()], "sku", "sku")))
         .seed_ancestor(ENTITY, ID, ancestor_state.clone())
-        .build();
+        .build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     match outcome {
@@ -249,7 +249,7 @@ async fn set_by_key_honors_unilateral_deletion() {
     let engine = SyncEngine::builder(erp.clone(), inv.clone())
         .policy("items", Box::new(SetByKey::new(vec!["sku".to_string()], "sku", "sku")))
         .seed_ancestor(ENTITY, ID, ancestor_state)
-        .build();
+        .build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     assert!(matches!(outcome, CycleOutcome::Synced { .. }));
@@ -305,7 +305,7 @@ async fn invariant_transform_propagates_through_facade_to_adapter_state() {
         .policy("qty", Box::new(Additive))
         .invariant(Box::new(CapAt100))
         .seed_ancestor(ENTITY, ID, json!({"qty": 100}))
-        .build();
+        .build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     assert!(matches!(outcome, CycleOutcome::Synced { .. }));
@@ -325,7 +325,7 @@ async fn preview_surfaces_conflict_class() {
     // Preview should return the same class information as sync would,
     // without writing anything — useful for dry-run audits.
     let (erp, inv) = seed_pair();
-    let engine = SyncEngine::builder(erp, inv).build();
+    let engine = SyncEngine::builder(erp, inv).build().unwrap();
 
     let preview = engine.preview(ENTITY, ID).await.unwrap();
     assert!(preview.would_write.is_none(), "no policies → no merged value");
@@ -342,7 +342,7 @@ async fn preview_surfaces_conflict_class() {
 #[tokio::test]
 async fn unregistered_path_surfaces_no_policy_class() {
     let (erp, inv) = seed_pair();
-    let engine = SyncEngine::builder(erp, inv).build();
+    let engine = SyncEngine::builder(erp, inv).build().unwrap();
 
     match engine.sync(ENTITY, ID).await.unwrap() {
         CycleOutcome::Escalated { conflicts } => {
@@ -375,7 +375,7 @@ async fn policy_rejection_surfaces_policy_conflict_class() {
                 diff_fusion::application::policy::StateTransition::new("open", "closed"),
             ])),
         )
-        .build();
+        .build().unwrap();
 
     match engine.sync(ENTITY, ID).await.unwrap() {
         CycleOutcome::Escalated { conflicts } => {
@@ -414,7 +414,7 @@ async fn invariant_rejection_surfaces_invariant_violation_class() {
         .policy("price", Box::new(OwnedBy::new("erp")))
         .invariant(Box::new(RejectAll))
         .seed_ancestor(ENTITY, ID, json!({"price": 10}))
-        .build();
+        .build().unwrap();
 
     match engine.sync(ENTITY, ID).await.unwrap() {
         CycleOutcome::Escalated { conflicts } => {
@@ -433,7 +433,7 @@ async fn unregistered_conflict_is_visible_without_knowing_inner_types() {
     // fields or Changelog.
     let (erp, inv) = seed_pair();
 
-    let engine = SyncEngine::builder(erp, inv).build();
+    let engine = SyncEngine::builder(erp, inv).build().unwrap();
 
     let outcome = engine.sync(ENTITY, ID).await.unwrap();
     match outcome {

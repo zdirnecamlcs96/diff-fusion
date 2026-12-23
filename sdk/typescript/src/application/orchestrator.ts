@@ -1,49 +1,52 @@
 /**
- * The cycle — one pass of pull → three-way diff → resolve → push → commit.
+ * The cycle — one pass of read state → read sides → echo check → split diff
+ * → resolve → commit decision → push → confirm.
  *
- * Implements the seven steps from App.md § 05 in their canonical order. The
- * ancestor update is always **last**: if any push fails, the ancestor stays
- * put and the next cycle retries cleanly. Advancing the ancestor before
- * pushes confirm is how silent drift creeps in over time.
+ * Each step names the action it implements in `spec/tla/SyncCycle.tla`,
+ * where the cycle is model-checked.
  *
  * Guarantees:
- * - An empty changelog (no side moved) never writes anything.
- * - Unresolved conflicts block both the pushes *and* the ancestor update.
- * - Every push carries a deterministic idempotency key so retries collapse.
- * - Every push asserts the version the orchestrator last observed; mismatch
- *   raises `SyncError.staleWrite` inside the adapter and the cycle aborts.
+ * - A cycle that changes nothing writes nothing.
+ * - Unresolved conflicts block both the pushes *and* the state update.
+ * - The decision is committed BEFORE pushing, with a pending write per stale
+ *   side. A failed push leaves its pending write; the next cycle confirms it
+ *   (idempotency key, or best-effort value comparison) or retries it, so no
+ *   change is merged twice.
+ * - Every push carries a deterministic idempotency key and asserts the
+ *   version the orchestrator last observed.
  *
- * Shadow mode: `runShadow` performs the diff and resolution but skips the
- * push and ancestor update. Useful for running a new adapter alongside
- * production and reviewing the changelog it *would* have applied.
+ * Shadow mode: `runShadow` performs the diff and resolution but writes
+ * nothing.
  */
 
-import type { JsonValue } from "../domain/types.js";
-import {
-  type Changelog,
-  threeWayDiff,
-} from "../domain/diff/threeWay.js";
+import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
-import { setAtPath } from "../domain/jsonPath.js";
+import { getAtPath, setAtPath } from "../domain/jsonPath.js";
+import type { JsonValue } from "../domain/types.js";
+import { kernelCompareJson } from "../kernel.js";
 import {
-  AncestorEntry,
   AncestorKey,
-  AncestorStoreError,
   type AncestorStore,
+  AncestorStoreConflict,
+  AncestorStoreError,
+  type Pending,
+  SyncState,
+  jsonEqual,
 } from "../ports/ancestor.js";
 import {
   EscalationError,
   EscalationItem,
+  type EscalationKey,
   type EscalationQueue,
 } from "../ports/escalation.js";
-import type { ExternalRef, SystemPort } from "../ports/system.js";
+import type { ConditionalWrites, ExternalRef, SystemPort, UpsertPayload } from "../ports/system.js";
 import {
   MergeContext,
   PolicyMap,
   Resolution,
-  resolve,
   type UnresolvedConflict,
+  resolve,
 } from "./policy/index.js";
 import { InvariantSet } from "./policy/invariants.js";
 import { OwnedBy } from "./policy/ownedBy.js";
@@ -62,14 +65,75 @@ export interface ShadowReport {
   wouldWrite: JsonValue | undefined;
 }
 
-interface PreparedCycle {
+interface SideViews {
   viewA: JsonValue;
   viewB: JsonValue;
   freshRefA: ExternalRef;
   freshRefB: ExternalRef;
-  ancestorView: JsonValue;
-  changelog: Changelog;
 }
+
+/**
+ * `blocked`: conflicted paths left at `agreed` (BlockField).
+ * `chosen`: paths set from a reviewer's choice.
+ */
+type Decision =
+  | { kind: "Merged"; value: JsonValue; blocked: string[]; chosen: string[] }
+  | { kind: "Escalated"; conflicts: UnresolvedConflict[] };
+
+/** Construction options. */
+export interface OrchestratorOptions {
+  /**
+   * Allow shared (non-`OwnedBy`) fields on a side without `"Strong"`
+   * conditional writes. Such fields are then best effort: a concurrent write
+   * on that side can be lost.
+   */
+  readonly allowBestEffortSharedFields?: boolean | undefined;
+}
+
+/**
+ * A shared field targets a side without strong conditional writes, and
+ * `allowBestEffortSharedFields` is not set. Mirrors Rust `CapabilityError`.
+ */
+export class CapabilityError extends Error {
+  override readonly name = "CapabilityError";
+
+  constructor(
+    readonly path: string,
+    readonly policy: string,
+    readonly system: string,
+    readonly strength: ConditionalWrites,
+  ) {
+    super(
+      [
+        `field '${path}' uses policy '${policy}', which writes to both sides, but system`,
+        `'${system}' declares ${strength} conditional writes; a concurrent write there can`,
+        "be lost. Use a Strong adapter, make the field OwnedBy, or set",
+        "allowBestEffortSharedFields",
+      ].join(" "),
+    );
+  }
+}
+
+/** Refuse the first shared field when a side is not Strong. */
+function checkCapabilities(policies: PolicyMap, sides: readonly SystemPort[]): void {
+  const first = policies.sharedFields()[0];
+  if (first === undefined) return;
+  for (const side of sides) {
+    const strength = side.capabilities?.().conditionalWrites ?? "None";
+    if (strength !== "Strong") {
+      throw new CapabilityError(first[0], first[1], side.systemType(), strength);
+    }
+  }
+}
+
+/**
+ * What a cycle does with a conflict it cannot resolve.
+ * - `BlockEntity` (default): nothing is committed or pushed for the entity
+ *   until the conflict is resolved.
+ * - `BlockField`: clean paths sync. A conflicted path keeps `agreed`, and
+ *   each side keeps its own value there.
+ */
+export type ConflictMode = "BlockEntity" | "BlockField";
 
 /**
  * Holds the two sides, the ancestor store, the policy map, and the
@@ -83,6 +147,8 @@ export class Orchestrator {
   readonly escalation: EscalationQueue;
   /** Tier-2 post-merge invariants. Default empty; attach via `withInvariants`. */
   invariants: InvariantSet;
+  /** Default `BlockEntity`; set via `withConflictMode`. */
+  conflictMode: ConflictMode = "BlockEntity";
 
   constructor(
     sideA: SystemPort,
@@ -90,7 +156,13 @@ export class Orchestrator {
     ancestor: AncestorStore,
     policies: PolicyMap,
     escalation: EscalationQueue,
+    options: OrchestratorOptions = {},
   ) {
+    // Throws CapabilityError unless every shared field can be
+    // written safely, or the caller opts into best effort.
+    if (options.allowBestEffortSharedFields !== true) {
+      checkCapabilities(policies, [sideA, sideB]);
+    }
     this.sideA = sideA;
     this.sideB = sideB;
     this.ancestor = ancestor;
@@ -107,6 +179,21 @@ export class Orchestrator {
   withInvariants(invariants: InvariantSet): this {
     this.invariants = invariants;
     return this;
+  }
+
+  /** Set what a cycle does with an unresolved conflict. */
+  withConflictMode(mode: ConflictMode): this {
+    this.conflictMode = mode;
+    return this;
+  }
+
+  /**
+   * Record a reviewer's choice for an escalated path. The next cycle for the
+   * entity uses `chosen` at that path (in place of its policy), writes it to
+   * both sides, and removes the item.
+   */
+  async resolveEscalation(key: EscalationKey, chosen: JsonValue): Promise<void> {
+    await this.escalationCall(() => this.escalation.resolve(key, chosen));
   }
 
   /**
@@ -126,138 +213,292 @@ export class Orchestrator {
 
   /**
    * Execute one full cycle. `nowMs` is the wall-clock timestamp stamped
-   * onto the ancestor on success; tests pass a fixed value.
+   * onto the sync state; tests pass a fixed value.
    */
-  async runCycleAt(
-    entityType: string,
-    canonicalId: string,
-    nowMs: number,
-  ): Promise<CycleOutcome> {
-    const prepared = await this.prepare(entityType, canonicalId);
+  async runCycleAt(entityType: string, canonicalId: string, nowMs: number): Promise<CycleOutcome> {
+    const key = new AncestorKey(entityType, canonicalId);
 
-    if (prepared.changelog.changes.length === 0) {
-      return { kind: "NoOp" };
-    }
+    // TLA+: ReadState. The state is read BEFORE either side; reading it
+    // last lets a concurrent commit slip in (spec: SyncCycle_StateLast).
+    const stored = await this.getState(key);
 
-    const ctx = new MergeContext(
-      this.sideA.systemType(),
-      this.sideB.systemType(),
+    // TLA+: ReadA / ReadB
+    const views = await this.readSides(entityType, canonicalId);
+
+    // Bootstrap: no state yet means A's current view is the baseline, so
+    // the first cycle propagates A -> B.
+    const state = stored?.clone() ?? new SyncState(views.viewA, nowMs);
+
+    // TLA+: EchoCheck
+    await this.echoChecks(entityType, canonicalId, views, state);
+
+    // Split diff + resolve.
+    const changelog = threeWayDiffSplit(
+      state.agreed,
+      state.baseA,
+      views.viewA,
+      state.baseB,
+      views.viewB,
     );
-    const resolution = resolve(prepared.changelog, this.policies, ctx);
+    let merged = state.agreed;
+    let blocked: string[] = [];
+    let chosen: string[] = [];
+    if (changelog.changes.length > 0) {
+      const decision = await this.decide(entityType, canonicalId, state.agreed, changelog, nowMs);
+      if (decision.kind === "Escalated") {
+        return { kind: "Escalated", conflicts: decision.conflicts };
+      }
+      ({ value: merged, blocked, chosen } = decision);
+    }
+    // BlockField: at a blocked path each side keeps its own value
+    // (it is not pushed), and its base keeps the old value there, so the
+    // next cycle sees the same conflict again.
+    const targetA = keepBlocked(merged, views.viewA, blocked);
+    const targetB = keepBlocked(merged, views.viewB, blocked);
 
-    if (!resolution.isClean()) {
-      await this.enqueueEscalation(
-        entityType,
-        canonicalId,
-        resolution.conflicts,
-        nowMs,
-      );
-      return { kind: "Escalated", conflicts: resolution.conflicts };
+    // TLA+: CommitDecision. Bases become what we read;
+    // every side that does not hold the decision gets a pending write. A
+    // side holds it when it equals the decision, or when it is unchanged,
+    // the decision is unchanged and it already held `agreed` in its own
+    // (possibly reformatted) form.
+    const holds = (view: JsonValue, target: JsonValue, base: JsonValue, held: boolean) =>
+      same(view, target) || (same(merged, state.agreed) && same(view, base) && held);
+    const holdsA = holds(views.viewA, targetA, state.baseA, state.holdsAgreedA);
+    const holdsB = holds(views.viewB, targetB, state.baseB, state.holdsAgreedB);
+    const next = state.clone();
+    next.holdsAgreedA = holdsA;
+    next.holdsAgreedB = holdsB;
+    next.agreed = merged;
+    next.baseA = keepBlocked(views.viewA, state.baseA, blocked);
+    next.baseB = keepBlocked(views.viewB, state.baseB, blocked);
+    next.versionA = views.freshRefA.version;
+    next.versionB = views.freshRefB.version;
+    const pushA = holdsA
+      ? undefined
+      : newPending(this.sideA, canonicalId, targetA, views.freshRefA);
+    const pushB = holdsB
+      ? undefined
+      : newPending(this.sideB, canonicalId, targetB, views.freshRefB);
+    if (pushA !== undefined) next.pendingA.push(pushA);
+    if (pushB !== undefined) next.pendingB.push(pushB);
+
+    const unchanged =
+      stored !== undefined
+        ? sameContent(stored, next)
+        : // Nothing stored and nothing to do: keep the old "no writes" rule.
+          changelog.changes.length === 0 && next.isSettled();
+    if (unchanged) return { kind: "NoOp" };
+    next.seq = (stored?.seq ?? 0) + 1;
+    next.updatedAtMs = nowMs;
+    // Compare-and-swap: if another cycle committed since
+    // ReadState, this one lost; it pushes nothing and reports StaleWrite.
+    await this.putState(key, stored?.seq, next);
+    // The reviewer's choices are now in `agreed`: their items are done.
+    for (const path of chosen) {
+      await this.escalationCall(() => this.escalation.remove({ entityType, canonicalId, path }));
     }
 
-    const candidate = applyResolution(prepared.ancestorView, resolution);
-
-    // Tier-2: post-merge invariants. A Transform rewrites the value; a
-    // Reject blocks the cycle — the Tier-1 result was structurally valid
-    // but violated a rule about entity state.
-    const outcome = this.invariants.apply(prepared.ancestorView, candidate);
-    let merged: JsonValue;
-    switch (outcome.kind) {
-      case "Pass":
-        merged = candidate;
-        break;
-      case "Transform":
-        merged = outcome.value;
-        break;
-      case "Reject": {
-        const conflicts: UnresolvedConflict[] = [
-          invariantConflict(outcome.reason, prepared.ancestorView, candidate),
-        ];
-        await this.enqueueEscalation(
+    // TLA+: PushA / PushB. Both sides are attempted; a
+    // failed side keeps its pending write for the next cycle.
+    const pushedTo: string[] = [];
+    const confirmed: Array<{ side: "a" | "b"; pending: Pending; saved: JsonValue }> = [];
+    let firstErr: unknown;
+    for (const [side, port, pending, view] of [
+      ["a", this.sideA, pushA, views.viewA],
+      ["b", this.sideB, pushB, views.viewB],
+    ] as const) {
+      if (pending === undefined) continue;
+      try {
+        const out = await port.upsert(
           entityType,
           canonicalId,
-          conflicts,
-          nowMs,
+          payloadFor(port, view, pending.value),
+          pending.expectVersion,
+          pending.idempotencyKey,
         );
-        return { kind: "Escalated", conflicts };
+        pushedTo.push(port.systemType());
+        // The value the side saved: confirmed, else normalize(sent).
+        const saved = out.confirmed !== undefined ? out.confirmed : normalize(port, pending.value);
+        confirmed.push({ side, pending, saved });
+      } catch (e) {
+        firstErr ??= e;
       }
-      default: {
-        const _exhaustive: never = outcome;
-        throw new Error(
-          `unreachable InvariantOutcome: ${JSON.stringify(_exhaustive)}`,
-        );
+    }
+
+    // TLA+: Confirm: base_x = the value the side saved,
+    // clear pending_x, compare-and-swap on our own commit. Skipped if another
+    // cycle wrote meanwhile; the next cycle's echo check then confirms via
+    // the idempotency key.
+    if (confirmed.length > 0) {
+      const done = next.clone();
+      for (const { side, pending, saved } of confirmed) {
+        const keep = (p: Pending) =>
+          !Buffer.from(p.idempotencyKey).equals(Buffer.from(pending.idempotencyKey));
+        if (side === "a") {
+          done.baseA = keepBlocked(saved, done.baseA, blocked);
+          done.holdsAgreedA = true;
+          done.pendingA = done.pendingA.filter(keep);
+        } else {
+          done.baseB = keepBlocked(saved, done.baseB, blocked);
+          done.holdsAgreedB = true;
+          done.pendingB = done.pendingB.filter(keep);
+        }
+      }
+      done.seq += 1;
+      try {
+        await this.putState(key, next.seq, done);
+      } catch (e) {
+        if (!(e instanceof SyncError && e.kind === "StaleWrite")) throw e;
       }
     }
 
-    // Push stale sides. Deterministic A-then-B order keeps logs sane; a
-    // mid-sequence failure leaves the ancestor untouched so the next cycle
-    // re-derives everything.
-    const pushedTo: string[] = [];
-    if (!jsonEqual(merged, prepared.viewA)) {
-      await this.pushTo(
-        this.sideA,
-        entityType,
-        canonicalId,
-        merged,
-        prepared.freshRefA,
-      );
-      pushedTo.push(this.sideA.systemType());
-    }
-    if (!jsonEqual(merged, prepared.viewB)) {
-      await this.pushTo(
-        this.sideB,
-        entityType,
-        canonicalId,
-        merged,
-        prepared.freshRefB,
-      );
-      pushedTo.push(this.sideB.systemType());
-    }
-
-    // Commit the new ancestor LAST. Every earlier step retries
-    // idempotently; this one must not happen until both sides confirmed.
-    try {
-      await this.ancestor.put(
-        new AncestorKey(entityType, canonicalId),
-        new AncestorEntry(merged, nowMs),
-      );
-    } catch (e) {
-      throw SyncError.transient(describeError(e));
-    }
-
+    if (firstErr !== undefined) throw firstErr;
     return { kind: "Synced", pushedTo };
   }
 
   /** Shadow mode — reports what a cycle would do without writing anywhere. */
-  async runShadow(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<ShadowReport> {
-    const prepared = await this.prepare(entityType, canonicalId);
+  async runShadow(entityType: string, canonicalId: string): Promise<ShadowReport> {
+    const stored = await this.getState(new AncestorKey(entityType, canonicalId));
+    const views = await this.readSides(entityType, canonicalId);
+    const state = stored?.clone() ?? new SyncState(views.viewA, 0);
+    await this.echoChecks(entityType, canonicalId, views, state);
+    const changelog = threeWayDiffSplit(
+      state.agreed,
+      state.baseA,
+      views.viewA,
+      state.baseB,
+      views.viewB,
+    );
 
-    if (prepared.changelog.changes.length === 0) {
+    if (changelog.changes.length === 0) {
       return {
-        changelog: prepared.changelog,
+        changelog,
         resolution: new Resolution(),
         wouldWrite: undefined,
       };
     }
 
-    const ctx = new MergeContext(
-      this.sideA.systemType(),
-      this.sideB.systemType(),
-    );
-    const resolution = resolve(prepared.changelog, this.policies, ctx);
+    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
+    const resolution = resolve(changelog, this.policies, ctx);
 
-    const wouldWrite = resolution.isClean()
-      ? applyResolution(prepared.ancestorView, resolution)
-      : undefined;
+    const wouldWrite = resolution.isClean() ? applyResolution(state.agreed, resolution) : undefined;
 
     return {
-      changelog: prepared.changelog,
+      changelog,
       resolution,
       wouldWrite,
     };
+  }
+
+  /**
+   * Resolve a non-empty changelog against `agreed`, apply Tier-2
+   * invariants, and escalate on any conflict.
+   */
+  private async decide(
+    entityType: string,
+    canonicalId: string,
+    agreed: JsonValue,
+    changelog: Changelog,
+    nowMs: number,
+  ): Promise<Decision> {
+    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
+    const resolution = resolve(changelog, this.policies, ctx);
+
+    // A reviewer's choice replaces the policy for its path.
+    const items = await this.escalationCall(() => this.escalation.openFor(entityType, canonicalId));
+    const chosen = items.filter((i) => i.resolution !== undefined);
+    for (const item of chosen) {
+      const path = item.conflict.path;
+      const i = resolution.conflicts.findIndex((c) => c.path === path);
+      if (i >= 0) resolution.conflicts.splice(i, 1);
+      resolution.resolved.set(path, item.resolution as JsonValue);
+    }
+    const chosenPaths = chosen.map((i) => i.conflict.path);
+
+    if (!resolution.isClean()) {
+      await this.enqueueEscalation(entityType, canonicalId, resolution.conflicts, nowMs);
+      if (this.conflictMode === "BlockEntity") {
+        return { kind: "Escalated", conflicts: resolution.conflicts };
+      }
+    }
+    // BlockField: conflicted paths are not in `resolved`, so they keep `agreed`.
+    const blocked = resolution.conflicts.map((c) => c.path);
+
+    const candidate = applyResolution(agreed, resolution);
+
+    // Tier-2: post-merge invariants. A Transform rewrites the value; a
+    // Reject blocks the cycle — the Tier-1 result was structurally valid
+    // but violated a rule about entity state.
+    const outcome = this.invariants.apply(agreed, candidate);
+    switch (outcome.kind) {
+      case "Pass":
+        return { kind: "Merged", value: candidate, blocked, chosen: chosenPaths };
+      case "Transform":
+        return { kind: "Merged", value: outcome.value, blocked, chosen: chosenPaths };
+      case "Reject": {
+        const conflicts: UnresolvedConflict[] = [
+          invariantConflict(outcome.reason, agreed, candidate),
+        ];
+        await this.enqueueEscalation(entityType, canonicalId, conflicts, nowMs);
+        return { kind: "Escalated", conflicts };
+      }
+      default: {
+        const _exhaustive: never = outcome;
+        throw new Error(`unreachable InvariantOutcome: ${JSON.stringify(_exhaustive)}`);
+      }
+    }
+  }
+
+  private async echoChecks(
+    entityType: string,
+    canonicalId: string,
+    views: SideViews,
+    state: SyncState,
+  ): Promise<void> {
+    const a = await echoCheck(
+      this.sideA,
+      entityType,
+      canonicalId,
+      views.viewA,
+      views.freshRefA,
+      state.agreed,
+      { base: state.baseA, holdsAgreed: state.holdsAgreedA, pending: state.pendingA },
+    );
+    state.baseA = a.base;
+    state.holdsAgreedA = a.holdsAgreed;
+    state.pendingA = a.pending;
+    const b = await echoCheck(
+      this.sideB,
+      entityType,
+      canonicalId,
+      views.viewB,
+      views.freshRefB,
+      state.agreed,
+      { base: state.baseB, holdsAgreed: state.holdsAgreedB, pending: state.pendingB },
+    );
+    state.baseB = b.base;
+    state.holdsAgreedB = b.holdsAgreed;
+    state.pendingB = b.pending;
+  }
+
+  private async getState(key: AncestorKey): Promise<SyncState | undefined> {
+    try {
+      return await this.ancestor.get(key);
+    } catch (e) {
+      throw storeError(e);
+    }
+  }
+
+  private async putState(
+    key: AncestorKey,
+    expectedSeq: number | undefined,
+    state: SyncState,
+  ): Promise<void> {
+    try {
+      await this.ancestor.compareAndPut(key, expectedSeq, state);
+    } catch (e) {
+      throw storeError(e);
+    }
   }
 
   private async enqueueEscalation(
@@ -266,10 +507,18 @@ export class Orchestrator {
     conflicts: UnresolvedConflict[],
     nowMs: number,
   ): Promise<void> {
-    try {
-      await this.escalation.push(
-        new EscalationItem(entityType, canonicalId, conflicts, nowMs),
+    // One item per path; the same conflict seen again is not added twice.
+    for (const conflict of conflicts) {
+      await this.escalationCall(() =>
+        this.escalation.upsert(new EscalationItem(entityType, canonicalId, conflict, nowMs)),
       );
+    }
+  }
+
+  /** Run an escalation-queue call; its errors become transient `SyncError`s. */
+  private async escalationCall<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
     } catch (e) {
       if (e instanceof EscalationError) {
         throw SyncError.transient(e.message);
@@ -278,71 +527,146 @@ export class Orchestrator {
     }
   }
 
-  private async pushTo(
-    side: SystemPort,
-    entityType: string,
-    canonicalId: string,
-    merged: JsonValue,
-    freshRef: ExternalRef,
-  ): Promise<void> {
-    const ik = idempotencyKey(canonicalId, "upsert", merged);
-    await side.upsert(
-      entityType,
-      canonicalId,
-      merged,
-      freshRef.version,
-      ik,
-    );
-  }
-
-  private async prepare(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<PreparedCycle> {
+  private async readSides(entityType: string, canonicalId: string): Promise<SideViews> {
     const refA = await this.sideA.findByCanonicalId(entityType, canonicalId);
     if (refA === undefined) {
-      throw SyncError.transient(
-        `entity ${canonicalId} not found on ${this.sideA.systemType()}`,
-      );
+      throw SyncError.transient(`entity ${canonicalId} not found on ${this.sideA.systemType()}`);
     }
     const refB = await this.sideB.findByCanonicalId(entityType, canonicalId);
     if (refB === undefined) {
-      throw SyncError.transient(
-        `entity ${canonicalId} not found on ${this.sideB.systemType()}`,
-      );
+      throw SyncError.transient(`entity ${canonicalId} not found on ${this.sideB.systemType()}`);
     }
 
     const fetchedA = await this.sideA.fetch(entityType, refA);
     const fetchedB = await this.sideB.fetch(entityType, refB);
-    const viewA = fetchedA.canonical;
-    const viewB = fetchedB.canonical;
-
-    // Bootstrap: missing ancestor treats A's current view as the baseline
-    // so the first cycle propagates A→B.
-    let ancestorView: JsonValue;
-    try {
-      const existing = await this.ancestor.get(
-        new AncestorKey(entityType, canonicalId),
-      );
-      ancestorView = existing !== undefined ? existing.canonical : viewA;
-    } catch (e) {
-      if (e instanceof AncestorStoreError) {
-        throw SyncError.transient(e.message);
-      }
-      throw SyncError.transient(describeError(e));
-    }
-
-    const changelog = threeWayDiff(ancestorView, viewA, viewB);
-
     return {
-      viewA,
-      viewB,
+      viewA: fetchedA.canonical,
+      viewB: fetchedB.canonical,
       freshRefA: fetchedA.ref,
       freshRefB: fetchedB.ref,
-      ancestorView,
-      changelog,
     };
   }
+}
+
+/**
+ * The write a side needs: the full merged value, asserting the version just read.
+ */
+export function newPending(
+  side: SystemPort,
+  canonicalId: string,
+  merged: JsonValue,
+  fresh: ExternalRef,
+): Pending {
+  return {
+    value: merged,
+    idempotencyKey: idempotencyKey(canonicalId, side.systemType(), "upsert", fresh.version, merged),
+    expectVersion: fresh.version,
+  };
+}
+
+/**
+ * The echo check, as model-checked in `spec/tla/SyncCycle.tla`.
+ *
+ * For each pending write to this side:
+ * - the side reports the key applied (or, when it cannot tell, the side now
+ *   equals the pushed value as the side would save it): the write landed,
+ *   so the base moves to that saved value;
+ * - it did not land and the side's version still equals the version the
+ *   write asserted: it may still land, keep it;
+ * - otherwise it can never land: drop it.
+ */
+export async function echoCheck(
+  side: Pick<SystemPort, "wasApplied" | "normalize">,
+  entityType: string,
+  canonicalId: string,
+  view: JsonValue,
+  fresh: ExternalRef,
+  agreed: JsonValue,
+  sideState: { base: JsonValue; holdsAgreed: boolean; pending: Pending[] },
+): Promise<{ base: JsonValue; holdsAgreed: boolean; pending: Pending[] }> {
+  let { base, holdsAgreed } = sideState;
+  const kept: Pending[] = [];
+  for (const p of sideState.pending) {
+    const saved = normalize(side, p.value);
+    const applied = await side.wasApplied?.(entityType, canonicalId, p.idempotencyKey);
+    // `undefined`: the side cannot tell — best effort (see SystemPort.wasApplied).
+    const landed = applied ?? same(view, saved);
+    if (landed) {
+      holdsAgreed = same(p.value, agreed);
+      base = saved;
+    } else if (fresh.version !== undefined && fresh.version === p.expectVersion) {
+      kept.push(p);
+    }
+  }
+  return { base, holdsAgreed, pending: kept };
+}
+
+/** `into` with the value of `from` at each blocked path. */
+function keepBlocked(into: JsonValue, from: JsonValue, blocked: readonly string[]): JsonValue {
+  if (blocked.length === 0) return into;
+  const out = structuredClone(into);
+  for (const path of blocked) setAtPath(out, path, getAtPath(from, path));
+  return out;
+}
+
+/**
+ * Equality as the diff sees it (kernel `compare_json`), so a side the diff
+ * considers unchanged is not pushed again. Mirrors Rust `same`.
+ */
+export function same(x: JsonValue, y: JsonValue): boolean {
+  return kernelCompareJson(x, y).length === 0;
+}
+
+/**
+ * What to send a side: only the paths where it (as read) differs
+ * from the decision, unless it wants whole documents or differs at the root.
+ */
+export function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): UpsertPayload {
+  const changes = kernelCompareJson(view, value).map(
+    ([path, [, next]]) => [path, next] as [string, JsonValue],
+  );
+  if (side.wantsFullDocument?.() === true || changes.some(([path]) => path === "")) {
+    return { kind: "Full", value };
+  }
+  return { kind: "Patch", changes };
+}
+
+/** The value `side` would save for `value`; identity by default. */
+export function normalize(side: Pick<SystemPort, "normalize">, value: JsonValue): JsonValue {
+  return side.normalize?.(value) ?? value;
+}
+
+/** "This cycle changes nothing": same decision, bases and pending writes. */
+export function sameContent(old: SyncState, next: SyncState): boolean {
+  const pendingEq = (x: Pending[], y: Pending[]) =>
+    x.length === y.length &&
+    x.every(
+      (p, i) =>
+        jsonEqual(p.value, y[i]!.value) &&
+        p.expectVersion === y[i]!.expectVersion &&
+        Buffer.from(p.idempotencyKey).equals(Buffer.from(y[i]!.idempotencyKey)),
+    );
+  return (
+    jsonEqual(old.agreed, next.agreed) &&
+    jsonEqual(old.baseA, next.baseA) &&
+    jsonEqual(old.baseB, next.baseB) &&
+    pendingEq(old.pendingA, next.pendingA) &&
+    pendingEq(old.pendingB, next.pendingB) &&
+    old.holdsAgreedA === next.holdsAgreedA &&
+    old.holdsAgreedB === next.holdsAgreedB
+  );
+}
+
+/**
+ * A lost compare-and-swap means another actor moved first: StaleWrite
+ * (restart the cycle). Anything else is a transient backend failure.
+ */
+function storeError(e: unknown): SyncError {
+  if (e instanceof AncestorStoreConflict) {
+    return SyncError.staleWrite({ system: "sync_state", message: e.message });
+  }
+  if (e instanceof AncestorStoreError) return SyncError.transient(e.message);
+  return SyncError.transient(describeError(e));
 }
 
 /** Wall-clock helper for tests that don't care about determinism. */
@@ -356,10 +680,7 @@ export function nowMs(): number {
  * output). Intermediate objects are created when missing so resolutions onto
  * previously-unset nested fields work.
  */
-export function applyResolution(
-  base: JsonValue,
-  resolution: Resolution,
-): JsonValue {
+export function applyResolution(base: JsonValue, resolution: Resolution): JsonValue {
   const out = deepClone(base);
   for (const [path, value] of resolution.resolved) {
     setAtPath(out, path, value);
@@ -391,32 +712,6 @@ function deepClone<T extends JsonValue>(v: T): T {
   // structuredClone is available in Node >=17. tsconfig targets ES2022 + Node
   // >=20 per package.json engines.
   return structuredClone(v);
-}
-
-function jsonEqual(a: JsonValue, b: JsonValue): boolean {
-  if (a === b) return true;
-  if (a === null || b === null) return false;
-  if (typeof a !== typeof b) return false;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (!jsonEqual(a[i] as JsonValue, b[i] as JsonValue)) return false;
-    }
-    return true;
-  }
-  if (typeof a === "object" && typeof b === "object") {
-    const aa = a as { [k: string]: JsonValue };
-    const bb = b as { [k: string]: JsonValue };
-    const aKeys = Object.keys(aa);
-    const bKeys = Object.keys(bb);
-    if (aKeys.length !== bKeys.length) return false;
-    for (const k of aKeys) {
-      if (!Object.prototype.hasOwnProperty.call(bb, k)) return false;
-      if (!jsonEqual(aa[k] as JsonValue, bb[k] as JsonValue)) return false;
-    }
-    return true;
-  }
-  return false;
 }
 
 function describeError(e: unknown): string {

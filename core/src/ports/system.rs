@@ -15,8 +15,12 @@
 //!
 //! Every [`SystemPort::upsert`] takes an `expect_version`. If the external
 //! system moved since the orchestrator last fetched, the adapter returns
-//! [`SyncError::StaleWrite`] and the cycle restarts. Adapters against
-//! systems without native OCC fake it with a read-before-write check.
+//! [`SyncError::StaleWrite`] and the cycle restarts. Only a check the
+//! system makes atomically with the write is safe
+//! ([`ConditionalWrites::Strong`]). A read-before-write check in the adapter
+//! is best effort ([`ConditionalWrites::Weak`]): another writer can land
+//! between the read and the write. Declare what the system really does in
+//! [`SystemPort::capabilities`].
 //!
 //! # Idempotency
 //!
@@ -58,6 +62,75 @@ impl ExternalRef {
 
 /// The adapter trait. Implementors are expected to be cheap to clone
 /// (usually `Arc<Inner>`) so the orchestrator can hold one across cycles.
+/// What [`SystemPort::upsert`] writes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UpsertPayload {
+    /// The whole canonical document. Sent only to adapters that declare
+    /// [`SystemPort::wants_full_document`].
+    Full(Value),
+    /// Only the dotted paths where the side differs from the decision,
+    /// with their new values. Fields the push does not name are left alone,
+    /// so a concurrent edit to them survives even without conditional writes.
+    Patch(Vec<(String, Value)>),
+}
+
+impl UpsertPayload {
+    /// The document after applying this payload onto `current`: `Full`
+    /// replaces it; `Patch` sets each path.
+    pub fn apply_to(&self, current: &Value) -> Value {
+        match self {
+            UpsertPayload::Full(v) => v.clone(),
+            UpsertPayload::Patch(changes) => {
+                let mut out = current.clone();
+                for (path, value) in changes {
+                    crate::domain::json_path::set_at_path(&mut out, path, value.clone());
+                }
+                out
+            }
+        }
+    }
+}
+
+/// How a system enforces `expect_version` on writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConditionalWrites {
+    /// The system rejects a stale version atomically with the write (ETag /
+    /// `If-Match`, a `rev` field, a version column checked in one
+    /// statement).
+    Strong,
+    /// The adapter reads the version, then writes: best effort. Another
+    /// writer can land in between.
+    Weak,
+    /// `expect_version` is ignored.
+    None,
+}
+
+/// What a system supports. See [`SystemPort::capabilities`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capabilities {
+    pub conditional_writes: ConditionalWrites,
+}
+
+/// Result of [`SystemPort::upsert`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpsertOutcome {
+    /// The ref after the write, with the post-write version.
+    pub ext_ref: ExternalRef,
+    /// The record as saved, in canonical form, when the system returns it.
+    /// Systems reformat values (trim, round); the orchestrator stores this
+    /// as the side's base so the reformatting is not seen as a user edit.
+    /// `None`: the orchestrator uses [`SystemPort::normalize`] of the sent
+    /// value instead.
+    pub confirmed: Option<Value>,
+}
+
+impl UpsertOutcome {
+    /// Outcome without a confirmed value.
+    pub fn new(ext_ref: ExternalRef) -> Self {
+        Self { ext_ref, confirmed: None }
+    }
+}
+
 #[async_trait]
 pub trait SystemPort: Send + Sync {
     /// Stable identifier for this system — used in logs, policy contexts,
@@ -84,7 +157,8 @@ pub trait SystemPort: Send + Sync {
     ) -> Result<Option<ExternalRef>, SyncError>;
 
     /// Upsert canonical state. Returns the new [`ExternalRef`] (with the
-    /// post-write version). The `idempotency_key` is supplied by the
+    /// post-write version) and, when the system reports it, the saved
+    /// record in canonical form ([`UpsertOutcome::confirmed`]). The `idempotency_key` is supplied by the
     /// orchestrator via [`crate::domain::idempotency::idempotency_key`].
     ///
     /// `expect_version` is the orchestrator's assertion about the version it
@@ -94,10 +168,47 @@ pub trait SystemPort: Send + Sync {
         &self,
         entity_type: &str,
         canonical_id: &str,
-        canonical: &Value,
+        payload: &UpsertPayload,
         expect_version: Option<&str>,
         idempotency_key: &[u8; 32],
-    ) -> Result<ExternalRef, SyncError>;
+    ) -> Result<UpsertOutcome, SyncError>;
+
+    /// What this system supports. Default: no conditional writes. The
+    /// orchestrator refuses a shared (non-`OwnedBy`) field unless both
+    /// sides are [`ConditionalWrites::Strong`].
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { conditional_writes: ConditionalWrites::None }
+    }
+
+    /// True when this system can only write whole documents; the
+    /// orchestrator then sends [`UpsertPayload::Full`]. Default: patches.
+    fn wants_full_document(&self) -> bool {
+        false
+    }
+
+    /// The canonical value this system would save for `value`.
+    /// Used when `upsert` returns no confirmed value. Default: identity.
+    fn normalize(&self, value: &Value) -> Value {
+        value.clone()
+    }
+
+    /// Whether an earlier upsert carrying `idempotency_key` was applied.
+    ///
+    /// The orchestrator calls this for writes whose outcome it does not
+    /// know (a failed push, a lost response). `Some(true)` / `Some(false)`
+    /// is an exact answer. `None` (the default) means the system cannot
+    /// tell; the orchestrator then falls back to comparing the side's
+    /// current value with the pushed value, which is **best effort**: a
+    /// user edit that happens to equal the pushed value is mistaken for
+    /// the write (see `spec/tla/README.md`, `SyncCycle_EchoValue`).
+    async fn was_applied(
+        &self,
+        _entity_type: &str,
+        _canonical_id: &str,
+        _idempotency_key: &[u8; 32],
+    ) -> Result<Option<bool>, SyncError> {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]

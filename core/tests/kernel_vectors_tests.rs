@@ -110,7 +110,7 @@ fn merge_batch_vectors_match() {
 fn compare_json_vectors_match() {
     let v = vectors();
     let cases = v["compareJson"].as_array().expect("compareJson must be an array");
-    assert_eq!(cases.len(), 8, "compareJson vector count changed — update this and the TS/Go counts");
+    assert_eq!(cases.len(), 11, "compareJson vector count changed — update this and the TS/Go counts");
 
     for case in cases {
         let name = case["name"].as_str().unwrap();

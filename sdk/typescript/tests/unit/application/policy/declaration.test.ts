@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  build,
-  buildPolicyDocument,
-  parsePolicyDocument,
   type MergePolicyRef,
   type PolicyDocument,
   type TransitionRef,
+  build,
+  buildPolicyDocument,
+  parsePolicyDocument,
 } from "../../../../src/application/policy/declaration.js";
-import {
-  MergeContext,
-  PolicyMap,
-  resolve,
-} from "../../../../src/application/policy/index.js";
+import { MergeContext, PolicyMap, resolve } from "../../../../src/application/policy/index.js";
 import { SetByKey } from "../../../../src/application/policy/structural.js";
 import { threeWayDiff } from "../../../../src/domain/diff/threeWay.js";
 import type { JsonValue } from "../../../../src/domain/types.js";
@@ -199,10 +195,26 @@ describe("application/policy/declaration", () => {
       groups: [{ gid: "G1", items: [{ sku: "A", q: 1 }] }],
     };
     const a: JsonValue = {
-      groups: [{ gid: "G1", items: [{ sku: "A", q: 1 }, { sku: "B", q: 2 }] }],
+      groups: [
+        {
+          gid: "G1",
+          items: [
+            { sku: "A", q: 1 },
+            { sku: "B", q: 2 },
+          ],
+        },
+      ],
     };
     const b: JsonValue = {
-      groups: [{ gid: "G1", items: [{ sku: "A", q: 1 }, { sku: "C", q: 3 }] }],
+      groups: [
+        {
+          gid: "G1",
+          items: [
+            { sku: "A", q: 1 },
+            { sku: "C", q: 3 },
+          ],
+        },
+      ],
     };
     const log = threeWayDiff(anc, a, b);
     const ctx = new MergeContext("a", "b");
@@ -240,8 +252,6 @@ describe("application/policy/declaration", () => {
   });
 
   it("parsePolicyDocument rejects a bad kind at parse time, not just at build()", () => {
-    expect(() =>
-      parsePolicyDocument({ fields: { x: { kind: "bogus" } } }),
-    ).toThrow();
+    expect(() => parsePolicyDocument({ fields: { x: { kind: "bogus" } } })).toThrow();
   });
 });

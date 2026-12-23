@@ -43,6 +43,27 @@
       "name": "array-value-replacement"
     },
     {
+      "a": "{}",
+      "b": "{\"x\":null}",
+      "expected": "[[\"x\",[null,null]]]",
+      "isErr": false,
+      "name": "absent-vs-null-is-a-change"
+    },
+    {
+      "a": "0.30000000000000004",
+      "b": "0.3",
+      "expected": "[[\"\",[0.30000000000000004,0.3]]]",
+      "isErr": false,
+      "name": "float-sum-vs-decimal-is-a-change"
+    },
+    {
+      "a": "{\"q\":5,\"l\":[5]}",
+      "b": "{\"q\":5.0,\"l\":[5.0]}",
+      "expected": "[]",
+      "isErr": false,
+      "name": "int-vs-float-same-value-is-equal"
+    },
+    {
       "a": "{bad",
       "b": "{}",
       "expected": "invalid a JSON: key must be a string at line 1 column 2",

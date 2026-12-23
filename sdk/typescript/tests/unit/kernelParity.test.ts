@@ -19,12 +19,14 @@ const wasm = require("../../wasm/diff_fusion.js");
 const EXPECTED_WASM_EXPORTS = [
   "canonical_json",
   "compare_json",
+  "decide_batch",
   "fuse",
   "idempotency_key_hex",
   "merge_batch",
   "merge_field",
   "resolve",
   "three_way_diff",
+  "three_way_diff_split",
   "transform_from_cif",
   "transform_to_cif",
 ] as const;
@@ -47,12 +49,14 @@ describe("kernel wasm export parity", () => {
     const wrapperFor: Record<(typeof EXPECTED_WASM_EXPORTS)[number], unknown> = {
       canonical_json: kernel.kernelCanonicalJson,
       compare_json: kernel.kernelCompareJson,
+      decide_batch: kernel.kernelDecideBatch,
       fuse: kernel.kernelFuse,
       idempotency_key_hex: kernel.kernelIdempotencyKeyHex,
       merge_batch: kernel.kernelMergeBatch,
       merge_field: kernel.kernelMergeField,
       resolve: kernel.kernelResolve,
       three_way_diff: kernel.kernelThreeWayDiff,
+      three_way_diff_split: kernel.kernelThreeWayDiffSplit,
       transform_from_cif: kernel.kernelTransformFromCif,
       transform_to_cif: kernel.kernelTransformToCif,
     };
