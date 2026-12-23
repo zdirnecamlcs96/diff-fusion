@@ -364,7 +364,8 @@ runtimes.
   e2e-steady, e2e-burst and e2e-flaky on `TestMemoryAdapter`'s virtual clock;
   `tests/bench/kernel.ts` runs the kernel scenarios and the decide-batch gate.
   Each writes `bench-results/<runtime>/<scenario>.json` with the commit and
-  the machine.
+  the machine. `tests/bench/profile.ts` and `core/examples/profile_decide.rs`
+  give the stage breakdown in `docs/performance.md`.
 - `.github/workflows/bench.yml` runs the TS kernel and both e2e runners on
   the PR and its base (criterion and Go benches stay local) and applies
   `scripts/bench-gate.mjs`. Numbers live in the artifact, not in

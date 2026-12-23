@@ -2,7 +2,7 @@
 
 ## 0.3.0
 
-### Migration (Rust, PR 14)
+### Migration (Rust)
 
 - `AncestorStoreError` has two new variants, `LeaseLost(String)` and
   `Unsupported(String)`. Exhaustive `match`es need an arm for them.
@@ -19,10 +19,16 @@
   `decimal` and `datetime` fields to Ion decimals and timestamps and nulls
   to typed nulls. Reads accept every format; `convert_files` /
   `convertFiles` and `diff-fusion store-convert <dir> --to …` rewrite a
-  store. The 7.4 gate passed: ion-js round-trips all 768 vector documents
+  store. ion-js round-trips all 768 vector documents
   in text and binary, so Ion ships for both runtimes. Default stays JSON;
   nothing changes for existing stores.
 - `cargo test --features ion` runs in CI.
+- **TypeScript package root exports.** Policies, orchestrators, ports,
+  contract checks and the bundled adapters can be imported from the package
+  root, so an adapter can be written without deep imports.
+- **Performance page.** `docs/performance.md` compares one-at-a-time and
+  batch syncs and breaks `decideBatch` down by stage. `npm run
+  bench:profile` and `examples/profile_decide.rs` reproduce it.
 
 ### Added
 
@@ -39,14 +45,17 @@
 
 - **TS batch runs keep the single-record decision.** The
   gate needs `decideBatch` on 1,000 records × 50 fields to be at least
-  3× faster than 1,000 single calls. Measured (Apple M2 Pro, Node 24,
-  p50): single 101 ms, batch 170 ms (0.6×). The `decide_batch` wasm call
-  alone took 114 ms; the single path's wasm diffs took 70 ms plus 18.6 ms
-  to stringify. A batch still parses and diffs every record, so it cannot
-  go below that, and 3× is out of reach. `BatchOrchestrator` now runs
+  3× faster than 1,000 single calls. It is slower (about 0.65×), because
+  it parses the same input and returns far more output; see
+  `docs/performance.md`. `BatchOrchestrator` now runs
   split diff + resolve per record. `decide_batch` stays exported, and its
   vectors pass in Rust, TS and Go. `tests/bench/kernel.ts` re-measures it
   into `bench-results/decide-batch.json`.
+
+- `decide_batch` no longer copies each parsed record twice: about 25% less
+  kernel time.
+- Rust batch runs use 34–46% less peak memory in the benchmarks.
+- `npm run lint` passes and runs in CI.
 
 ### Fixed
 

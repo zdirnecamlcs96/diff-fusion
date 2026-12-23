@@ -37,7 +37,8 @@
     "format": "biome format --write src tests",
     "gen:wire-schemas": "tsx scripts/gen-wire-schemas.ts",
     "bench:kernel": "tsx tests/bench/kernel.ts",
-    "bench:e2e": "tsx tests/bench/e2e.ts"
+    "bench:e2e": "tsx tests/bench/e2e.ts",
+    "bench:profile": "tsx tests/bench/profile.ts"
   },
   "dependencies": {
     "@noble/hashes": "^1.4.0",
