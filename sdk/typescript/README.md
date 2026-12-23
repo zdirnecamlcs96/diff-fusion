@@ -80,13 +80,14 @@ npx tsx examples/facadeUsage.ts
 
 ## Quick start — Tier 1 (`SyncEngine`)
 
-> **Alpha caveat.** The package root currently re-exports only the two facade surfaces (`DiffFusion`, `SyncEngine`, their builders, and their result types). Policies and adapters live in the repo but aren't on the public barrel yet — plan Phase 10 will expand the exports. For now, clone the repo and import via relative paths, as the shipped `examples/` do. The snippet below uses the eventual published shape so it stays correct across the barrel expansion.
-
 ```ts
 import {
+  Additive,
+  OwnedBy,
+  StateMachine,
+  StateTransition,
   SyncEngine,
-  // Published once the barrel expands:
-  //   Additive, OwnedBy, StateMachine, StateTransition, TestMemoryAdapter
+  TestMemoryAdapter,
 } from "diff-fusion";
 
 const erp = new TestMemoryAdapter("erp");
@@ -254,15 +255,12 @@ From `diff-fusion`:
 - **Tier 0 facade**: `DiffFusion`, `Conflict`, `ConflictReport`, `CompareResult`.
 - **Tier 1 facade**: `SyncEngine`, `SyncEngineBuilder`, `SyncOutcome`, `FacadeConflict`, `FacadePreview`.
 
-Deeper layers — import from sub-paths. Only reach for these when the facades don't cover your case:
-
-- **Policies**: `src/application/policy/{additive,append,ownedBy,stateMachine,escapeHatch,structural,declaration,invariants}.ts`.
-- **Ports**: `src/ports/{system,ancestor,escalation}.ts` — interfaces each adapter implements.
-- **Adapters**: `src/adapters/{testMemory,inMemoryAncestor,inMemoryEscalation,filesystemAncestor}.ts`.
-- **Orchestrator**: `src/application/orchestrator.ts` — the 7-step cycle the `SyncEngine` facade wraps.
-- **Transform / compare primitives**: `src/application/transform.ts`, `src/domain/compare.ts`.
-- **Domain types**: `src/domain/types.ts` (`JsonValue`, `CifFieldDefinition`, `cifFieldDefinition`, `SchemaFields`, `toJsonSchema`, `validateSchema`).
-- **Idempotency**: `src/domain/idempotency.ts` (`idempotencyKey`, `idempotencyKeyHex`, `canonicalStringify`).
+- **Policies**: `Additive`, `Append`, `OwnedBy`, `StateMachine`, `SetByKey`, `LastWriteWins`, `PolicyMap`, `InvariantSet`, `build`, `parsePolicyDocument`.
+- **Orchestrators**: `Orchestrator`, `BatchOrchestrator`.
+- **Ports**: `SystemPort`, `BatchSystemPort`, `Batched`, `AncestorStore`, `EscalationQueue`, `RateLimiter`, `ExternalRef`, `SyncError`, and the types they use.
+- **Contract checks for your own adapter or store**: `assertSystemPortContract`, `assertBatchPortContract`, `assertAncestorStoreContract`, `assertBatchStoreContract`, `assertLinkStoreContract`.
+- **Bundled adapters**: `FilesystemAncestorStore`, `InMemoryAncestorStore`, `InMemoryEscalationQueue`, `TestMemoryAdapter`.
+- **Idempotency**: `idempotencyKey`, `idempotencyKeyHex`.
 
 ## Examples
 
