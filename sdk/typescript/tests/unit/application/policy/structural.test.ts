@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  MergeContext,
-  type MergeOutcome,
-} from "../../../../src/application/policy/index.js";
-import {
-  OnBothChanged,
-  SetByKey,
-} from "../../../../src/application/policy/structural.js";
+import { MergeContext, type MergeOutcome } from "../../../../src/application/policy/index.js";
+import { type OnBothChanged, SetByKey } from "../../../../src/application/policy/structural.js";
 import { threeWayDiff } from "../../../../src/domain/diff/threeWay.js";
 import type { JsonValue } from "../../../../src/domain/types.js";
 
@@ -42,8 +36,18 @@ describe("SetByKey.name", () => {
 describe("additions_on_both_sides_merge", () => {
   it("accepts additions from both sides", () => {
     const anc: JsonValue = { items: [{ sku: "x", q: 1 }] };
-    const a: JsonValue = { items: [{ sku: "x", q: 1 }, { sku: "y", q: 2 }] };
-    const b: JsonValue = { items: [{ sku: "x", q: 1 }, { sku: "z", q: 3 }] };
+    const a: JsonValue = {
+      items: [
+        { sku: "x", q: 1 },
+        { sku: "y", q: 2 },
+      ],
+    };
+    const b: JsonValue = {
+      items: [
+        { sku: "x", q: 1 },
+        { sku: "z", q: 3 },
+      ],
+    };
     const log = threeWayDiff(anc, a, b);
     const outcome = policyBy("sku").merge(log.changes[0]!, ctx());
     const arr = resolvedArray(outcome);
@@ -201,10 +205,7 @@ describe("validate_against_element_schema_recurses_into_nested", () => {
       },
     };
     const policy = new SetByKey(["sku"], "externalId", "internalId");
-    policy.nested.set(
-      "subLines",
-      new SetByKey(["sku"], "extSubId", "intSubId"),
-    );
+    policy.nested.set("subLines", new SetByKey(["sku"], "extSubId", "intSubId"));
     expect(policy.validateAgainstElementSchema(schema)).toEqual([]);
   });
 });
@@ -216,12 +217,24 @@ describe("nested_policy_merges_sub_array_recursively", () => {
     };
     const a: JsonValue = {
       groups: [
-        { gid: "G1", items: [{ sku: "A", q: 1 }, { sku: "B", q: 2 }] },
+        {
+          gid: "G1",
+          items: [
+            { sku: "A", q: 1 },
+            { sku: "B", q: 2 },
+          ],
+        },
       ],
     };
     const b: JsonValue = {
       groups: [
-        { gid: "G1", items: [{ sku: "A", q: 1 }, { sku: "C", q: 3 }] },
+        {
+          gid: "G1",
+          items: [
+            { sku: "A", q: 1 },
+            { sku: "C", q: 3 },
+          ],
+        },
       ],
     };
     const log = threeWayDiff(anc, a, b);

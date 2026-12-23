@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { MergeContext } from "../../src/application/policy/index.js";
+import type { JsonValue } from "../../src/domain/types.js";
 import {
   kernelCanonicalJson,
   kernelIdempotencyKeyHex,
   kernelMergeField,
   kernelThreeWayDiff,
 } from "../../src/kernel.js";
-import { MergeContext } from "../../src/application/policy/index.js";
-import type { JsonValue } from "../../src/domain/types.js";
 
 type Vector = {
   canonicalId: string;
@@ -20,13 +20,8 @@ type Vector = {
   expectedHex: string;
 };
 
-const fixtureUrl = new URL(
-  "../../../../spec/vectors/idempotency-vectors.json",
-  import.meta.url,
-);
-const vectors = JSON.parse(
-  readFileSync(fileURLToPath(fixtureUrl), "utf8"),
-) as Vector[];
+const fixtureUrl = new URL("../../../../spec/vectors/idempotency-vectors.json", import.meta.url);
+const vectors = JSON.parse(readFileSync(fileURLToPath(fixtureUrl), "utf8")) as Vector[];
 
 describe("kernel wrapper", () => {
   it("diffs with provenance", () => {

@@ -19,8 +19,8 @@
  * and changing the interface later would ripple through every call site.
  */
 
-import type { Cursor } from "./batchSystem.js";
 import type { JsonValue } from "../domain/types.js";
+import type { Cursor } from "./batchSystem.js";
 
 /**
  * Composite key for a sync state.

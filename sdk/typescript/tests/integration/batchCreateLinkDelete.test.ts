@@ -36,7 +36,8 @@ function setup(extra: Partial<BatchOrchestratorConfig> = {}) {
 }
 
 async function count(side: TestMemoryAdapter): Promise<number> {
-  return (await side.listChangedSince(ET, undefined, 10_000)).items.filter((r) => !r.deleted).length;
+  return (await side.listChangedSince(ET, undefined, 10_000)).items.filter((r) => !r.deleted)
+    .length;
 }
 
 async function doc(side: TestMemoryAdapter, cid: string) {
@@ -56,7 +57,13 @@ describe("create, link and delete", () => {
     expect(link?.status).toBe("Linked");
     expect(link?.bId).toBeDefined();
     // Later edits sync normally.
-    await a.upsert(ET, "po-1", { kind: "Patch", changes: [["qty", 3]] }, undefined, new Uint8Array(32).fill(1));
+    await a.upsert(
+      ET,
+      "po-1",
+      { kind: "Patch", changes: [["qty", 3]] },
+      undefined,
+      new Uint8Array(32).fill(1),
+    );
     expect((await run()).synced).toBe(1);
     expect(await doc(b, "po-1")).toEqual({ qty: 3 });
     expect(await count(b)).toBe(1);
@@ -95,13 +102,20 @@ describe("create, link and delete", () => {
     expect((await store.getLinks([new AncestorKey(ET, "po-4")]))[0]?.status).toBe("Linked");
     // The link comes with a sync state, so a later edit on B syncs to A.
     expect((await store.get(new AncestorKey(ET, "po-4")))?.agreed).toEqual({ qty: 4 });
-    await b.upsert(ET, "po-4", { kind: "Patch", changes: [["qty", 5]] }, undefined, new Uint8Array(32).fill(4));
+    await b.upsert(
+      ET,
+      "po-4",
+      { kind: "Patch", changes: [["qty", 5]] },
+      undefined,
+      new Uint8Array(32).fill(4),
+    );
     await run();
     expect(await doc(a, "po-4")).toEqual({ qty: 5 });
   });
 
   it("depends_on: parents are created first; a child of a failed parent waits", async () => {
-    const parentOf = (cid: string) => (cid.startsWith("line-") ? [new AncestorKey(ET, `po-${cid.slice(5)}`)] : []);
+    const parentOf = (cid: string) =>
+      cid.startsWith("line-") ? [new AncestorKey(ET, `po-${cid.slice(5)}`)] : [];
     const { a, b, run } = setup({ dependsOn: (_et, cid) => parentOf(cid) });
     a.seed(ET, "line-1", { qty: 1 });
     a.seed(ET, "po-1", { qty: 1 });
@@ -134,7 +148,13 @@ describe("create, link and delete", () => {
     expect(report.escalated).toBe(1);
     expect(await doc(b, "po-9")).toEqual({ qty: 9 });
     expect((await store.getLinks([new AncestorKey(ET, "po-9")]))[0]?.status).toBe("Deleted");
-    await b.upsert(ET, "po-9", { kind: "Patch", changes: [["qty", 10]] }, undefined, new Uint8Array(32).fill(9));
+    await b.upsert(
+      ET,
+      "po-9",
+      { kind: "Patch", changes: [["qty", 10]] },
+      undefined,
+      new Uint8Array(32).fill(9),
+    );
     await run();
     expect(await doc(a, "po-9")).toBeUndefined();
   });

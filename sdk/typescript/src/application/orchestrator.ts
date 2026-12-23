@@ -19,19 +19,20 @@
  * nothing.
  */
 
-import type { JsonValue } from "../domain/types.js";
 import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
 import { getAtPath, setAtPath } from "../domain/jsonPath.js";
+import type { JsonValue } from "../domain/types.js";
+import { kernelCompareJson } from "../kernel.js";
 import {
   AncestorKey,
+  type AncestorStore,
   AncestorStoreConflict,
   AncestorStoreError,
-  type AncestorStore,
-  jsonEqual,
   type Pending,
   SyncState,
+  jsonEqual,
 } from "../ports/ancestor.js";
 import {
   EscalationError,
@@ -39,19 +40,13 @@ import {
   type EscalationKey,
   type EscalationQueue,
 } from "../ports/escalation.js";
-import type {
-  ConditionalWrites,
-  ExternalRef,
-  SystemPort,
-  UpsertPayload,
-} from "../ports/system.js";
-import { kernelCompareJson } from "../kernel.js";
+import type { ConditionalWrites, ExternalRef, SystemPort, UpsertPayload } from "../ports/system.js";
 import {
   MergeContext,
   PolicyMap,
   Resolution,
-  resolve,
   type UnresolvedConflict,
+  resolve,
 } from "./policy/index.js";
 import { InvariantSet } from "./policy/invariants.js";
 import { OwnedBy } from "./policy/ownedBy.js";
@@ -109,10 +104,12 @@ export class CapabilityError extends Error {
     readonly strength: ConditionalWrites,
   ) {
     super(
-      `field '${path}' uses policy '${policy}', which writes to both sides, but system ` +
-        `'${system}' declares ${strength} conditional writes; a concurrent write there can ` +
-        "be lost. Use a Strong adapter, make the field OwnedBy, or set " +
+      [
+        `field '${path}' uses policy '${policy}', which writes to both sides, but system`,
+        `'${system}' declares ${strength} conditional writes; a concurrent write there can`,
+        "be lost. Use a Strong adapter, make the field OwnedBy, or set",
         "allowBestEffortSharedFields",
+      ].join(" "),
     );
   }
 }
@@ -276,8 +273,12 @@ export class Orchestrator {
     next.baseB = keepBlocked(views.viewB, state.baseB, blocked);
     next.versionA = views.freshRefA.version;
     next.versionB = views.freshRefB.version;
-    const pushA = holdsA ? undefined : newPending(this.sideA, canonicalId, targetA, views.freshRefA);
-    const pushB = holdsB ? undefined : newPending(this.sideB, canonicalId, targetB, views.freshRefB);
+    const pushA = holdsA
+      ? undefined
+      : newPending(this.sideA, canonicalId, targetA, views.freshRefA);
+    const pushB = holdsB
+      ? undefined
+      : newPending(this.sideB, canonicalId, targetB, views.freshRefB);
     if (pushA !== undefined) next.pendingA.push(pushA);
     if (pushB !== undefined) next.pendingB.push(pushB);
 

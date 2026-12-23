@@ -10,18 +10,23 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../src/domain/types.js";
-import { SyncError } from "../../src/domain/error.js";
-import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
-import { SyncState, AncestorKey } from "../../src/ports/ancestor.js";
-import { type ExternalRef, type SystemPort, type UpsertOutcome, type UpsertPayload } from "../../src/ports/system.js";
-import { PolicyMap } from "../../src/application/policy/index.js";
+import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
+import { Orchestrator } from "../../src/application/orchestrator.js";
 import { Additive } from "../../src/application/policy/additive.js";
 import { Append } from "../../src/application/policy/append.js";
+import { PolicyMap } from "../../src/application/policy/index.js";
 import { OwnedBy } from "../../src/application/policy/ownedBy.js";
-import { Orchestrator } from "../../src/application/orchestrator.js";
+import { SyncError } from "../../src/domain/error.js";
+import type { JsonValue } from "../../src/domain/types.js";
+import { AncestorKey, SyncState } from "../../src/ports/ancestor.js";
+import type {
+  ExternalRef,
+  SystemPort,
+  UpsertOutcome,
+  UpsertPayload,
+} from "../../src/ports/system.js";
 
 const ENTITY = "purchase_order";
 const ID = "PO-1";
@@ -334,7 +339,13 @@ describe("User edit between a failed push and the retry", () => {
     await expect(orch.runCycleAt(ENTITY, ID, NOW)).rejects.toBeInstanceOf(SyncError);
 
     // User edit on B, outside the sync (no expected version).
-    await innerB.upsert(ENTITY, ID, { kind: "Full", value: { qty: 15 } }, undefined, new Uint8Array(32).fill(7));
+    await innerB.upsert(
+      ENTITY,
+      ID,
+      { kind: "Full", value: { qty: 15 } },
+      undefined,
+      new Uint8Array(32).fill(7),
+    );
 
     sideB.allowUpsert();
     await orch.runCycleAt(ENTITY, ID, NOW + 1);

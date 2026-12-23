@@ -78,7 +78,8 @@ async function assertC1Preservation(port: SystemPort, raw: RawAccess): Promise<v
 
   const cif: JsonValue = { shared: "new" };
   const ik = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif);
-  (await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, seeded.version, ik)).extRef;
+  (await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, seeded.version, ik))
+    .extRef;
 
   const after = await raw.readRaw(entityType, canonicalId);
   const afterObj = after as Record<string, JsonValue>;
@@ -104,7 +105,9 @@ async function assertC2VersionGuard(port: SystemPort): Promise<void> {
   const canonicalId = "conformance-c2";
   const cif: JsonValue = { shared: "v1" };
   const ik1 = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif);
-  const created = (await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, undefined, ik1)).extRef;
+  const created = (
+    await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, undefined, ik1)
+  ).extRef;
 
   const stale = `stale-${created.version ?? "none"}`;
   const cif2: JsonValue = { shared: "v2" };
@@ -140,8 +143,12 @@ async function assertC3Idempotency(port: SystemPort): Promise<void> {
   const cif: JsonValue = { shared: "same" };
   const ik = idempotencyKey(canonicalId, port.systemType(), "upsert", undefined, cif);
 
-  const r1 = (await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, undefined, ik)).extRef;
-  const r2 = (await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, undefined, ik)).extRef;
+  const r1 = (
+    await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, undefined, ik)
+  ).extRef;
+  const r2 = (
+    await port.upsert(entityType, canonicalId, { kind: "Full", value: cif }, undefined, ik)
+  ).extRef;
 
   if (r1.system !== r2.system || r1.externalId !== r2.externalId || r1.version !== r2.version) {
     throw new Error(
@@ -182,7 +189,10 @@ export async function assertAncestorStoreContract(store: AncestorStore): Promise
     "S1: expecting a seq on a missing key is a Conflict",
   );
   await store.compareAndPut(key, undefined, state(1, 1));
-  check((await store.get(key))?.agreed !== undefined && (await seqOf()) === 1, "S2: expected undefined creates a missing key");
+  check(
+    (await store.get(key))?.agreed !== undefined && (await seqOf()) === 1,
+    "S2: expected undefined creates a missing key",
+  );
   check(
     await isConflict(store.compareAndPut(key, undefined, state(2, 1))),
     "S3: expected undefined on an existing key is a Conflict",
@@ -248,14 +258,19 @@ export async function assertBatchPortContract(port: BatchSystemPort): Promise<vo
   if (fetched[1]!.ok) fail("B2: the missing record fails alone");
 
   if (port.capabilities?.().conditionalWrites === "Strong") {
-    const mixed = await port.upsertMany(ET, [item("b4", 4), item("b1", 9, "stale-version"), item("b5", 5)]);
+    const mixed = await port.upsertMany(ET, [
+      item("b4", 4),
+      item("b1", 9, "stale-version"),
+      item("b5", 5),
+    ]);
     if (!mixed[0]!.ok || !mixed[2]!.ok) fail("B2: the other writes land");
     const stale = mixed[1]!;
-    if (stale.ok || stale.error.kind !== "StaleWrite") fail("B2: a Strong port rejects the stale item alone");
+    if (stale.ok || stale.error.kind !== "StaleWrite")
+      fail("B2: a Strong port rejects the stale item alone");
   }
 
   // B3: listing. The cursor is taken at the start of a read.
-  let first;
+  let first: Awaited<ReturnType<BatchSystemPort["listChangedSince"]>>;
   try {
     first = await port.listChangedSince(ET, undefined, 1);
   } catch (e) {
@@ -336,12 +351,14 @@ export async function assertBatchStoreContract(store: AncestorStore): Promise<vo
   if (res.length !== 3) fail("S8: one result per entry");
   if (!res[0]!.ok || !res[2]!.ok) fail("S8: the other entries are written");
   const r1 = res[1]!;
-  if (r1.ok || !(r1.error instanceof AncestorStoreConflict)) fail("S8: the stale entry conflicts alone");
+  if (r1.ok || !(r1.error instanceof AncestorStoreConflict))
+    fail("S8: the stale entry conflicts alone");
   if ((await store.get(k("1")))?.seq !== 1) fail("S8: the stale entry wrote nothing");
 
   // S9: leases. Tokens increase; only the current, live token commits.
   const t1 = (await acquireLease.call(store, "L", 1000, 0)) ?? fail("S9: a free lease is granted");
-  if ((await acquireLease.call(store, "L", 1000, 10)) !== undefined) fail("S9: a held lease is refused");
+  if ((await acquireLease.call(store, "L", 1000, 10)) !== undefined)
+    fail("S9: a held lease is refused");
   const fenced = await compareAndPutMany.call(
     store,
     [{ key: k("4"), expectedSeq: undefined, state: st(4, 1) }],
@@ -349,7 +366,8 @@ export async function assertBatchStoreContract(store: AncestorStore): Promise<vo
   );
   if (!fenced[0]!.ok) fail("S9: the holder commits");
   if (!(await renewLease.call(store, "L", t1, 1000, 500))) fail("S9: the holder renews");
-  const t2 = (await acquireLease.call(store, "L", 1000, 2000)) ?? fail("S9: an expired lease is granted");
+  const t2 =
+    (await acquireLease.call(store, "L", 1000, 2000)) ?? fail("S9: an expired lease is granted");
   if (t2 <= t1) fail("S9: fencing tokens increase");
   const stale = await compareAndPutMany.call(
     store,
@@ -361,7 +379,8 @@ export async function assertBatchStoreContract(store: AncestorStore): Promise<vo
   if ((await store.get(k("5"))) !== undefined) fail("S9: a stale token writes nothing");
   if (await renewLease.call(store, "L", t1, 1000, 2002)) fail("S9: a stale token cannot renew");
   await releaseLease.call(store, "L", t2);
-  const t3 = (await acquireLease.call(store, "L", 1000, 2003)) ?? fail("S9: a released lease is granted");
+  const t3 =
+    (await acquireLease.call(store, "L", 1000, 2003)) ?? fail("S9: a released lease is granted");
   if (t3 <= t2) fail("S9: tokens keep increasing after a release");
 
   // S10: checkpoints round-trip, and only the lease holder saves one.
@@ -373,7 +392,12 @@ export async function assertBatchStoreContract(store: AncestorStore): Promise<vo
   }
   let rejected = false;
   try {
-    await putCheckpoint.call(store, "C", { ...point, retry: [] }, { name: "L", token: t2, nowMs: 2005 });
+    await putCheckpoint.call(
+      store,
+      "C",
+      { ...point, retry: [] },
+      { name: "L", token: t2, nowMs: 2005 },
+    );
   } catch (e) {
     rejected = e instanceof LeaseLost;
   }
@@ -396,7 +420,11 @@ export async function assertLinkStoreContract(store: AncestorStore): Promise<voi
   const token = (await acquireLease.call(store, "LL", 1000, 0)) ?? fail("L1: lease granted");
   const fence = { name: "LL", token, nowMs: 1 };
   const pending = { aId: "A-1", bId: undefined, status: "PendingCreateB", seq: 1 } as const;
-  const put1 = await compareAndPutLinks.call(store, [{ key: k("1"), expectedSeq: undefined, link: pending }], fence);
+  const put1 = await compareAndPutLinks.call(
+    store,
+    [{ key: k("1"), expectedSeq: undefined, link: pending }],
+    fence,
+  );
   if (!put1[0]!.ok) fail("L1: a new link is written");
   const got = await getLinks.call(store, [k("missing"), k("1")]);
   if (got[0] !== undefined) fail("L1: a missing link is undefined");

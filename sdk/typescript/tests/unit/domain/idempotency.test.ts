@@ -53,7 +53,9 @@ describe("idempotencyKey — ported Rust tests", () => {
     // Without length-prefixing, ("a", "bc", ...) and ("ab", "c", ...)
     // could hash the same if fields were simply concatenated.
     const p: JsonValue = null;
-    expect(idempotencyKey("a", "sys_b", "bc", undefined, p)).not.toEqual(idempotencyKey("ab", "sys_b", "c", undefined, p));
+    expect(idempotencyKey("a", "sys_b", "bc", undefined, p)).not.toEqual(
+      idempotencyKey("ab", "sys_b", "c", undefined, p),
+    );
   });
 
   it("hex_form_is_64_chars_lowercase", () => {
@@ -108,9 +110,9 @@ describe("canonicalStringify", () => {
   });
 
   it("recurses into nested objects and arrays", () => {
-    expect(
-      canonicalStringify({ z: [{ b: 2, a: 1 }], y: { d: 4, c: 3 } }),
-    ).toBe('{"y":{"c":3,"d":4},"z":[{"a":1,"b":2}]}');
+    expect(canonicalStringify({ z: [{ b: 2, a: 1 }], y: { d: 4, c: 3 } })).toBe(
+      '{"y":{"c":3,"d":4},"z":[{"a":1,"b":2}]}',
+    );
   });
 
   it("emits null, booleans, and empty structures identically to Rust", () => {
@@ -150,7 +152,7 @@ describe("property tests", () => {
   // Deep-clone helper that shuffles object key insertion order without altering
   // semantic value — used to prove canonicalStringify is permutation-invariant.
   function permuteKeys(v: JsonValue, rng: () => number): JsonValue {
-    if (v === null || typeof v !== "number" && typeof v !== "object") {
+    if (v === null || (typeof v !== "number" && typeof v !== "object")) {
       return v;
     }
     if (Array.isArray(v)) {
@@ -253,10 +255,7 @@ type Vector = {
   expectedHex: string;
 };
 
-const fixtureUrl = new URL(
-  "../../../../../spec/vectors/idempotency-vectors.json",
-  import.meta.url,
-);
+const fixtureUrl = new URL("../../../../../spec/vectors/idempotency-vectors.json", import.meta.url);
 const vectors = JSON.parse(readFileSync(fileURLToPath(fixtureUrl), "utf8")) as Vector[];
 
 describe("cross-language vectors", () => {

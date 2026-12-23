@@ -18,15 +18,15 @@ import {
   type AncestorStore,
   AncestorStoreConflict,
   type CasEntry,
-  type Checkpoint,
   type CasResult,
+  type Checkpoint,
   type Fence,
-  fenceOk,
   LeaseLost,
   type LeaseRow,
   type Link,
   type LinkEntry,
   type SyncState,
+  fenceOk,
 } from "../ports/ancestor.js";
 
 export class InMemoryAncestorStore implements AncestorStore {

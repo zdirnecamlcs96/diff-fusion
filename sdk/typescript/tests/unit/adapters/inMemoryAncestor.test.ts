@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SyncState, AncestorKey } from "../../../src/ports/ancestor.js";
 import { InMemoryAncestorStore } from "../../../src/adapters/inMemoryAncestor.js";
+import { AncestorKey, SyncState } from "../../../src/ports/ancestor.js";
 
 describe("put_then_get_roundtrips", () => {
   it("stores then returns the same SyncState", async () => {

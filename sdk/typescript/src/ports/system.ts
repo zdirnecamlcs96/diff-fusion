@@ -115,7 +115,10 @@ export interface SystemPort {
   systemType(): string;
 
   /** Fetch the current canonical view for the given external ref. */
-  fetch(entityType: string, ext: ExternalRef): Promise<{
+  fetch(
+    entityType: string,
+    ext: ExternalRef,
+  ): Promise<{
     canonical: JsonValue;
     ref: ExternalRef;
   }>;
@@ -128,10 +131,7 @@ export interface SystemPort {
    * adapter can't tell whether the entity already exists externally, it
    * creates a second record.
    */
-  findByCanonicalId(
-    entityType: string,
-    canonicalId: string,
-  ): Promise<ExternalRef | undefined>;
+  findByCanonicalId(entityType: string, canonicalId: string): Promise<ExternalRef | undefined>;
 
   /**
    * Upsert canonical state. Resolves to the new {@link ExternalRef} (with the

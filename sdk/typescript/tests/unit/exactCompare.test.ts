@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { kernelCompareJsonRaw } from "../../src/kernel.js";
 
-const changes = (a: string, b: string) => (JSON.parse(kernelCompareJsonRaw(a, b)) as unknown[]).length;
+const changes = (a: string, b: string) =>
+  (JSON.parse(kernelCompareJsonRaw(a, b)) as unknown[]).length;
 
 describe("exact compare", () => {
   it("absent vs null is a change", () => {

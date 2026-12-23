@@ -12,12 +12,8 @@
  * assert this and the TS port preserves the property.
  */
 
-import type { JsonValue } from "../domain/types.js";
 import { InMemoryAncestorStore } from "../adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../adapters/inMemoryEscalation.js";
-import { SyncState, AncestorKey, type AncestorStore } from "../ports/ancestor.js";
-import type { EscalationQueue } from "../ports/escalation.js";
-import type { SystemPort } from "../ports/system.js";
 import { type CycleOutcome, Orchestrator } from "../application/orchestrator.js";
 import {
   type ConflictClass,
@@ -27,6 +23,10 @@ import {
 } from "../application/policy/index.js";
 import { type Invariant, InvariantSet } from "../application/policy/invariants.js";
 import { OwnedBy } from "../application/policy/ownedBy.js";
+import type { JsonValue } from "../domain/types.js";
+import { AncestorKey, type AncestorStore, SyncState } from "../ports/ancestor.js";
+import type { EscalationQueue } from "../ports/escalation.js";
+import type { SystemPort } from "../ports/system.js";
 
 /**
  * What happened during a sync. The facade flattens the orchestrator's

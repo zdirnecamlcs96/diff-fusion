@@ -22,17 +22,11 @@ import type { SystemPort } from "../../src/ports/system.js";
  * The factory is called fresh for every `it()` so checks cannot observe each
  * other's state. This mirrors the Rust suite's habit of reseeding per test.
  */
-export function runContractSuite(
-  label: string,
-  makeAdapter: () => SystemPort,
-): void {
+export function runContractSuite(label: string, makeAdapter: () => SystemPort): void {
   describe(`SystemPort contract: ${label}`, () => {
     it("find_by_canonical_id returns undefined for missing entity", async () => {
       const port = makeAdapter();
-      const r = await port.findByCanonicalId(
-        "contract_entity",
-        "contract_id_missing",
-      );
+      const r = await port.findByCanonicalId("contract_entity", "contract_id_missing");
       expect(r).toBeUndefined();
     });
 
@@ -40,19 +34,18 @@ export function runContractSuite(
       const port = makeAdapter();
       const payload = { contract_field: "found" };
       const k = idempotencyKey("contract_id_1", "contract_sys", "upsert", undefined, payload);
-      const inserted = (await port.upsert(
-        "contract_entity",
-        "contract_id_1",
-        { kind: "Full", value: payload },
-        undefined,
-        k,
-      )).extRef;
+      const inserted = (
+        await port.upsert(
+          "contract_entity",
+          "contract_id_1",
+          { kind: "Full", value: payload },
+          undefined,
+          k,
+        )
+      ).extRef;
       expect(inserted.system).toBe(port.systemType());
 
-      const found = await port.findByCanonicalId(
-        "contract_entity",
-        "contract_id_1",
-      );
+      const found = await port.findByCanonicalId("contract_entity", "contract_id_1");
       expect(found).toBeDefined();
       expect(found!.externalId).toBe(inserted.externalId);
     });
@@ -64,13 +57,15 @@ export function runContractSuite(
       const port = makeAdapter();
       const payload = { x: 42 };
       const k = idempotencyKey("contract_id_fetch", "contract_sys", "upsert", undefined, payload);
-      const r = (await port.upsert(
-        "contract_entity",
-        "contract_id_fetch",
-        { kind: "Full", value: payload },
-        undefined,
-        k,
-      )).extRef;
+      const r = (
+        await port.upsert(
+          "contract_entity",
+          "contract_id_fetch",
+          { kind: "Full", value: payload },
+          undefined,
+          k,
+        )
+      ).extRef;
       const { canonical } = await port.fetch("contract_entity", r);
       expect(canonical).toEqual(payload);
     });
@@ -78,7 +73,13 @@ export function runContractSuite(
     it("expectVersion on a missing record is a stale write", async () => {
       const port = makeAdapter();
       const payload = {};
-      const k = idempotencyKey("contract_id_no_record", "contract_sys", "upsert", undefined, payload);
+      const k = idempotencyKey(
+        "contract_id_no_record",
+        "contract_sys",
+        "upsert",
+        undefined,
+        payload,
+      );
       await expect(
         port.upsert(
           "contract_entity",
@@ -87,9 +88,7 @@ export function runContractSuite(
           "1",
           k,
         ),
-      ).rejects.toSatisfy(
-        (e) => e instanceof SyncError && e.kind === "StaleWrite",
-      );
+      ).rejects.toSatisfy((e) => e instanceof SyncError && e.kind === "StaleWrite");
     });
   });
 }

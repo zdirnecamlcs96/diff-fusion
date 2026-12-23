@@ -40,10 +40,11 @@ jobs:
           cache: npm
           cache-dependency-path: sdk/typescript/package-lock.json
 
-      - name: npm test
+      - name: lint and npm test
         working-directory: sdk/typescript
         run: |
           npm ci
+          npm run lint
           npm test
 
   go:

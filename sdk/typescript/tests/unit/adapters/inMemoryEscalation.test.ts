@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type {
-  FieldChange,
-} from "../../../src/domain/diff/threeWay.js";
-import type {
-  UnresolvedConflict,
-} from "../../../src/application/policy/index.js";
-import { EscalationItem } from "../../../src/ports/escalation.js";
 import { InMemoryEscalationQueue } from "../../../src/adapters/inMemoryEscalation.js";
+import type { UnresolvedConflict } from "../../../src/application/policy/index.js";
+import type { FieldChange } from "../../../src/domain/diff/threeWay.js";
+import { EscalationItem } from "../../../src/ports/escalation.js";
 
-function item(path: string, b: number = 2): EscalationItem {
+function item(path: string, b = 2): EscalationItem {
   const change: FieldChange = {
     path,
     oldValue: 0,
@@ -96,7 +92,9 @@ describe("values_hash matches Rust", () => {
   it("is the kernel idempotency key over [base, A, B]", () => {
     // Same inputs as the Rust in_memory_escalation tests; equal hashes let
     // a queue shared by both runtimes deduplicate across them.
-    expect(item("price").valuesHash).toBe("a43aaec0025d1fb300b5cb0dbe1cbd3a16782da299aa06a8afe57a7ef0ad61ff");
+    expect(item("price").valuesHash).toBe(
+      "a43aaec0025d1fb300b5cb0dbe1cbd3a16782da299aa06a8afe57a7ef0ad61ff",
+    );
     expect(item("price").valuesHash).toBe(item("price").valuesHash);
     expect(item("price", 3).valuesHash).not.toBe(item("price").valuesHash);
   });

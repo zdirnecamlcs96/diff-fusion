@@ -10,19 +10,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../src/domain/types.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { Additive } from "../../src/application/policy/additive.js";
+import type { Invariant, InvariantOutcome } from "../../src/application/policy/invariants.js";
 import { OwnedBy } from "../../src/application/policy/ownedBy.js";
-import {
-  StateMachine,
-  StateTransition,
-} from "../../src/application/policy/stateMachine.js";
+import { StateMachine, StateTransition } from "../../src/application/policy/stateMachine.js";
 import { SetByKey } from "../../src/application/policy/structural.js";
-import type {
-  Invariant,
-  InvariantOutcome,
-} from "../../src/application/policy/invariants.js";
+import type { JsonValue } from "../../src/domain/types.js";
 import { SyncEngine } from "../../src/drivers/syncEngine.js";
 
 const ENTITY = "purchase_order";
@@ -78,11 +72,7 @@ class NeverNegativeQty implements Invariant {
     return "never_negative_qty";
   }
   check(_prev: JsonValue, candidate: JsonValue): InvariantOutcome {
-    if (
-      typeof candidate === "object" &&
-      candidate !== null &&
-      !Array.isArray(candidate)
-    ) {
+    if (typeof candidate === "object" && candidate !== null && !Array.isArray(candidate)) {
       const q = (candidate as { qty_recv?: JsonValue }).qty_recv;
       if (typeof q === "number" && q < 0) {
         return { kind: "Reject", reason: "qty_recv must not be negative" };
@@ -140,10 +130,16 @@ describe("set_by_key_merges_additions_from_both_sides", () => {
 
     const ancestor: JsonValue = { items: [{ sku: "X", q: 1 }] };
     erp.seed(ENTITY, ID, {
-      items: [{ sku: "X", q: 1 }, { sku: "Y", q: 2 }],
+      items: [
+        { sku: "X", q: 1 },
+        { sku: "Y", q: 2 },
+      ],
     });
     inv.seed(ENTITY, ID, {
-      items: [{ sku: "X", q: 1 }, { sku: "Z", q: 3 }],
+      items: [
+        { sku: "X", q: 1 },
+        { sku: "Z", q: 3 },
+      ],
     });
 
     const engine = SyncEngine.builder(erp, inv)
@@ -154,7 +150,10 @@ describe("set_by_key_merges_additions_from_both_sides", () => {
     const outcome = await engine.sync(ENTITY, ID);
     expect(outcome.kind).toBe("Synced");
 
-    for (const [port, label] of [[erp, "erp"], [inv, "inv"]] as const) {
+    for (const [port, label] of [
+      [erp, "erp"],
+      [inv, "inv"],
+    ] as const) {
       const ext = (await port.findByCanonicalId(ENTITY, ID))!;
       const { canonical } = await port.fetch(ENTITY, ext);
       const items = (canonical as { items: Array<{ sku: string }> }).items;
@@ -218,7 +217,10 @@ describe("set_by_key_honors_unilateral_deletion", () => {
     const outcome = await engine.sync(ENTITY, ID);
     expect(outcome.kind).toBe("Synced");
 
-    for (const [port, label] of [[erp, "erp"], [inv, "inv"]] as const) {
+    for (const [port, label] of [
+      [erp, "erp"],
+      [inv, "inv"],
+    ] as const) {
       const ext = (await port.findByCanonicalId(ENTITY, ID))!;
       const { canonical } = await port.fetch(ENTITY, ext);
       const items = (canonical as { items: Array<{ sku: string }> }).items;
@@ -236,11 +238,7 @@ class CapAt100 implements Invariant {
     return "cap_at_100";
   }
   check(_prev: JsonValue, candidate: JsonValue): InvariantOutcome {
-    if (
-      typeof candidate !== "object" ||
-      candidate === null ||
-      Array.isArray(candidate)
-    ) {
+    if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
       return { kind: "Pass" };
     }
     const obj = candidate as { [k: string]: JsonValue };
@@ -271,7 +269,10 @@ describe("invariant_transform_propagates_through_facade_to_adapter_state", () =>
     const outcome = await engine.sync(ENTITY, ID);
     expect(outcome.kind).toBe("Synced");
 
-    for (const [port, label] of [[erp, "erp"], [inv, "inv"]] as const) {
+    for (const [port, label] of [
+      [erp, "erp"],
+      [inv, "inv"],
+    ] as const) {
       const ref = (await port.findByCanonicalId(ENTITY, ID))!;
       const { canonical } = await port.fetch(ENTITY, ref);
       expect(canonical, `${label} must reflect transformed value`).toEqual({
@@ -318,18 +319,13 @@ describe("policy_rejection_surfaces_policy_conflict_class", () => {
     inv.seed(ENTITY, ID, { status: "draft" });
 
     const engine = SyncEngine.builder(erp, inv)
-      .policy(
-        "status",
-        new StateMachine([new StateTransition("open", "closed")]),
-      )
+      .policy("status", new StateMachine([new StateTransition("open", "closed")]))
       .build();
 
     const outcome = await engine.sync(ENTITY, ID);
     expect(outcome.kind).toBe("Escalated");
     if (outcome.kind === "Escalated") {
-      expect(
-        outcome.conflicts.some((c) => c.class === "PolicyConflict"),
-      ).toBe(true);
+      expect(outcome.conflicts.some((c) => c.class === "PolicyConflict")).toBe(true);
     }
   });
 });
@@ -373,11 +369,7 @@ describe("unregistered_conflict_is_visible_without_knowing_inner_types", () => {
     const outcome = await engine.sync(ENTITY, ID);
     expect(outcome.kind).toBe("Escalated");
     if (outcome.kind === "Escalated") {
-      expect(
-        outcome.conflicts.some(
-          (c) => c.path === "price" || c.path === "qty_recv",
-        ),
-      ).toBe(true);
+      expect(outcome.conflicts.some((c) => c.path === "price" || c.path === "qty_recv")).toBe(true);
     }
   });
 });
@@ -450,9 +442,7 @@ describe("validate_against_schema_fails_when_schema_omits_field_entirely", () =>
       .validateAgainstSchema(schema);
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.errors.some((e) => e.includes("no CIF schema declared"))).toBe(
-        true,
-      );
+      expect(result.errors.some((e) => e.includes("no CIF schema declared"))).toBe(true);
     }
   });
 });

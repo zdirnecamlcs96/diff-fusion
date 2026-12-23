@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { UnresolvedConflict } from "../../../src/application/policy/index.js";
+import type { JsonValue } from "../../../src/domain/types.js";
 import {
-  SyncState,
   AncestorKey,
-  AncestorStoreError,
   type AncestorStore,
+  AncestorStoreError,
+  SyncState,
 } from "../../../src/ports/ancestor.js";
 import {
   EscalationError,
@@ -11,8 +13,6 @@ import {
   type EscalationQueue,
 } from "../../../src/ports/escalation.js";
 import { ExternalRef, type SystemPort } from "../../../src/ports/system.js";
-import type { JsonValue } from "../../../src/domain/types.js";
-import type { UnresolvedConflict } from "../../../src/application/policy/index.js";
 
 // The Rust unit tests for ports are mostly struct-construction smoke checks.
 // Ports in TS are interface-only, so the real guarantee is "tsc passes", which
@@ -110,7 +110,6 @@ describe("ports/escalation", () => {
     expect(await queue.len()).toBe(1);
     expect(await queue.isEmpty()).toBe(false);
   });
-
 });
 
 describe("ports/system", () => {
@@ -144,13 +143,15 @@ describe("ports/system", () => {
     const fetched = await port.fetch("T", ext);
     expect(fetched.canonical).toEqual({ hello: "world" });
 
-    const upserted = (await port.upsert(
-      "T",
-      "id",
-      { kind: "Full", value: { x: 1 } as JsonValue },
-      undefined,
-      new Uint8Array(32),
-    )).extRef;
+    const upserted = (
+      await port.upsert(
+        "T",
+        "id",
+        { kind: "Full", value: { x: 1 } as JsonValue },
+        undefined,
+        new Uint8Array(32),
+      )
+    ).extRef;
     expect(upserted.externalId).toBe("ext-1");
   });
 });

@@ -43,6 +43,7 @@ export class TokenBucketRateLimiter implements RateLimiter {
     b.atMs = now;
     b.tokens -= cost;
     this.buckets.set(system, b);
-    if (b.tokens < 0) await this.clock.sleep(Math.ceil((-b.tokens * 1000) / limit.requestsPerSecond));
+    if (b.tokens < 0)
+      await this.clock.sleep(Math.ceil((-b.tokens * 1000) / limit.requestsPerSecond));
   }
 }

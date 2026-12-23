@@ -4,8 +4,8 @@ import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { CapabilityError, Orchestrator } from "../../src/application/orchestrator.js";
-import { PolicyMap } from "../../src/application/policy/index.js";
 import { Additive } from "../../src/application/policy/additive.js";
+import { PolicyMap } from "../../src/application/policy/index.js";
 import { OwnedBy } from "../../src/application/policy/ownedBy.js";
 
 const build = (policies: PolicyMap, allowBestEffortSharedFields?: boolean) =>

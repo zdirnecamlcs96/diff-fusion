@@ -14,7 +14,10 @@ import type { JsonValue } from "../../src/domain/types.js";
 
 function doc(fields: number): Record<string, unknown> {
   return Object.fromEntries(
-    Array.from({ length: fields }, (_, i) => [`field_${i}`, { qty: i, name: `item ${i}`, tags: ["a", "b"] }]),
+    Array.from({ length: fields }, (_, i) => [
+      `field_${i}`,
+      { qty: i, name: `item ${i}`, tags: ["a", "b"] },
+    ]),
   );
 }
 

@@ -20,7 +20,9 @@ type PolicyVector = {
   isErr: boolean;
 };
 
-const path = fileURLToPath(new URL("../../../../spec/vectors/policy-vectors.json", import.meta.url));
+const path = fileURLToPath(
+  new URL("../../../../spec/vectors/policy-vectors.json", import.meta.url),
+);
 const vectors = (JSON.parse(readFileSync(path, "utf8")) as { policy: PolicyVector[] }).policy;
 
 describe("policy vectors (split diff + resolve)", () => {

@@ -14,10 +14,10 @@
  * escalation queue.
  */
 
+import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import { SyncError } from "../domain/error.js";
 import { idempotencyKey } from "../domain/idempotency.js";
 import type { JsonValue } from "../domain/types.js";
-import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
 import {
   AncestorKey,
   type AncestorStore,
@@ -316,7 +316,8 @@ export class BatchOrchestrator {
         const v = s === "a" ? va : vb;
         const echoed = await echoCheck(
           {
-            wasApplied: (e, c, k) => this.request(s, () => side.wasApplied?.(e, c, k) ?? Promise.resolve(undefined)),
+            wasApplied: (e, c, k) =>
+              this.request(s, () => side.wasApplied?.(e, c, k) ?? Promise.resolve(undefined)),
             normalize: (x) => normalize(side, x),
           },
           et,
@@ -329,9 +330,17 @@ export class BatchOrchestrator {
             : { base: state.baseB, holdsAgreed: state.holdsAgreedB, pending: state.pendingB },
         );
         if (s === "a") {
-          ({ base: state.baseA, holdsAgreed: state.holdsAgreedA, pending: state.pendingA } = echoed);
+          ({
+            base: state.baseA,
+            holdsAgreed: state.holdsAgreedA,
+            pending: state.pendingA,
+          } = echoed);
         } else {
-          ({ base: state.baseB, holdsAgreed: state.holdsAgreedB, pending: state.pendingB } = echoed);
+          ({
+            base: state.baseB,
+            holdsAgreed: state.holdsAgreedB,
+            pending: state.pendingB,
+          } = echoed);
         }
       }
       work.push({ i, state, v: { a: va, b: vb } });
@@ -348,7 +357,13 @@ export class BatchOrchestrator {
       let changelog: Changelog;
       let merged: JsonValue;
       try {
-        changelog = threeWayDiffSplit(state.agreed, state.baseA, v.a.canonical, state.baseB, v.b.canonical);
+        changelog = threeWayDiffSplit(
+          state.agreed,
+          state.baseA,
+          v.a.canonical,
+          state.baseB,
+          v.b.canonical,
+        );
         merged = state.agreed;
         if (changelog.changes.length > 0) {
           const resolution = resolve(changelog, this.policies, ctx);
@@ -465,8 +480,10 @@ export class BatchOrchestrator {
           continue;
         }
         any = true;
-        const saved = out.confirmed !== undefined ? out.confirmed : normalize(this.side[s], p.value);
-        const keep = (q: Pending) => !Buffer.from(q.idempotencyKey).equals(Buffer.from(p.idempotencyKey));
+        const saved =
+          out.confirmed !== undefined ? out.confirmed : normalize(this.side[s], p.value);
+        const keep = (q: Pending) =>
+          !Buffer.from(q.idempotencyKey).equals(Buffer.from(p.idempotencyKey));
         if (s === "a") {
           done.baseA = saved;
           done.holdsAgreedA = true;
@@ -510,11 +527,18 @@ export class BatchOrchestrator {
         const side = this.side[s];
         const del = side.deleteMany?.bind(side);
         const results = del
-          ? await this.chunked(s, todo, (chunk) => del(et, chunk.map((d) => d.survivor.extRef)))
-          : todo.map((): ItemResult<void> => ({
-              ok: false,
-              error: SyncError.unsupported(`${side.systemType()} cannot delete`),
-            }));
+          ? await this.chunked(s, todo, (chunk) =>
+              del(
+                et,
+                chunk.map((d) => d.survivor.extRef),
+              ),
+            )
+          : todo.map(
+              (): ItemResult<void> => ({
+                ok: false,
+                error: SyncError.unsupported(`${side.systemType()} cannot delete`),
+              }),
+            );
         for (const [j, r] of results.entries()) {
           if (r.ok) {
             tombstone(todo[j]!.i);
@@ -531,7 +555,12 @@ export class BatchOrchestrator {
     }
 
     // ---- Creates, parents before children ----
-    const created = await this.runCreates(store, et, creates.filter((c) => !lost.has(c.cid)), links);
+    const created = await this.runCreates(
+      store,
+      et,
+      creates.filter((c) => !lost.has(c.cid)),
+      links,
+    );
     synced += created.synced;
     for (const cid of created.failed) failed.add(cid);
     await renew();
@@ -569,11 +598,18 @@ export class BatchOrchestrator {
     const status = new Map<string, LinkStatus | undefined>();
     const parentLinks = await store.getLinks(parentKeys);
     for (const [j, k] of parentKeys.entries()) status.set(linkKey(k), parentLinks[j]?.status);
-    const out = { synced: 0, failed: [] as string[], links: [] as LinkEntry[], states: [] as CasEntry[] };
+    const out = {
+      synced: 0,
+      failed: [] as string[],
+      links: [] as LinkEntry[],
+      states: [] as CasEntry[],
+    };
     const nowMs = this.clock.nowMs();
     let waiting = [...creates];
     for (;;) {
-      const ready = waiting.filter((c) => c.parents.every((k) => status.get(linkKey(k)) === "Linked"));
+      const ready = waiting.filter((c) =>
+        c.parents.every((k) => status.get(linkKey(k)) === "Linked"),
+      );
       if (ready.length === 0) break;
       waiting = waiting.filter((c) => !ready.includes(c));
       await Promise.all(
@@ -591,7 +627,13 @@ export class BatchOrchestrator {
                     canonicalId: c.cid,
                     payload: { kind: "Full", value: c.source.canonical },
                     expectVersion: undefined,
-                    idempotencyKey: idempotencyKey(c.cid, side.systemType(), "create", undefined, c.source.canonical),
+                    idempotencyKey: idempotencyKey(
+                      c.cid,
+                      side.systemType(),
+                      "create",
+                      undefined,
+                      c.source.canonical,
+                    ),
                   }),
                 ),
               ),
@@ -606,7 +648,10 @@ export class BatchOrchestrator {
             const key = new AncestorKey(et, c.cid);
             const source = c.source;
             const made = r.value.extRef;
-            const saved = r.value.confirmed !== undefined ? r.value.confirmed : normalize(side, source.canonical);
+            const saved =
+              r.value.confirmed !== undefined
+                ? r.value.confirmed
+                : normalize(side, source.canonical);
             const state = new SyncState(source.canonical, nowMs);
             if (to === "a") {
               state.baseA = saved;
@@ -653,7 +698,9 @@ export class BatchOrchestrator {
     const side = this.side[s];
     let cursor = from;
     for (;;) {
-      const page = await this.withRetry(s, () => side.listChangedSince(et, cursor, side.maxBatchSize()));
+      const page = await this.withRetry(s, () =>
+        side.listChangedSince(et, cursor, side.maxBatchSize()),
+      );
       for (const r of page.items) {
         if (r.canonicalId === undefined) continue;
         if (r.deleted === true) {
@@ -690,7 +737,12 @@ export class BatchOrchestrator {
       else if (r.value !== undefined) found.push({ cid: missing[j]!, ref: r.value });
       else gone.add(missing[j]!);
     }
-    const fetched = await this.chunked(s, found, (chunk) => side.fetchMany(et, chunk.map((f) => f.ref)));
+    const fetched = await this.chunked(s, found, (chunk) =>
+      side.fetchMany(
+        et,
+        chunk.map((f) => f.ref),
+      ),
+    );
     for (const [j, r] of fetched.entries()) {
       if (r.ok) into.set(found[j]!.cid, r.value);
       else failed.push(found[j]!.cid);
@@ -748,7 +800,8 @@ export class BatchOrchestrator {
       try {
         return await this.request(s, f);
       } catch (e) {
-        if (!(e instanceof SyncError) || !retryable(e) || attempt + 1 >= this.retry.attempts) throw e;
+        if (!(e instanceof SyncError) || !retryable(e) || attempt + 1 >= this.retry.attempts)
+          throw e;
         await this.clock.sleep(this.delayMs(attempt, e));
       }
     }

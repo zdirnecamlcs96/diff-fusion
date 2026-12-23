@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { SyncError } from "../../src/domain/error.js";
 import {
-  Batched,
   type BatchSystemPort,
+  Batched,
   type Cursor,
   type UpsertItem,
 } from "../../src/ports/batchSystem.js";
@@ -38,7 +38,8 @@ async function checkIsolatedFailure(port: BatchSystemPort, inner: TestMemoryAdap
   }
 }
 
-async function listAll(port: BatchSystemPort, cursor: Cursor | undefined, pageSize: number) {
+async function listAll(port: BatchSystemPort, start: Cursor | undefined, pageSize: number) {
+  let cursor = start;
   const ids: string[] = [];
   for (;;) {
     const page = await port.listChangedSince(ENTITY, cursor, pageSize);

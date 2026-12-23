@@ -20,6 +20,14 @@
  * byte-for-byte so schema JSON documents round-trip across runtimes.
  */
 
+import {
+  type MergePolicyRef,
+  type SetByKeyRef,
+  type TransitionRef,
+  mergePolicyRefSchema,
+  transitionRefSchema,
+} from "../../generated/policyConfig.js";
+import { type PolicyDocument, policyDocumentSchema } from "../../generated/policyDocument.js";
 import { Additive } from "./additive.js";
 import { Append } from "./append.js";
 import { LastWriteWins } from "./escapeHatch.js";
@@ -27,17 +35,6 @@ import { type MergePolicy, PolicyMap } from "./index.js";
 import { OwnedBy } from "./ownedBy.js";
 import { StateMachine, StateTransition } from "./stateMachine.js";
 import { SetByKey } from "./structural.js";
-import {
-  mergePolicyRefSchema,
-  transitionRefSchema,
-  type MergePolicyRef,
-  type SetByKeyRef,
-  type TransitionRef,
-} from "../../generated/policyConfig.js";
-import {
-  policyDocumentSchema,
-  type PolicyDocument,
-} from "../../generated/policyDocument.js";
 
 /** Flat wire shape for a single `(from, to)` allowed state transition. */
 export { transitionRefSchema, type TransitionRef };
@@ -63,18 +60,14 @@ export function build(ref: MergePolicyRef): MergePolicy {
     case "append":
       return new Append();
     case "state_machine":
-      return new StateMachine(
-        ref.transitions.map((t) => new StateTransition(t.from, t.to)),
-      );
+      return new StateMachine(ref.transitions.map((t) => new StateTransition(t.from, t.to)));
     case "last_write_wins":
       return new LastWriteWins(ref.reason, ref.timestamp_a, ref.timestamp_b);
     case "set_by_key":
       return buildSetByKey(ref);
     default: {
       const _exhaustive: never = ref;
-      throw new Error(
-        `unreachable MergePolicyRef: ${JSON.stringify(_exhaustive)}`,
-      );
+      throw new Error(`unreachable MergePolicyRef: ${JSON.stringify(_exhaustive)}`);
     }
   }
 }

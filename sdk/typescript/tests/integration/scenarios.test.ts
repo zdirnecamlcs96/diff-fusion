@@ -2,7 +2,7 @@
  * Run every spec/scenarios/*.json. The Rust runner
  * (core/tests/scenario_tests.rs) runs the same files.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -11,9 +11,12 @@ import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.j
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
 import { BatchOrchestrator } from "../../src/application/batchOrchestrator.js";
 import { Orchestrator } from "../../src/application/orchestrator.js";
-import { buildPolicyDocument, parsePolicyDocument } from "../../src/application/policy/declaration.js";
-import { kernelCompareJson } from "../../src/kernel.js";
+import {
+  buildPolicyDocument,
+  parsePolicyDocument,
+} from "../../src/application/policy/declaration.js";
 import type { JsonValue } from "../../src/domain/types.js";
+import { kernelCompareJson } from "../../src/kernel.js";
 import { AncestorKey, SyncState } from "../../src/ports/ancestor.js";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../../spec/scenarios");
@@ -35,7 +38,10 @@ interface Scenario {
   batchSize?: number;
   seed: Array<{ id: string; a?: JsonValue; b?: JsonValue; state?: JsonValue }>;
   steps: Step[];
-  final: Record<string, { a?: JsonValue | null; b?: JsonValue | null; agreed?: JsonValue; settled?: boolean }>;
+  final: Record<
+    string,
+    { a?: JsonValue | null; b?: JsonValue | null; agreed?: JsonValue; settled?: boolean }
+  >;
 }
 
 const same = (x: JsonValue | undefined, y: JsonValue | undefined) =>
@@ -71,7 +77,7 @@ async function run(sc: Scenario) {
   let now = 1_700_000_000_000;
   const outcome = async (id: string) => {
     try {
-      return (await cycle().runCycleAt(et, id, (now += 1))).kind;
+      return (await cycle().runCycleAt(et, id, ++now)).kind;
     } catch {
       return "Error";
     }
@@ -137,24 +143,40 @@ async function run(sc: Scenario) {
     const ref = await side[s].findByCanonicalId(et, id);
     return ref === undefined ? null : (await side[s].fetch(et, ref)).canonical;
   };
-  const ids = Object.keys(sc.final).includes("*") ? sc.seed.map((s) => s.id) : Object.keys(sc.final);
+  const ids = Object.keys(sc.final).includes("*")
+    ? sc.seed.map((s) => s.id)
+    : Object.keys(sc.final);
   for (const id of ids) {
     const want = { ...sc.final["*"], ...sc.final[id] };
     const [a, b] = [await doc("a", id), await doc("b", id)];
     const state = await store.get(new AncestorKey(et, id));
-    if (want.a !== undefined) expect(want.a === null ? a === null : same(a ?? undefined, want.a), `${id} a=${JSON.stringify(a)}`).toBe(true);
-    if (want.b !== undefined) expect(want.b === null ? b === null : same(b ?? undefined, want.b), `${id} b=${JSON.stringify(b)}`).toBe(true);
-    if (want.agreed !== undefined) expect(same(state?.agreed, want.agreed), `${id} agreed`).toBe(true);
+    if (want.a !== undefined)
+      expect(
+        want.a === null ? a === null : same(a ?? undefined, want.a),
+        `${id} a=${JSON.stringify(a)}`,
+      ).toBe(true);
+    if (want.b !== undefined)
+      expect(
+        want.b === null ? b === null : same(b ?? undefined, want.b),
+        `${id} b=${JSON.stringify(b)}`,
+      ).toBe(true);
+    if (want.agreed !== undefined)
+      expect(same(state?.agreed, want.agreed), `${id} agreed`).toBe(true);
     if (want.settled === true) {
       expect(state, `${id} has a state`).toBeDefined();
-      expect(same(a ?? undefined, state!.agreed) && same(b ?? undefined, state!.agreed), `${id} converged`).toBe(true);
+      expect(
+        same(a ?? undefined, state!.agreed) && same(b ?? undefined, state!.agreed),
+        `${id} converged`,
+      ).toBe(true);
       expect(state!.pendingA.length + state!.pendingB.length, `${id} pending`).toBe(0);
     }
   }
 }
 
 describe("shared scenarios", () => {
-  const files = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
+  const files = readdirSync(DIR)
+    .filter((f) => f.endsWith(".json"))
+    .sort();
   it("finds the scenario files", () => expect(files.length).toBeGreaterThanOrEqual(7));
   for (const f of files) {
     it(f, async () => run(JSON.parse(readFileSync(join(DIR, f), "utf8")) as Scenario));

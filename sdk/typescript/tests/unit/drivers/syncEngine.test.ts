@@ -1,21 +1,21 @@
-import type { EscalationItem } from "../../../src/ports/escalation.js";
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../../src/domain/types.js";
 import { TestMemoryAdapter } from "../../../src/adapters/testMemory.js";
 import { Additive } from "../../../src/application/policy/additive.js";
-import { OwnedBy } from "../../../src/application/policy/ownedBy.js";
-import {
-  SyncEngine,
-  SyncEngineBuilder,
-  type FacadeConflict,
-  type SyncOutcome,
-} from "../../../src/drivers/syncEngine.js";
 import type {
   FieldChange,
   MergeContext,
   MergeOutcome,
   MergePolicy,
 } from "../../../src/application/policy/index.js";
+import { OwnedBy } from "../../../src/application/policy/ownedBy.js";
+import type { JsonValue } from "../../../src/domain/types.js";
+import {
+  type FacadeConflict,
+  SyncEngine,
+  SyncEngineBuilder,
+  type SyncOutcome,
+} from "../../../src/drivers/syncEngine.js";
+import type { EscalationItem } from "../../../src/ports/escalation.js";
 
 // --- Unit-level smoke tests matching the Rust inline `#[tokio::test]` trio ---
 

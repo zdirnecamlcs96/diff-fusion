@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  InvariantSet,
   type Invariant,
   type InvariantOutcome,
+  InvariantSet,
 } from "../../../../src/application/policy/invariants.js";
 import type { JsonValue } from "../../../../src/domain/types.js";
 
@@ -89,9 +89,7 @@ describe("InvariantSet", () => {
   });
 
   it("first rejection stops evaluation", () => {
-    const set = new InvariantSet()
-      .with(alwaysReject("first"))
-      .with(alwaysReject("second"));
+    const set = new InvariantSet().with(alwaysReject("first")).with(alwaysReject("second"));
     const out = set.apply({}, {});
     expect(out.kind).toBe("Reject");
     if (out.kind === "Reject") {

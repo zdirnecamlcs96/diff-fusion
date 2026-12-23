@@ -19,7 +19,9 @@ describe("escapeSegment / splitPath", () => {
     setAtPath(v, joined, "new");
     expect(v).toEqual({ items: { [key]: { name: "new" } } });
     // No phantom branch from the unescaped prefix before the literal dot.
-    expect((v as { items: Record<string, unknown> }).items["key_2025-01-01T00:00:00"]).toBeUndefined();
+    expect(
+      (v as { items: Record<string, unknown> }).items["key_2025-01-01T00:00:00"],
+    ).toBeUndefined();
   });
 
   it("backslash key round-trips", () => {

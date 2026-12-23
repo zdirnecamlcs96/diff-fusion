@@ -1,16 +1,19 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   FilesystemAncestorStore,
   hashId,
   sanitize,
 } from "../../../src/adapters/filesystemAncestor.js";
-import { assertBatchStoreContract, assertLinkStoreContract } from "../../../src/ports/conformance.js";
-import { SyncState, AncestorKey, AncestorStoreError } from "../../../src/ports/ancestor.js";
+import { AncestorKey, AncestorStoreError, SyncState } from "../../../src/ports/ancestor.js";
+import {
+  assertBatchStoreContract,
+  assertLinkStoreContract,
+} from "../../../src/ports/conformance.js";
 
 // Keep a list of temp dirs to clean up on suite exit; a test crash shouldn't
 // leave ballast under $TMPDIR.

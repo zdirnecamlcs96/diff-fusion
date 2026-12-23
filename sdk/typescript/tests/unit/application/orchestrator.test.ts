@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../../src/domain/types.js";
-import {
-  Resolution,
-  type UnresolvedConflict,
-} from "../../../src/application/policy/index.js";
 import { applyResolution } from "../../../src/application/orchestrator.js";
+import { Resolution, type UnresolvedConflict } from "../../../src/application/policy/index.js";
+import type { JsonValue } from "../../../src/domain/types.js";
 
 describe("apply_resolution_overlays_multiple_paths", () => {
   it("writes every (path, value) from resolution onto a clone of base", () => {

@@ -12,21 +12,21 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../src/domain/types.js";
-import { SyncState, AncestorKey } from "../../src/ports/ancestor.js";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { InMemoryEscalationQueue } from "../../src/adapters/inMemoryEscalation.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
-import { PolicyMap } from "../../src/application/policy/index.js";
+import { Orchestrator } from "../../src/application/orchestrator.js";
 import { Additive } from "../../src/application/policy/additive.js";
-import { OwnedBy } from "../../src/application/policy/ownedBy.js";
+import { PolicyMap } from "../../src/application/policy/index.js";
 import {
   type Invariant,
   type InvariantOutcome,
   InvariantSet,
 } from "../../src/application/policy/invariants.js";
-import { Orchestrator } from "../../src/application/orchestrator.js";
+import { OwnedBy } from "../../src/application/policy/ownedBy.js";
 import { SyncError } from "../../src/domain/error.js";
+import type { JsonValue } from "../../src/domain/types.js";
+import { AncestorKey, SyncState } from "../../src/ports/ancestor.js";
 import type { ExternalRef, SystemPort, UpsertPayload } from "../../src/ports/system.js";
 
 const ENTITY = "purchase_order";
@@ -624,7 +624,13 @@ class RacingOwnerAdapter implements SystemPort {
     if (!this.raced) {
       this.raced = true;
       const ownerEdit: UpsertPayload = { kind: "Patch", changes: [["x", 5]] };
-      await this.inner.upsert(entityType, canonicalId, ownerEdit, undefined, new Uint8Array(32).fill(9));
+      await this.inner.upsert(
+        entityType,
+        canonicalId,
+        ownerEdit,
+        undefined,
+        new Uint8Array(32).fill(9),
+      );
     }
     return this.inner.upsert(entityType, canonicalId, payload, undefined, idempotencyKey);
   }
@@ -637,7 +643,11 @@ describe("push_patches_only_stale_fields_so_a_concurrent_owner_edit_survives", (
     innerA.seed(ENTITY, ID, { x: 1, y: 1 });
     sideB.seed(ENTITY, ID, { x: 1, y: 2 });
     const ancestor = new InMemoryAncestorStore();
-    await ancestor.compareAndPut(new AncestorKey(ENTITY, ID), undefined, new SyncState({ x: 1, y: 1 }, NOW - 1));
+    await ancestor.compareAndPut(
+      new AncestorKey(ENTITY, ID),
+      undefined,
+      new SyncState({ x: 1, y: 1 }, NOW - 1),
+    );
     const orch = new Orchestrator(
       new RacingOwnerAdapter(innerA),
       sideB,

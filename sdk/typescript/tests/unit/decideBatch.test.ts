@@ -13,7 +13,10 @@ interface Vector {
 }
 const vectors = (
   JSON.parse(
-    readFileSync(new URL("../../../../spec/vectors/decide-batch-vectors.json", import.meta.url), "utf8"),
+    readFileSync(
+      new URL("../../../../spec/vectors/decide-batch-vectors.json", import.meta.url),
+      "utf8",
+    ),
   ) as { decideBatch: Vector[] }
 ).decideBatch;
 
@@ -35,7 +38,14 @@ describe("decideBatch on 1,000 records", () => {
     const items = Array.from({ length: 1000 }, (_, i) =>
       i === 500
         ? { canonical_id: "id-500", agreed: {} }
-        : { canonical_id: `id-${i}`, agreed: { p: 10 }, base_a: { p: 10 }, a: { p: 12 }, base_b: { p: 10 }, b: { p: 13 } },
+        : {
+            canonical_id: `id-${i}`,
+            agreed: { p: 10 },
+            base_a: { p: 10 },
+            a: { p: 12 },
+            base_b: { p: 10 },
+            b: { p: 13 },
+          },
     );
     const out = JSON.parse(
       kernelDecideBatchRaw(

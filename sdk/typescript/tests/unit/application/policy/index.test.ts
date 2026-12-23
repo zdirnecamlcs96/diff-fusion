@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../../../src/domain/types.js";
 import {
   type ChangeSource,
   type ConflictClass,
@@ -12,6 +11,7 @@ import {
   type UnresolvedConflict,
   resolve,
 } from "../../../../src/application/policy/index.js";
+import type { JsonValue } from "../../../../src/domain/types.js";
 
 // Helper constructors to keep tests readable.
 function change(
@@ -99,10 +99,7 @@ describe("resolve()", () => {
 
   it("default_policy_catches_unregistered", () => {
     const log = {
-      changes: [
-        change("x", 1, 10, undefined, "a"),
-        change("y", 2, 20, undefined, "a"),
-      ],
+      changes: [change("x", 1, 10, undefined, "a"), change("y", 2, 20, undefined, "a")],
     };
     const policies = new PolicyMap().withDefault(new AlwaysResolveToA());
     const r = resolve(log, policies, ctx);
@@ -115,10 +112,7 @@ describe("resolve()", () => {
 
   it("explicit_policy_overrides_default", () => {
     const log = {
-      changes: [
-        change("x", 1, 10, undefined, "a"),
-        change("y", 2, 20, undefined, "a"),
-      ],
+      changes: [change("x", 1, 10, undefined, "a"), change("y", 2, 20, undefined, "a")],
     };
     const policies = new PolicyMap()
       .withDefault(new AlwaysResolveToA())
@@ -222,11 +216,7 @@ describe("MergeOutcome discriminated union", () => {
 
 describe("ConflictClass values", () => {
   it("lists all three categories", () => {
-    const classes: ConflictClass[] = [
-      "NoPolicy",
-      "PolicyConflict",
-      "InvariantViolation",
-    ];
+    const classes: ConflictClass[] = ["NoPolicy", "PolicyConflict", "InvariantViolation"];
     expect(classes).toHaveLength(3);
   });
 });

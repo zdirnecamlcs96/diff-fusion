@@ -73,13 +73,7 @@ export function idempotencyKey(
   expectVersion: string | undefined,
   payload: JsonValue,
 ): Uint8Array {
-  const hex = idempotencyKeyHex(
-    canonicalId,
-    targetSystem,
-    operation,
-    expectVersion,
-    payload,
-  );
+  const hex = idempotencyKeyHex(canonicalId, targetSystem, operation, expectVersion, payload);
   return Uint8Array.from(hex.match(/.{2}/g)!.map((b) => Number.parseInt(b, 16)));
 }
 
@@ -91,12 +85,5 @@ export function idempotencyKeyHex(
   expectVersion: string | undefined,
   payload: JsonValue,
 ): string {
-  return kernelIdempotencyKeyHex(
-    canonicalId,
-    targetSystem,
-    operation,
-    expectVersion,
-    payload,
-  );
+  return kernelIdempotencyKeyHex(canonicalId, targetSystem, operation, expectVersion, payload);
 }
-

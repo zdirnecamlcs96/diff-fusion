@@ -70,11 +70,12 @@ export class SyncError extends Error {
     } else if (fields.kind === "RateLimited" && fields.retryAfterMs !== undefined) {
       this.retryAfterMs = fields.retryAfterMs;
     }
-    if (typeof (Error as unknown as { captureStackTrace?: unknown }).captureStackTrace === "function") {
-      (Error as unknown as { captureStackTrace: (t: object, c?: Function) => void }).captureStackTrace(
-        this,
-        SyncError,
-      );
+    if (
+      typeof (Error as unknown as { captureStackTrace?: unknown }).captureStackTrace === "function"
+    ) {
+      (
+        Error as unknown as { captureStackTrace: (t: object, c?: unknown) => void }
+      ).captureStackTrace(this, SyncError);
     }
   }
 
@@ -95,7 +96,8 @@ export class SyncError extends Error {
   }
 
   static staleWrite(args: { system: string; message: string; expected?: string }): SyncError {
-    const expectedDisplay = args.expected === undefined ? "None" : `Some(${JSON.stringify(args.expected)})`;
+    const expectedDisplay =
+      args.expected === undefined ? "None" : `Some(${JSON.stringify(args.expected)})`;
     const msg = `stale write: ${args.message} (system=${args.system}, expected_version=${expectedDisplay})`;
     return new SyncError(msg, {
       kind: "StaleWrite",

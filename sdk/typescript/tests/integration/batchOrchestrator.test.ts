@@ -2,7 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryAncestorStore } from "../../src/adapters/inMemoryAncestor.js";
 import { TestMemoryAdapter } from "../../src/adapters/testMemory.js";
-import { BatchOrchestrator, type BatchOrchestratorConfig } from "../../src/application/batchOrchestrator.js";
+import {
+  BatchOrchestrator,
+  type BatchOrchestratorConfig,
+} from "../../src/application/batchOrchestrator.js";
 import type { JsonValue } from "../../src/domain/types.js";
 import { AncestorKey, SyncState } from "../../src/ports/ancestor.js";
 
@@ -25,7 +28,10 @@ interface World {
 }
 
 /** n linked, settled records; a first run establishes the cursors. */
-async function world(n: number, tune?: (a: TestMemoryAdapter, b: TestMemoryAdapter) => void): Promise<World> {
+async function world(
+  n: number,
+  tune?: (a: TestMemoryAdapter, b: TestMemoryAdapter) => void,
+): Promise<World> {
   const a = new TestMemoryAdapter("sys_a").withMaxBatchSize(100);
   const b = new TestMemoryAdapter("sys_b").withMaxBatchSize(100);
   tune?.(a, b);
@@ -65,9 +71,33 @@ async function editTenPercent(w: World): Promise<string[]> {
   const touched: string[] = [];
   for (let i = 0; i < w.n; i += 10) {
     const key = new Uint8Array(32).fill(i % 251);
-    await w.a.upsert(ET, id(i), { kind: "Patch", changes: [["price", 2], ["qty", i + 1]] }, undefined, key);
+    await w.a.upsert(
+      ET,
+      id(i),
+      {
+        kind: "Patch",
+        changes: [
+          ["price", 2],
+          ["qty", i + 1],
+        ],
+      },
+      undefined,
+      key,
+    );
     const j = i % 20 === 0 ? i : i + 5;
-    await w.b.upsert(ET, id(j), { kind: "Patch", changes: [["note", "y"], ["qty", j + 2]] }, undefined, key);
+    await w.b.upsert(
+      ET,
+      id(j),
+      {
+        kind: "Patch",
+        changes: [
+          ["note", "y"],
+          ["qty", j + 2],
+        ],
+      },
+      undefined,
+      key,
+    );
     touched.push(id(i), id(j));
   }
   return [...new Set(touched)];
@@ -153,7 +183,10 @@ describe("BatchOrchestrator", () => {
     w.b.advanceClock(5_000);
     const report = await new BatchOrchestrator({
       ...w.config,
-      rateLimits: { sys_a: { requestsPerSecond: 10, burst: 10 }, sys_b: { requestsPerSecond: 10, burst: 10 } },
+      rateLimits: {
+        sys_a: { requestsPerSecond: 10, burst: 10 },
+        sys_b: { requestsPerSecond: 10, burst: 10 },
+      },
     }).runBatch(ET, { kind: "ChangedSince" });
     expect(report.failed).toEqual([]);
     await expectConverged(w, touched);
@@ -174,8 +207,17 @@ describe("BatchOrchestrator", () => {
 
   it("an id list runs without cursors", async () => {
     const w = await world(50);
-    await w.a.upsert(ET, id(7), { kind: "Patch", changes: [["price", 9]] }, undefined, new Uint8Array(32).fill(7));
-    const report = await new BatchOrchestrator(w.config).runBatch(ET, { kind: "Ids", ids: [id(7), id(8)] });
+    await w.a.upsert(
+      ET,
+      id(7),
+      { kind: "Patch", changes: [["price", 9]] },
+      undefined,
+      new Uint8Array(32).fill(7),
+    );
+    const report = await new BatchOrchestrator(w.config).runBatch(ET, {
+      kind: "Ids",
+      ids: [id(7), id(8)],
+    });
     expect(report.seen).toBe(2);
     expect(report.synced).toBe(1);
     expect(report.noop).toBe(1);

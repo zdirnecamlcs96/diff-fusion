@@ -79,7 +79,10 @@ export interface BatchSystemPort extends SystemPort {
     ids: readonly string[],
   ): Promise<ItemResult<ExternalRef | undefined>[]>;
   /** Write many records; one result per input, same order. */
-  upsertMany(entityType: string, items: readonly UpsertItem[]): Promise<ItemResult<UpsertOutcome>[]>;
+  upsertMany(
+    entityType: string,
+    items: readonly UpsertItem[],
+  ): Promise<ItemResult<UpsertOutcome>[]>;
   /** Vendor batch limit, e.g. 100 or 200 records per call. */
   maxBatchSize(): number;
   /** Delete many records (`DeletePolicy` `Propagate`). Optional. */

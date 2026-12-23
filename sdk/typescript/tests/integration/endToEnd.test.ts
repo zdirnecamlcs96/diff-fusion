@@ -7,9 +7,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../src/domain/types.js";
-import { compareJson } from "../../src/domain/compare.js";
 import { toCif } from "../../src/application/transform.js";
+import { compareJson } from "../../src/domain/compare.js";
+import type { JsonValue } from "../../src/domain/types.js";
 import { multiSystemSchema } from "../helpers.js";
 
 describe("test_end_to_end_transform_and_compare", () => {
