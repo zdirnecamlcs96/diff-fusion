@@ -6,26 +6,29 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.ref_name }}
+
+# npm dependencies run only in jobs with a read-only token; `publish` runs
+# nothing but `gh`.
 jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  release:
+  package:
     needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-          cache-dependency-path: sdk/typescript/package-lock.json
 
       - name: Check that every SDK is at the tagged version
         run: node scripts/check-versions.mjs "$TAG"
@@ -33,23 +36,56 @@ jobs:
       - name: Build the TypeScript package
         working-directory: sdk/typescript
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           cp ../../LICENSE .
           npm pack --pack-destination "$RUNNER_TEMP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/diff-fusion-ts-*.tgz
+          if-no-files-found: error
+
+  install:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}
 
       - name: Install the TypeScript package in an empty project
         run: |
           mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
           npm init -y > /dev/null
-          npm install "$RUNNER_TEMP/diff-fusion-ts-${TAG#v}.tgz"
+          npm install --ignore-scripts "$RUNNER_TEMP/diff-fusion-ts-${TAG#v}.tgz"
           node --input-type=module -e '
             import { DiffFusion, BatchOrchestrator } from "diff-fusion-ts";
             new DiffFusion({ cif_schema: {}, transformations: {} });
             if (typeof BatchOrchestrator !== "function") process.exit(1);'
 
+  publish:
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}
+
       # The release stays a draft until the Go tag exists.
       - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           repo="https://github.com/$GITHUB_REPOSITORY"
           package="diff-fusion-ts-${TAG#v}.tgz"
