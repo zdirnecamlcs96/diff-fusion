@@ -379,6 +379,22 @@ test: add edge cases for type conversion
 - [ ] Does `cargo fmt` pass?
 - [ ] Does `cargo test` pass with **0 failed, 0 ignored**?
 
+## 🏷️ Releases
+
+**Every release ships Rust, TypeScript and Go at the same version.** Never
+release or tag one SDK alone.
+
+1. In a pull request, set the new version in `core/Cargo.toml`,
+   `core/Cargo.lock`, `sdk/typescript/package.json`,
+   `sdk/typescript/package-lock.json`, the top `CHANGELOG.md` entry and the
+   install commands in the docs. `node scripts/check-versions.mjs` (run from
+   the repo root) lists anything that differs; CI runs it too.
+2. After merging, push the tag, for example `v0.3.0-rc.2`. `release.yml` runs
+   all suites, builds the TypeScript package, adds the matching
+   `sdk/golang/v…` tag and publishes the GitHub release.
+3. If the workflow fails before publishing, fix the problem and release the
+   next version. Don't move a pushed tag.
+
 ## 💡 Design Decisions
 
 ### Why Schema-Driven?

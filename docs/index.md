@@ -107,9 +107,9 @@ records — here, both `product_id` (`SF-001` vs `SH-001`) and `price`
 
 | Package | Install | What you get |
 |---|---|---|
-| Rust (`diff-fusion`) | `diff-fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git" }` | Full library — all five layers (`domain / application / ports / adapters / drivers`) |
-| TypeScript (`diff-fusion-ts`) | `npm install github:zdirnecamlcs96/diff-fusion` | Full library; kernel computed via WASM (the Rust crate compiled with wasm-bindgen) |
-| Go (`sdk/golang`) | `go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang` | Kernel only — four functions (`ThreeWayDiff`, `MergeField`, `CanonicalJSON`, `IdempotencyKeyHex`); the app layer is native per host |
+| Rust (`diff_fusion`) | `diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.2" }` | Full library — all five layers (`domain / application / ports / adapters / drivers`) |
+| TypeScript (`diff-fusion-ts`) | `npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.2/diff-fusion-ts-0.3.0-rc.2.tgz` | Full library; kernel computed via WASM (the Rust crate compiled with wasm-bindgen) |
+| Go (`sdk/golang`) | `go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.2` | Kernel only — `TransformToCIF`, `ThreeWayDiff`, `ThreeWayDiffSplit`, `Resolve`, `DecideBatch`, `TransformFromCIF`; the app layer is native per host |
 
 ## What this is not
 

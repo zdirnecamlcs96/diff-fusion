@@ -8,22 +8,22 @@ nav_order: 2
 
 ## Install
 
-Nothing is published to crates.io or npm yet. Rust and TypeScript both
-install straight from the git repository; Go modules resolve from git
-directly, no separate publish step needed there.
+Nothing is published to crates.io or npm yet. Every SDK has the same version:
+Rust and Go install from the version's git tag, TypeScript from the package
+attached to its GitHub release.
 
 ### Rust
 
 ```toml
 [dependencies]
-diff-fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.2" }
 serde_json = "1.0"
 ```
 
 ### TypeScript
 
 ```bash
-npm install github:zdirnecamlcs96/diff-fusion
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.2/diff-fusion-ts-0.3.0-rc.2.tgz
 ```
 
 Requires Node ≥ 20, ESM-only, `"module": "NodeNext"` (or bundler
@@ -32,7 +32,7 @@ equivalent) in `tsconfig.json`.
 ### Go
 
 ```bash
-go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang
+go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.2
 ```
 
 This pulls the kernel package only — see

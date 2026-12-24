@@ -10,18 +10,12 @@ This package is a behaviour-equivalent port of the [Rust diff-fusion crate](../.
 
 ## Status
 
-**Alpha.** API surface is stable within a layer but may shift across minor versions until 1.0. Not yet published to npm; install from the git repo (see below).
+**Alpha.** API surface is stable within a layer but may shift across minor versions until 1.0. Not yet published to npm; install from the GitHub release (see below).
 
 ## Install
 
 ```bash
-npm install diff-fusion
-```
-
-While pre-publish, pin from git:
-
-```bash
-npm install github:zdirnecamlcs96/diff-fusion
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.2/diff-fusion-ts-0.3.0-rc.2.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only, NodeNext module resolution. Your `tsconfig.json` should use `"module": "NodeNext"` (or bundler equivalent) — the package ships ESM with `.js` import specifiers.
@@ -36,7 +30,7 @@ Start at Tier 0 when you just need "what changed". Move to Tier 1 when you need 
 ## Quick start — Tier 0 (`DiffFusion`)
 
 ```ts
-import { DiffFusion } from "diff-fusion";
+import { DiffFusion } from "diff-fusion-ts";
 
 const schema = {
   cif_schema: {
@@ -88,7 +82,7 @@ import {
   StateTransition,
   SyncEngine,
   TestMemoryAdapter,
-} from "diff-fusion";
+} from "diff-fusion-ts";
 
 const erp = new TestMemoryAdapter("erp");
 const inv = new TestMemoryAdapter("inv");

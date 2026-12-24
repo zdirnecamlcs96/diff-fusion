@@ -4,12 +4,21 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that every SDK has the same version
+        run: node scripts/check-versions.mjs
+
   rust:
     runs-on: ubuntu-latest
     steps:

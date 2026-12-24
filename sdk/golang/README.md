@@ -3,6 +3,10 @@
 Go delivery of the diff-fusion Rust kernel: a `wasm32-wasip1` artifact
 run by [wazero](https://wazero.io) (pure Go, zero cgo).
 
+## Install
+
+    go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.2
+
 ## Use
 
     import "github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel"
