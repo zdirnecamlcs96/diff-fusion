@@ -1,0 +1,71 @@
+name: Release
+
+# Push a tag such as v0.3.0-rc.2 to release every SDK at that version.
+# Nothing is published unless the versions match and all suites pass.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+
+      - name: Check that every SDK is at the tagged version
+        run: node scripts/check-versions.mjs "$TAG"
+
+      - name: Build the TypeScript package
+        working-directory: sdk/typescript
+        run: |
+          npm ci
+          npm run build
+          cp ../../LICENSE .
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Install the TypeScript package in an empty project
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          npm init -y > /dev/null
+          npm install "$RUNNER_TEMP/diff-fusion-ts-${TAG#v}.tgz"
+          node --input-type=module -e '
+            import { DiffFusion, BatchOrchestrator } from "diff-fusion-ts";
+            new DiffFusion({ cif_schema: {}, transformations: {} });
+            if (typeof BatchOrchestrator !== "function") process.exit(1);'
+
+      # The release stays a draft until the Go tag exists.
+      - name: Publish
+        run: |
+          repo="https://github.com/$GITHUB_REPOSITORY"
+          package="diff-fusion-ts-${TAG#v}.tgz"
+          {
+            echo "Changes and migration notes: [CHANGELOG.md]($repo/blob/$TAG/CHANGELOG.md)."
+            echo
+            echo '```text'
+            echo "Rust        diff_fusion = { git = \"$repo.git\", tag = \"$TAG\" }"
+            echo "TypeScript  npm install $repo/releases/download/$TAG/$package"
+            echo "Go          go get github.com/$GITHUB_REPOSITORY/sdk/golang/kernel@$TAG"
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" "$RUNNER_TEMP/$package" --verify-tag --draft \
+            $prerelease --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/sdk/golang/$TAG" -f sha="$GITHUB_SHA"
+          gh release edit "$TAG" --draft=false

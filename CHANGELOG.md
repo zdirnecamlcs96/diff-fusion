@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0
+## 0.3.0-rc.2
 
 ### Migration (Rust)
 
@@ -11,6 +11,9 @@
 
 ### Added
 
+- **One version for every SDK.** A version tag releases Rust, TypeScript and Go
+  together, and CI fails when their versions differ. The TypeScript package is
+  attached to each GitHub release.
 - **Optional Ion store format.** `FilesystemAncestorStore` can
   write Amazon Ion text or binary: Rust `with_format(Format::IonText |
   IonBinary)` behind the new `ion` feature (`ion-rs`), TS

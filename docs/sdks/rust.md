@@ -11,11 +11,11 @@ The kernel and the full library, in one crate at `core/`. Full generated API doc
 
 ## Install
 
-Not on crates.io yet — depend on the git repo:
+Not on crates.io yet — depend on the release's git tag:
 
 ```toml
 [dependencies]
-diff-fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.2" }
 serde_json = "1.0"
 ```
 

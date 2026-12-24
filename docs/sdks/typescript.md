@@ -11,10 +11,10 @@ The full library — same layers as Rust (`domain / application / ports / adapte
 
 ## Install
 
-Not published to npm yet — install from the git repo:
+Not published to npm yet — install the package attached to the GitHub release:
 
 ```bash
-npm install github:zdirnecamlcs96/diff-fusion
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.2/diff-fusion-ts-0.3.0-rc.2.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only. Your `tsconfig.json` needs `"module": "NodeNext"` (or a bundler equivalent) — the package ships ESM with `.js` import specifiers.
@@ -33,7 +33,7 @@ The published package root re-exports only the two facade surfaces:
 - **Tier 1**: `SyncEngine`, `SyncEngineBuilder`, `SyncOutcome`, `FacadeConflict`, `FacadePreview`.
 
 ```ts
-import { DiffFusion, SyncEngine } from "diff-fusion";
+import { DiffFusion, SyncEngine } from "diff-fusion-ts";
 ```
 
 That's enough for the [getting-started]({{ site.baseurl }}/getting-started) walkthroughs and the [two-way sync guide]({{ site.baseurl }}/guides/two-way-sync) — both facades cover policies, adapters, and outcomes through their own method signatures without needing a deeper import.
