@@ -15,7 +15,7 @@ Not on crates.io yet — depend on the release's git tag:
 
 ```toml
 [dependencies]
-diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.2" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.3" }
 serde_json = "1.0"
 ```
 
