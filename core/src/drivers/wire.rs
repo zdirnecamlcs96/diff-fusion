@@ -10,6 +10,8 @@ use crate::application::transform::{transform_from_cif, transform_to_cif};
 use crate::domain::compare::compare_json;
 use crate::domain::diff::{three_way_diff as diff3, ChangeSource, Changelog, FieldChange};
 use serde_json::Value;
+use serde_json::value::RawValue;
+use std::collections::HashMap;
 
 fn parse(label: &str, s: &str) -> Result<Value, String> {
     serde_json::from_str(s).map_err(|e| format!("invalid {label} JSON: {e}"))
@@ -341,13 +343,31 @@ pub fn decide_batch_schemas() -> (schemars::schema::RootSchema, schemars::schema
     (schemars::schema_for!(WireDecideInput), schemars::schema_for!(WireDecideOutput))
 }
 
+fn unparsed_canonical_id(raw: &RawValue) -> Option<String> {
+    let fields: HashMap<String, &RawValue> = serde_json::from_str(raw.get()).ok()?;
+    serde_json::from_str(fields.get("canonical_id")?.get()).ok()
+}
+
+type Record = Result<Value, (Option<String>, serde_json::Error)>;
+
+fn parse_records(items: &str) -> Result<Vec<Record>, String> {
+    if let Ok(records) = serde_json::from_str::<Vec<Value>>(items) {
+        return Ok(records.into_iter().map(Ok).collect());
+    }
+    let records: Vec<&RawValue> =
+        serde_json::from_str(items).map_err(|e| format!("invalid items JSON array: {e}"))?;
+    Ok(records
+        .into_iter()
+        .map(|raw| serde_json::from_str(raw.get()).map_err(|e| (unparsed_canonical_id(raw), e)))
+        .collect())
+}
+
 /// `decide_batch` wire boundary: one JSON array in, one JSON
 /// array out, positional. A malformed record gets its own `error` and never
 /// fails the batch; only a malformed array, policy document or ctx does.
 pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<String, String> {
     use crate::application::decide::{DecideInput, decide};
-    let items: Vec<Value> =
-        serde_json::from_str(items).map_err(|e| format!("invalid items JSON array: {e}"))?;
+    let records = parse_records(items)?;
     let doc: PolicyDocument =
         serde_json::from_str(policy_doc).map_err(|e| format!("invalid policy_doc JSON: {e}"))?;
     #[derive(serde::Deserialize)]
@@ -362,11 +382,17 @@ pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<Str
         p.into_iter().map(|(path, value)| WirePathValue { path, value }).collect::<Vec<_>>()
     };
 
-    let out: Vec<WireDecideOutput> = items
+    let out: Vec<WireDecideOutput> = records
         .into_iter()
-        .map(|raw| {
-            let id = raw.get("canonical_id").and_then(Value::as_str).map(str::to_string);
-            match WireDecideInput::from_raw(raw) {
+        .map(|record| {
+            let (id, record) = match record {
+                Ok(v) => (
+                    v.get("canonical_id").and_then(Value::as_str).map(str::to_string),
+                    WireDecideInput::from_raw(v),
+                ),
+                Err((id, e)) => (id, Err(e)),
+            };
+            match record {
                 Err(e) => WireDecideOutput {
                     canonical_id: id,
                     changelog: None,
