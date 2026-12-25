@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "diff_fusion"
-version = "0.3.0-rc.2"
+version = "0.3.0-rc.3"
 dependencies = [
  "async-trait",
  "blake3",

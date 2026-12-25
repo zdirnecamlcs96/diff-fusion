@@ -12,7 +12,7 @@ Kernel delivery only: a `wasm32-wasip1` build of the Rust kernel, run by [wazero
 ## Install
 
 ```bash
-go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.2
+go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.3
 ```
 
 ```go

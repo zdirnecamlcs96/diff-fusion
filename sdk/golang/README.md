@@ -5,7 +5,7 @@ run by [wazero](https://wazero.io) (pure Go, zero cgo).
 
 ## Install
 
-    go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.2
+    go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.3
 
 ## Use
 

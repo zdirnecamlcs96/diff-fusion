@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0-rc.2
+## 0.3.0-rc.3
 
 ### Migration (Rust)
 
@@ -66,6 +66,10 @@
   `__checkpoints` and `__links` directories. In TS the migration
   failed once a batch run had written a lease. Entity types whose
   sanitized name starts with `__` are skipped too.
+- `decide_batch` gives a record the JSON parser rejects (a number out of
+  range, nesting beyond the recursion limit) its own `invalid record` error.
+  Before, one such record failed the whole call. The rebuilt wasm is in the
+  TypeScript and Go SDKs. (#3)
 
 Batch sync, benchmarks and the optional Ion store format.
 
