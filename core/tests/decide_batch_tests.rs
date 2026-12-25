@@ -88,3 +88,93 @@ proptest! {
         }
     }
 }
+
+fn good(id: &str) -> String {
+    input(
+        id,
+        json!({"p": 10}),
+        json!({"p": 10}),
+        json!({"p": 12}),
+        json!({"p": 10}),
+        json!({"p": 13}),
+    )
+    .to_string()
+}
+
+fn with_a(a: &str) -> String {
+    format!(
+        r#"{{"canonical_id":"id-1","agreed":{{"p":10}},"base_a":{{"p":10}},"a":{a},"base_b":{{"p":10}},"b":{{"p":13}}}}"#
+    )
+}
+
+fn batch(records: &[String]) -> Vec<Value> {
+    let out = decide_batch_impl(&format!("[{}]", records.join(",")), POLICY, CTX).unwrap();
+    serde_json::from_str(&out).unwrap()
+}
+
+fn assert_only_the_unparsable_record_fails(a: &str) {
+    let expected = batch(&[good("id-0"), good("id-2")]);
+    for position in 0..3 {
+        let mut records = vec![good("id-0"), good("id-2")];
+        records.insert(position, with_a(a));
+        let mut out = batch(&records);
+        assert_eq!(out.len(), 3);
+        let failed = out.remove(position);
+        assert_eq!(failed["canonical_id"], json!("id-1"), "position {position}");
+        assert!(
+            failed["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("invalid record: "),
+            "position {position}"
+        );
+        assert_eq!(out, expected, "position {position}");
+    }
+}
+
+#[test]
+fn a_number_out_of_range_fails_only_its_record() {
+    assert_only_the_unparsable_record_fails(r#"{"p":1e400}"#);
+}
+
+#[test]
+fn an_over_deep_document_fails_only_its_record() {
+    let deep = format!(r#"{{"p":{}{}}}"#, "[".repeat(200), "]".repeat(200));
+    assert_only_the_unparsable_record_fails(&deep);
+}
+
+#[test]
+fn an_unparsable_record_without_a_readable_id_reports_none() {
+    for record in ["1e400", r#"{"canonical_id":1e400}"#, r#"{"a":1e400}"#] {
+        let out = batch(&[record.to_string(), good("id-0")]);
+        assert!(out[0]["canonical_id"].is_null(), "{record}");
+        assert!(out[0]["error"].is_string(), "{record}");
+        assert_eq!(out[1]["agreed_new"], json!({"p": 15.0}), "{record}");
+    }
+}
+
+#[test]
+fn items_that_are_not_a_well_formed_array_fail_the_call() {
+    for items in [
+        r#"{"not":"an array"}"#,
+        r#"[{"canonical_id":"a""#,
+        "[1,]",
+        "[] x",
+    ] {
+        let err = decide_batch_impl(items, POLICY, CTX).unwrap_err();
+        assert!(
+            err.starts_with("invalid items JSON array: "),
+            "{items}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_record_with_missing_fields_is_an_invalid_record() {
+    let out = batch(&[r#"{"canonical_id":"id-1","agreed":{}}"#.to_string()]);
+    assert_eq!(out[0]["canonical_id"], json!("id-1"));
+    assert_eq!(
+        out[0]["error"],
+        json!("invalid record: missing field `base_a`")
+    );
+}

@@ -58,6 +58,22 @@
     },
     {
       "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"qty\",\"old_value\":1,\"new_from_a\":2,\"source\":\"a\"}]},\"resolved\":[{\"path\":\"qty\",\"value\":2.0}],\"conflicts\":[],\"agreed_new\":{\"qty\":2.0},\"push_b\":[{\"path\":\"qty\",\"value\":2.0}]},{\"canonical_id\":\"bad\",\"error\":\"invalid record: number out of range at line 1 column 62\"},{\"canonical_id\":\"r3\",\"changelog\":{\"changes\":[{\"path\":\"qty\",\"old_value\":1,\"new_from_a\":2,\"source\":\"a\"}]},\"resolved\":[{\"path\":\"qty\",\"value\":2.0}],\"conflicts\":[],\"agreed_new\":{\"qty\":2.0},\"push_b\":[{\"path\":\"qty\",\"value\":2.0}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"qty\":2},\"agreed\":{\"qty\":1},\"b\":{\"qty\":1},\"base_a\":{\"qty\":1},\"base_b\":{\"qty\":1},\"canonical_id\":\"r1\"},{\"canonical_id\":\"bad\",\"agreed\":{},\"base_a\":{},\"a\":{\"qty\":1e400},\"base_b\":{},\"b\":{}},{\"a\":{\"qty\":2},\"agreed\":{\"qty\":1},\"b\":{\"qty\":1},\"base_a\":{\"qty\":1},\"base_b\":{\"qty\":1},\"canonical_id\":\"r3\"}]",
+      "name": "out-of-range-number-is-a-record-error",
+      "policyDoc": "{\"fields\":{\"qty\":{\"kind\":\"additive\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"qty\",\"old_value\":1,\"new_from_a\":2,\"source\":\"a\"}]},\"resolved\":[{\"path\":\"qty\",\"value\":2.0}],\"conflicts\":[],\"agreed_new\":{\"qty\":2.0},\"push_b\":[{\"path\":\"qty\",\"value\":2.0}]},{\"canonical_id\":\"bad\",\"error\":\"invalid record: recursion limit exceeded at line 1 column 183\"},{\"canonical_id\":\"r3\",\"changelog\":{\"changes\":[{\"path\":\"qty\",\"old_value\":1,\"new_from_a\":2,\"source\":\"a\"}]},\"resolved\":[{\"path\":\"qty\",\"value\":2.0}],\"conflicts\":[],\"agreed_new\":{\"qty\":2.0},\"push_b\":[{\"path\":\"qty\",\"value\":2.0}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"qty\":2},\"agreed\":{\"qty\":1},\"b\":{\"qty\":1},\"base_a\":{\"qty\":1},\"base_b\":{\"qty\":1},\"canonical_id\":\"r1\"},{\"canonical_id\":\"bad\",\"agreed\":{},\"base_a\":{},\"a\":{\"qty\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]},\"base_b\":{},\"b\":{}},{\"a\":{\"qty\":2},\"agreed\":{\"qty\":1},\"b\":{\"qty\":1},\"base_a\":{\"qty\":1},\"base_b\":{\"qty\":1},\"canonical_id\":\"r3\"}]",
+      "name": "over-deep-document-is-a-record-error",
+      "policyDoc": "{\"fields\":{\"qty\":{\"kind\":\"additive\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
       "expected": "invalid items JSON array: invalid type: map, expected a sequence at line 1 column 0",
       "isErr": true,
       "items": "{\"not\":\"an array\"}",

@@ -12,7 +12,10 @@ use serde_json::{Value, json};
 const CTX: &str = r#"{"system_a":"a","system_b":"b"}"#;
 
 fn entry(name: &str, items: Value, policy_doc: &str) -> Value {
-    let items = items.to_string();
+    text_entry(name, items.to_string(), policy_doc)
+}
+
+fn text_entry(name: &str, items: String, policy_doc: &str) -> Value {
     let (expected, is_err) = match decide_batch_impl(&items, policy_doc, CTX) {
         Ok(s) => (s, false),
         Err(e) => (e, true),
@@ -29,6 +32,27 @@ fn entry(name: &str, items: Value, policy_doc: &str) -> Value {
 
 fn rec(id: &str, agreed: Value, base_a: Value, a: Value, base_b: Value, b: Value) -> Value {
     json!({"canonical_id": id, "agreed": agreed, "base_a": base_a, "a": a, "base_b": base_b, "b": b})
+}
+
+fn unparsable_middle_record(name: &str, a: &str, policy_doc: &str) -> Value {
+    let good = |id: &str| {
+        rec(
+            id,
+            json!({"qty":1}),
+            json!({"qty":1}),
+            json!({"qty":2}),
+            json!({"qty":1}),
+            json!({"qty":1}),
+        )
+    };
+    let bad = format!(
+        r#"{{"canonical_id":"bad","agreed":{{}},"base_a":{{}},"a":{a},"base_b":{{}},"b":{{}}}}"#
+    );
+    text_entry(
+        name,
+        format!("[{},{bad},{}]", good("r1"), good("r3")),
+        policy_doc,
+    )
 }
 
 fn main() {
@@ -77,6 +101,16 @@ fn main() {
                 {"canonical_id": "bad", "agreed": {}},
                 rec("r3", json!({"qty":1}), json!({"qty":1}), json!({"qty":1}), json!({"qty":1}), json!({"qty":4}))
             ]),
+            additive,
+        ),
+        unparsable_middle_record(
+            "out-of-range-number-is-a-record-error",
+            r#"{"qty":1e400}"#,
+            additive,
+        ),
+        unparsable_middle_record(
+            "over-deep-document-is-a-record-error",
+            &format!(r#"{{"qty":{}{}}}"#, "[".repeat(200), "]".repeat(200)),
             additive,
         ),
         entry("malformed-items-array", json!({"not": "an array"}), additive),
