@@ -1,8 +1,8 @@
 # TLA+ models of the sync protocol
 
-These models check the sync cycle and the batch
-lease before the code changes, so a race shows up as a TLC trace,
-not as corrupted data.
+These models check the sync cycle, the batch
+lease, the batch retry list and state transitions before the code changes,
+so a race shows up as a TLC trace, not as corrupted data.
 
 Run every config (TLC runs in a container; needs podman or docker):
 
@@ -24,6 +24,8 @@ each) run weekly and on manual dispatch.
 | `SyncCycle.tla` | The current cycle: `agreed`, per-side `base`, per-side `pending`, `seq`; an Additive field `c` and an `OwnedBy(A)` field `o` |
 | `BatchLease.tla` | Batch lease with fencing tokens; runners may pause and lose the lease |
 | `CreateLink.tla` | Create without duplicates: `PendingCreateB` link row, lookup on B, create; a timed-out create may land after the next lookup |
+| `Transitions.tla` | Accept an enum state change of which only the start and end states are seen |
+| `BlockedRecord.tla` | Batch cursor and retry list for a record blocked by an unresolved conflict |
 
 `SyncCycle.tla` knobs: `Capability` (`Strong` = a push checks the expected
 version, `None` = it does not), `EchoMode` (how the cycle decides a pending
@@ -48,6 +50,10 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `BatchLease_HighestSeen` | `SingleCommitter` violated | violated | — | < 1 s |
 | `CreateLink` | `NoDuplicate`, `LinkedExists` hold (B keys records by a unique external id) | holds | 36 | < 1 s |
 | `CreateLink_NoUniqueId` | `NoDuplicate` violated: a late create adds a second record | violated | — | < 1 s |
+| `Transitions` | `LegalHistoryAccepted`, `UnreachableRejected` hold (every start/end pair declared) | holds | 40 | 1 s |
+| `Transitions_SingleMoves` | `LegalHistoryAccepted` violated (only the single moves declared) | violated | — | 1 s |
+| `BlockedRecord` | `ConflictStaysVisible` holds | holds | 36 | < 1 s |
+| `BlockedRecord_Forget` | `ConflictStaysVisible` violated | violated | — | < 1 s |
 
 The full bounds (2 runners × 3 edits × 2 failures) are not one config.
 That configuration passed 13M states with no violation but did
@@ -80,3 +86,11 @@ not finish in 9 minutes, so it is split into `SyncCycle` (concurrency) and
    updates (`SyncCycle_None`), and two runners can overwrite each other
    indefinitely, so `SyncCycle_NoneOwner` needs a version bound
    (`SmallVersions`). Owner fields are still never written to their owner.
+7. **Declare every start/end pair one sync can observe**
+   (`Transitions_SingleMoves`). The merge sees only where a side started and
+   where it ended. A side can make several allowed moves between syncs, so a
+   transition list that holds only the single moves rejects a legal history.
+8. **Keep a blocked record on the retry list** (`BlockedRecord_Forget`). A
+   run advances the cursor past every record it read. A record it could not
+   merge is read again only if the checkpoint remembers it or a side edits
+   it.
