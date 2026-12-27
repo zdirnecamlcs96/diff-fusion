@@ -125,6 +125,11 @@ fields never need anything past Tier 1.
   that doesn't fit the above. If more than 5% of fields land here, that's
   a signal a new Tier 1 strategy should be promoted instead.
 
+**`StateMachine` sees only the start and the end.** A side that made two
+allowed moves between two syncs (`draft → open → closed`) shows up as
+`draft → closed`, which is rejected unless that pair is declared too.
+Declare every start/end pair one sync may observe.
+
 **Escape hatch:** `LastWriteWins` (`application/policy/escape_hatch.rs`)
 is not a default and is not free to construct — it requires a written
 `reason` at construction, because timestamp-based resolution fails at

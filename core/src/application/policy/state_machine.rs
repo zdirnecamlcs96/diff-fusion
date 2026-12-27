@@ -5,6 +5,11 @@
 //! prevents corrupt merges like "closed → draft" from silently taking
 //! effect.
 //!
+//! A merge sees only where a side started and where it ended. A side that
+//! made two allowed moves between two syncs (`draft → open → closed`) shows
+//! up as `draft → closed`, which is rejected unless that pair is declared
+//! too. Declare every start/end pair one sync may observe.
+//!
 //! When both sides move along different branches, the policy escalates —
 //! picking a winner would require business judgement the policy doesn't have.
 
