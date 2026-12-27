@@ -205,6 +205,33 @@ describe("BatchOrchestrator", () => {
     expect(loser.seen).toBe(0);
   });
 
+  it("a blocked record is reported on every run until its conflict is gone", async () => {
+    const w = await world(3);
+    const patchQty = (qty: JsonValue, k: number) =>
+      w.a.upsert(
+        ET,
+        id(1),
+        { kind: "Patch", changes: [["qty", qty]] },
+        undefined,
+        new Uint8Array(32).fill(k),
+      );
+    const run = () => new BatchOrchestrator(w.config).runBatch(ET, { kind: "ChangedSince" });
+    await patchQty("many", 1);
+
+    for (let n = 0; n < 3; n++) {
+      const report = await run();
+      expect([report.seen, report.escalated, report.synced], `run ${n}`).toEqual([1, 1, 0]);
+    }
+
+    await patchQty(5, 2);
+    const report = await run();
+    expect([report.seen, report.escalated, report.synced]).toEqual([1, 0, 1]);
+    await expectConverged(w, [id(1)]);
+
+    const settled = await run();
+    expect([settled.escalated, settled.synced]).toEqual([0, 0]);
+  });
+
   it("an id list runs without cursors", async () => {
     const w = await world(50);
     await w.a.upsert(

@@ -10,7 +10,9 @@
 //! (`spec/tla/SyncCycle.tla`). Creates follow `spec/tla/CreateLink.tla`.
 //!
 //! Unresolved conflicts block the record (`BlockEntity`) and are counted in
-//! `escalated`; they are not written to an escalation queue.
+//! `escalated`; they are not written to an escalation queue. A blocked
+//! record is looked at again on every later `ChangedSince` run until its
+//! conflict is gone (`spec/tla/BlockedRecord.tla`).
 
 use crate::application::decide::{DecideInput, decide_batch};
 use crate::application::orchestrator::{echo_check, new_pending, payload_for, same, same_content};
@@ -505,6 +507,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 let cid = &ids[i];
                 let Some(merged) = out.agreed_new else {
                     counts.escalated += 1;
+                    retry_next.insert(cid.clone());
                     continue;
                 };
                 // TLA+: CommitDecision. Same rule as Orchestrator::run_cycle_at.

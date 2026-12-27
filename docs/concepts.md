@@ -242,7 +242,8 @@ two runs.
 
 Limits in this version:
 - Unresolved conflicts block the record and are counted in `escalated`.
-  They are not written to the escalation queue.
+  They are not written to the escalation queue. A blocked record is read
+  and counted again on every `ChangedSince` run until its conflict is gone.
 - The lease makes the batch runner the only writer of its entity type's
   sync states. Do not run single-record `Orchestrator` cycles on the same
   entity type at the same time.

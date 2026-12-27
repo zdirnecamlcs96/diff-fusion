@@ -190,7 +190,8 @@ export interface Fence {
 
 /**
  * Where a batch run resumes: each side's listing
- * cursor, and the records the last run left pending or failed.
+ * cursor, and the records the last run left pending, failed or blocked by
+ * a conflict.
  */
 export interface Checkpoint {
   readonly a: Cursor | undefined;
