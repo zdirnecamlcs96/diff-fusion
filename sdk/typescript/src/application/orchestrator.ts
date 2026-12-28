@@ -6,7 +6,8 @@
  * where the cycle is model-checked.
  *
  * Guarantees:
- * - A cycle that changes nothing writes nothing.
+ * - A cycle that changes nothing writes to no system, and stores no state
+ *   except on a first sync.
  * - Unresolved conflicts block both the pushes *and* the state update.
  * - The decision is committed BEFORE pushing, with a pending write per stale
  *   side. A failed push leaves its pending write; the next cycle confirms it
@@ -131,7 +132,8 @@ function checkCapabilities(policies: PolicyMap, sides: readonly SystemPort[]): v
  * - `BlockEntity` (default): nothing is committed or pushed for the entity
  *   until the conflict is resolved.
  * - `BlockField`: clean paths sync. A conflicted path keeps `agreed`, and
- *   each side keeps its own value there.
+ *   each side keeps its own value there. On a first sync, a conflict at or
+ *   above the path of a `firstSyncAware` policy blocks the entity instead.
  */
 export type ConflictMode = "BlockEntity" | "BlockField";
 
@@ -225,8 +227,10 @@ export class Orchestrator {
     // TLA+: ReadA / ReadB
     const views = await this.readSides(entityType, canonicalId);
 
-    // Bootstrap: no state yet means A's current view is the baseline, so
-    // the first cycle propagates A -> B.
+    // Bootstrap: no state yet means A's current view is the baseline, so B's
+    // differing values merge onto it. A keyed array has no agreed rows on
+    // this first sync: each side's rows are additions.
+    const firstSync = stored === undefined;
     const state = stored?.clone() ?? new SyncState(views.viewA, nowMs);
 
     // TLA+: EchoCheck
@@ -244,7 +248,14 @@ export class Orchestrator {
     let blocked: string[] = [];
     let chosen: string[] = [];
     if (changelog.changes.length > 0) {
-      const decision = await this.decide(entityType, canonicalId, state.agreed, changelog, nowMs);
+      const decision = await this.decide(
+        entityType,
+        canonicalId,
+        state.agreed,
+        changelog,
+        firstSync,
+        nowMs,
+      );
       if (decision.kind === "Escalated") {
         return { kind: "Escalated", conflicts: decision.conflicts };
       }
@@ -282,12 +293,13 @@ export class Orchestrator {
     if (pushA !== undefined) next.pendingA.push(pushA);
     if (pushB !== undefined) next.pendingB.push(pushB);
 
-    const unchanged =
+    const idle =
       stored !== undefined
         ? sameContent(stored, next)
-        : // Nothing stored and nothing to do: keep the old "no writes" rule.
-          changelog.changes.length === 0 && next.isSettled();
-    if (unchanged) return { kind: "NoOp" };
+        : changelog.changes.length === 0 && next.isSettled();
+    // A first cycle stores its state even when idle: without one, the next
+    // cycle is a first sync again and brings removed rows back.
+    if (idle && stored !== undefined) return { kind: "NoOp" };
     next.seq = (stored?.seq ?? 0) + 1;
     next.updatedAtMs = nowMs;
     // Compare-and-swap: if another cycle committed since
@@ -297,6 +309,7 @@ export class Orchestrator {
     for (const path of chosen) {
       await this.escalationCall(() => this.escalation.remove({ entityType, canonicalId, path }));
     }
+    if (idle) return { kind: "NoOp" };
 
     // TLA+: PushA / PushB. Both sides are attempted; a
     // failed side keeps its pending write for the next cycle.
@@ -360,6 +373,7 @@ export class Orchestrator {
   async runShadow(entityType: string, canonicalId: string): Promise<ShadowReport> {
     const stored = await this.getState(new AncestorKey(entityType, canonicalId));
     const views = await this.readSides(entityType, canonicalId);
+    const firstSync = stored === undefined;
     const state = stored?.clone() ?? new SyncState(views.viewA, 0);
     await this.echoChecks(entityType, canonicalId, views, state);
     const changelog = threeWayDiffSplit(
@@ -378,7 +392,7 @@ export class Orchestrator {
       };
     }
 
-    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
+    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType(), firstSync);
     const resolution = resolve(changelog, this.policies, ctx);
 
     const wouldWrite = resolution.isClean() ? applyResolution(state.agreed, resolution) : undefined;
@@ -399,9 +413,10 @@ export class Orchestrator {
     canonicalId: string,
     agreed: JsonValue,
     changelog: Changelog,
+    firstSync: boolean,
     nowMs: number,
   ): Promise<Decision> {
-    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType());
+    const ctx = new MergeContext(this.sideA.systemType(), this.sideB.systemType(), firstSync);
     const resolution = resolve(changelog, this.policies, ctx);
 
     // A reviewer's choice replaces the policy for its path.
@@ -417,7 +432,11 @@ export class Orchestrator {
 
     if (!resolution.isClean()) {
       await this.enqueueEscalation(entityType, canonicalId, resolution.conflicts, nowMs);
-      if (this.conflictMode === "BlockEntity") {
+      // Storing a state would end the first sync with the conflicted rows
+      // unmerged.
+      const staysFirstSync =
+        firstSync && resolution.conflicts.some((c) => this.policies.firstSyncAwareWithin(c.path));
+      if (this.conflictMode === "BlockEntity" || staysFirstSync) {
         return { kind: "Escalated", conflicts: resolution.conflicts };
       }
     }

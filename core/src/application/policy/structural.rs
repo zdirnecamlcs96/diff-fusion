@@ -220,19 +220,36 @@ impl MergePolicy for SetByKey {
         }
     }
 
-    fn merge(&self, change: &FieldChange, _ctx: &MergeContext) -> MergeOutcome {
-        let Some(anc) = change.old_value.as_array() else {
-            return non_array("ancestor");
+    fn first_sync_aware(&self) -> bool {
+        true
+    }
+
+    fn merge(&self, change: &FieldChange, ctx: &MergeContext) -> MergeOutcome {
+        if ctx.first_sync {
+            return self.first_sync(change).map_or_else(|conflict| conflict, MergeOutcome::Resolved);
+        }
+        let absent = change.old_value.is_null();
+        let anc = match rows_or_none(&change.old_value, "ancestor") {
+            Ok(arr) => arr.unwrap_or_default(),
+            Err(o) => return o,
         };
-        let a = match side_array(change.new_from_a.as_ref(), anc, "a") {
+        // With no array in agreed or in its base, a side's `null` is not a removal.
+        let held_none = |base: &Option<Value>| absent || base.as_ref().is_some_and(Value::is_null);
+        let new_a = change.new_from_a.as_ref().filter(|v| !(v.is_null() && held_none(&change.base_from_a)));
+        let new_b = change.new_from_b.as_ref().filter(|v| !(v.is_null() && held_none(&change.base_from_b)));
+        // No side changed the rows: no agreed row is read again.
+        if new_a.is_none() && new_b.is_none() {
+            return MergeOutcome::Resolved(change.old_value.clone());
+        }
+        let a = match side_array(new_a, anc, "a") {
             Ok(arr) => arr,
             Err(o) => return o,
         };
-        let b = match side_array(change.new_from_b.as_ref(), anc, "b") {
+        let b = match side_array(new_b, anc, "b") {
             Ok(arr) => arr,
             Err(o) => return o,
         };
-        for (new, side) in [(&change.new_from_a, a), (&change.new_from_b, b)] {
+        for (new, side) in [(new_a, a), (new_b, b)] {
             if new.is_some() && let Err(o) = self.check_rows(side) {
                 return o;
             }
@@ -241,18 +258,18 @@ impl MergePolicy for SetByKey {
         // rebased onto agreed (its own keyed changes, applied to agreed).
         let rebase = |base: Option<&Value>, label: &str, side_is_a: bool, side: &[Value]| {
             let Some(base) = base else { return Ok(side.to_vec()) };
-            let base = base.as_array().ok_or_else(|| non_array(label))?;
+            let base = rows_or_none(base, label)?.unwrap_or_default();
             if side_is_a {
                 self.merge_arrays(base, side, anc)
             } else {
                 self.merge_arrays(base, anc, side)
             }
         };
-        let a = match rebase(change.base_from_a.as_ref(), "base_a", true, a) {
+        let a = match rebase(new_a.and(change.base_from_a.as_ref()), "base_a", true, a) {
             Ok(arr) => arr,
             Err(o) => return o,
         };
-        let b = match rebase(change.base_from_b.as_ref(), "base_b", false, b) {
+        let b = match rebase(new_b.and(change.base_from_b.as_ref()), "base_b", false, b) {
             Ok(arr) => arr,
             Err(o) => return o,
         };
@@ -264,6 +281,81 @@ impl MergePolicy for SetByKey {
 }
 
 impl SetByKey {
+    /// The first sync has no agreed rows: `old_value` only stands for a side
+    /// that did not change.
+    fn first_sync(&self, change: &FieldChange) -> Result<Value, MergeOutcome> {
+        let a = rows_or_none(change.new_from_a.as_ref().unwrap_or(&change.old_value), "a")?;
+        let b = rows_or_none(change.new_from_b.as_ref().unwrap_or(&change.old_value), "b")?;
+        // No side holds the array: there is no array.
+        if a.is_none() && b.is_none() {
+            return Ok(Value::Null);
+        }
+        let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+        self.check_rows(a)?;
+        self.check_rows(b)?;
+        let out = self.first_sync_rows(a, b)?;
+        // A row that took B's identity can collide with a row only A holds.
+        self.check_rows(&out)?;
+        Ok(Value::Array(out))
+    }
+
+    /// A's rows, each with its B row's fields laid over it, then the rows
+    /// only B holds.
+    fn first_sync_rows(&self, a: &[Value], b: &[Value]) -> Result<Vec<Value>, MergeOutcome> {
+        let idx_a = index_by(a, &self.identity)?;
+        let a_by_b_anchor = build_anchor_index(a, &self.b_anchor, &self.identity);
+        let mut matched: Vec<Option<&Value>> = vec![None; a.len()];
+        let mut only_b = Vec::new();
+        for row in b {
+            let anchored = row
+                .get(&self.b_anchor)
+                .and_then(anchor_to_string)
+                .and_then(|anchor| a_by_b_anchor.get(&anchor));
+            let key = match anchored {
+                Some(key) => key.clone(),
+                None => composite_key(row, &self.identity)?,
+            };
+            match idx_a.get(&key) {
+                Some(&i) => {
+                    if matched[i].replace(row).is_some() {
+                        return Err(duplicate_key(&key));
+                    }
+                }
+                None => only_b.push(row),
+            }
+        }
+
+        let mut out = Vec::new();
+        for (row_a, row_b) in a.iter().zip(matched) {
+            match row_b {
+                Some(row_b) => out.push(self.overlay(row_a, row_b)?),
+                None if self.on_added_in_a == OnAdded::Include => out.push(row_a.clone()),
+                None => {}
+            }
+        }
+        if self.on_added_in_b == OnAdded::Include {
+            out.extend(only_b.into_iter().cloned());
+        }
+        Ok(out)
+    }
+
+    /// Every field of `a`, with each field `b` holds taken from `b`; nested
+    /// arrays merge as a first sync of their own.
+    fn overlay(&self, a: &Value, b: &Value) -> Result<Value, MergeOutcome> {
+        let mut out = a.as_object().cloned().unwrap_or_default();
+        out.extend(b.as_object().cloned().unwrap_or_default());
+        for (field, sub_policy) in &self.nested {
+            let in_a = rows_or_none(a.get(field).unwrap_or(&Value::Null), "a")?;
+            let in_b = rows_or_none(b.get(field).unwrap_or(&Value::Null), "b")?;
+            if in_a.is_none() && in_b.is_none() {
+                continue;
+            }
+            let merged = sub_policy.first_sync_rows(in_a.unwrap_or_default(), in_b.unwrap_or_default())?;
+            out.insert(field.clone(), Value::Array(merged));
+        }
+        Ok(Value::Object(out))
+    }
+
     fn check_rows(&self, rows: &[Value]) -> Result<(), MergeOutcome> {
         let mut seen = HashSet::new();
         for row in rows {
@@ -274,9 +366,7 @@ impl SetByKey {
             }
             let key = composite_key(row, &self.identity)?;
             if let Some(key) = seen.replace(key) {
-                return Err(MergeOutcome::Conflict {
-                    reason: format!("duplicate element key '{key}'"),
-                });
+                return Err(duplicate_key(&key));
             }
             let mut nested: Vec<_> = self.nested.iter().collect();
             nested.sort_by_key(|(field, _)| *field);
@@ -471,6 +561,21 @@ fn number_key(n: &serde_json::Number) -> String {
     match n.as_f64() {
         Some(f) if n.is_f64() && f.fract() == 0.0 => format!("{:.0}", f + 0.0),
         _ => n.to_string(),
+    }
+}
+
+fn duplicate_key(key: &str) -> MergeOutcome {
+    MergeOutcome::Conflict {
+        reason: format!("duplicate element key '{key}'"),
+    }
+}
+
+/// The rows a document holds at a keyed array: none when missing or `null`.
+fn rows_or_none<'a>(v: &'a Value, label: &str) -> Result<Option<&'a [Value]>, MergeOutcome> {
+    match v {
+        Value::Null => Ok(None),
+        Value::Array(rows) => Ok(Some(rows)),
+        _ => Err(non_array(label)),
     }
 }
 

@@ -31,10 +31,13 @@ export type {
 export class MergeContext {
   readonly system_a: string;
   readonly system_b: string;
+  /** The entity has no stored state, so there are no agreed rows. */
+  readonly firstSync: boolean;
 
-  constructor(systemA: string, systemB: string) {
+  constructor(systemA: string, systemB: string, firstSync = false) {
     this.system_a = systemA;
     this.system_b = systemB;
+    this.firstSync = firstSync;
   }
 }
 
@@ -51,6 +54,12 @@ export interface MergePolicy {
 
   /** Apply this policy to a single change. */
   merge(change: FieldChange, ctx: MergeContext): MergeOutcome;
+
+  /**
+   * Whether this policy merges a first sync by its own rule. A conflict of
+   * such a policy on a first sync blocks the whole entity. Default: false.
+   */
+  firstSyncAware?(): boolean;
 
   /**
    * Validate this policy's config against the CIF schema definition for the
@@ -153,6 +162,14 @@ export class PolicyMap {
       if (found) return found;
     }
     return undefined;
+  }
+
+  /** Whether a `firstSyncAware` policy governs `path` or a path inside it. */
+  firstSyncAwareWithin(path: string): boolean {
+    return (
+      this.lookup(path)?.firstSyncAware?.() === true ||
+      this.entries().some(([at, p]) => at.startsWith(`${path}.`) && p.firstSyncAware?.() === true)
+    );
   }
 
   private entries(): Array<[string, MergePolicy]> {

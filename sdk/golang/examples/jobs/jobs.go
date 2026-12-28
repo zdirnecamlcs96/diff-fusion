@@ -62,7 +62,8 @@ func TransformIn[E any](format string, entity E) (CIF, error) {
 // Nil/empty ancestor means "no stored baseline": a is used as the ancestor, so a
 // never appears changed and b wins on every differing field; both-changed
 // conflicts cannot fire in this mode. Caller must then also pass a as
-// ResolveInput.Ancestor, because Resolve has no way to recover it.
+// ResolveInput.Ancestor, because Resolve has no way to recover it, and set
+// ResolveInput.FirstSync, or keyed-array rows only a holds are removed.
 func Detect(ancestor, a, b CIF) (Changelog, error) {
 	if len(ancestor.RawMessage) == 0 {
 		ancestor = a
@@ -81,6 +82,8 @@ type ResolveInput struct {
 	Changelog        Changelog
 	Policy           json.RawMessage // {"fields":{...}}
 	SystemA, SystemB string
+	// FirstSync: set when there is no stored baseline (Ancestor is a).
+	FirstSync bool
 }
 
 type ResolveOutput struct {
@@ -91,9 +94,10 @@ type ResolveOutput struct {
 // Resolve: step 3. Applies policy to the changelog onto ancestor, via kernel.Resolve.
 func Resolve(in ResolveInput) (ResolveOutput, error) {
 	mergeCtx, err := json.Marshal(struct {
-		SystemA string `json:"system_a"`
-		SystemB string `json:"system_b"`
-	}{in.SystemA, in.SystemB})
+		SystemA   string `json:"system_a"`
+		SystemB   string `json:"system_b"`
+		FirstSync bool   `json:"first_sync,omitempty"`
+	}{in.SystemA, in.SystemB, in.FirstSync})
 	if err != nil {
 		return ResolveOutput{}, err
 	}

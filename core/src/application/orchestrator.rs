@@ -7,7 +7,8 @@
 //!
 //! # Guarantees
 //!
-//! - An empty changelog (no side moved) never writes anything.
+//! - An empty changelog (no side moved) never writes to a system, and stores
+//!   no state except on a first sync.
 //! - Unresolved conflicts block both the pushes *and* the ancestor update.
 //! - Every push carries a deterministic idempotency key so retries collapse.
 //! - Every push asserts the version the orchestrator last observed; mismatch
@@ -38,7 +39,8 @@ use std::sync::Arc;
 /// Terminal result of one cycle.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CycleOutcome {
-    /// Neither side moved since the ancestor — skipped without any writes.
+    /// Neither side moved since the ancestor — skipped without any system
+    /// writes; a first cycle still stores the state.
     NoOp,
     /// Cycle completed cleanly. `pushed_to` lists the system types that
     /// received a write (may be empty if resolution happened to match both
@@ -109,7 +111,11 @@ pub enum ConflictMode {
     #[default]
     BlockEntity,
     /// Clean paths sync. A conflicted path keeps `agreed`, and each side
-    /// keeps its own value there.
+    /// keeps its own value there. On a first sync, a conflict at or above
+    /// the path of a [`MergePolicy::first_sync_aware`] policy blocks the
+    /// entity instead.
+    ///
+    /// [`MergePolicy::first_sync_aware`]: crate::application::policy::MergePolicy::first_sync_aware
     BlockField,
 }
 
@@ -251,8 +257,10 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         // TLA+: ReadA / ReadB
         let views = self.read_sides(entity_type, canonical_id).await?;
 
-        // Bootstrap: no state yet means A's current view is the baseline,
-        // so the first cycle propagates A -> B.
+        // Bootstrap: no state yet means A's current view is the baseline, so
+        // B's differing values merge onto it. A keyed array has no agreed rows
+        // on this first sync: each side's rows are additions.
+        let first_sync = stored.is_none();
         let mut state = stored
             .clone()
             .unwrap_or_else(|| SyncState::new(views.a.clone(), now_ms));
@@ -267,7 +275,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let (merged, blocked, chosen) = if changelog.is_empty() {
             (state.agreed.clone(), Vec::new(), Vec::new())
         } else {
-            match self.decide(entity_type, canonical_id, &state.agreed, &changelog, now_ms)? {
+            match self.decide(entity_type, canonical_id, &state.agreed, &changelog, first_sync, now_ms)? {
                 Decision::Merged { value, blocked, chosen } => (value, blocked, chosen),
                 Decision::Escalated(conflicts) => return Ok(CycleOutcome::Escalated { conflicts }),
             }
@@ -305,12 +313,13 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         next.pending_a.extend(push_a.clone());
         next.pending_b.extend(push_b.clone());
 
-        let unchanged = match &stored {
+        let idle = match &stored {
             Some(old) => same_content(old, &next),
-            // Nothing stored and nothing to do: keep the old "no writes" rule.
             None => changelog.is_empty() && next.is_settled(),
         };
-        if unchanged {
+        // A first cycle stores its state even when idle: without one, the next
+        // cycle is a first sync again and brings removed rows back.
+        if idle && stored.is_some() {
             return Ok(CycleOutcome::NoOp);
         }
         let expected_seq = stored.as_ref().map(|s| s.seq);
@@ -329,6 +338,9 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
                 path,
             };
             self.escalation.remove(&done).map_err(|e| SyncError::transient(e.to_string()))?;
+        }
+        if idle {
+            return Ok(CycleOutcome::NoOp);
         }
 
         // TLA+: PushA / PushB. Both sides are attempted;
@@ -412,11 +424,13 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         canonical_id: &str,
         agreed: &Value,
         changelog: &Changelog,
+        first_sync: bool,
         now_ms: u64,
     ) -> Result<Decision, SyncError> {
-        let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
+        let ctx = self.merge_context(first_sync);
         let loaded = self.load_policy_override(entity_type)?;
-        let mut resolution = resolve(changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
+        let policies = loaded.as_ref().unwrap_or(&self.policies);
+        let mut resolution = resolve(changelog, policies, &ctx);
 
         // A reviewer's choice replaces the policy for its path.
         let chosen: Vec<(String, Value)> = self
@@ -434,7 +448,14 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
 
         if !resolution.is_clean() {
             self.enqueue_escalation(entity_type, canonical_id, resolution.conflicts.clone(), now_ms)?;
-            if self.conflict_mode == ConflictMode::BlockEntity {
+            // Storing a state would end the first sync with the conflicted
+            // rows unmerged.
+            let stays_first_sync = first_sync
+                && resolution
+                    .conflicts
+                    .iter()
+                    .any(|c| policies.first_sync_aware_within(&c.path));
+            if self.conflict_mode == ConflictMode::BlockEntity || stays_first_sync {
                 return Ok(Decision::Escalated(resolution.conflicts));
             }
         }
@@ -455,6 +476,13 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
                 self.enqueue_escalation(entity_type, canonical_id, conflicts.clone(), now_ms)?;
                 Ok(Decision::Escalated(conflicts))
             }
+        }
+    }
+
+    fn merge_context(&self, first_sync: bool) -> MergeContext {
+        MergeContext {
+            first_sync,
+            ..MergeContext::new(self.side_a.system_type(), self.side_b.system_type())
         }
     }
 
@@ -498,6 +526,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         let key = AncestorKey::new(entity_type, canonical_id);
         let stored = self.ancestor.get(&key).map_err(store_err)?;
         let views = self.read_sides(entity_type, canonical_id).await?;
+        let first_sync = stored.is_none();
         let mut state = stored.unwrap_or_else(|| SyncState::new(views.a.clone(), 0));
         self.echo_checks(entity_type, canonical_id, &views, &mut state).await?;
         let changelog = three_way_diff_split(
@@ -512,7 +541,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
             });
         }
 
-        let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
+        let ctx = self.merge_context(first_sync);
         let loaded = self.load_policy_override(entity_type)?;
         let resolution = resolve(&changelog, loaded.as_ref().unwrap_or(&self.policies), &ctx);
 

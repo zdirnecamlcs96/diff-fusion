@@ -92,6 +92,10 @@ export class SetByKey implements MergePolicy {
     return "set_by_key";
   }
 
+  firstSyncAware(): boolean {
+    return true;
+  }
+
   /**
    * Full wire declaration — the widened `MergePolicyRef::SetByKey` variant
    * carries every knob (`onAddedIn*` / `onRemovedIn*` / `onBothChanged`

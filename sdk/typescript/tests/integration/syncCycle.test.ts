@@ -414,10 +414,10 @@ describe("bootstrap: missing ancestor uses side-A view as baseline", () => {
 
     const outcome = await orch.runCycleAt(ENTITY, ID, NOW);
     expect(outcome).toEqual({ kind: "NoOp" });
-    // Ancestor was NOT written (bootstrap only happens inside the cycle for
-    // diff purposes — NoOp short-circuits before commit).
+    // The state is stored even though nothing changed, so the next cycle is
+    // not a first sync again.
     const anc = await ancestor.get(new AncestorKey(ENTITY, ID));
-    expect(anc).toBeUndefined();
+    expect(anc?.agreed).toEqual({ price: 10 });
   });
 });
 

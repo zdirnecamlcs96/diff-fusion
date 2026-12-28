@@ -104,3 +104,30 @@ func TestResolveOutputKeepsRawValue(t *testing.T) {
 		t.Fatalf("value %s conflicts %s", out.Value.RawMessage, out.Conflicts)
 	}
 }
+
+func TestFirstSyncKeepsRowOnlyAHas(t *testing.T) {
+	a := CIF{json.RawMessage(`{"lines":[{"sku":"X"},{"sku":"Y"}]}`)}
+	b := CIF{json.RawMessage(`{"lines":[{"sku":"X"},{"sku":"Z"}]}`)}
+	changelog, err := Detect(CIF{}, a, b)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	out, err := Resolve(ResolveInput{
+		Ancestor:  a,
+		Changelog: changelog,
+		Policy:    []byte(`{"fields":{"lines":{"kind":"set_by_key","identity":["sku"],"a_anchor":"a_id","b_anchor":"b_id"}}}`),
+		SystemA:   "sys_a",
+		SystemB:   "sys_b",
+		FirstSync: true,
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if string(out.Conflicts) != "[]" {
+		t.Fatalf("want no conflicts, got %s", out.Conflicts)
+	}
+	want := `{"lines":[{"sku":"X"},{"sku":"Y"},{"sku":"Z"}]}`
+	if string(out.Value.RawMessage) != want {
+		t.Fatalf("got %s want %s", out.Value.RawMessage, want)
+	}
+}

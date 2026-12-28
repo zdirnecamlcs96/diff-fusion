@@ -15,9 +15,22 @@ use serde_json::{Value, json};
 
 const CTX: &str = r#"{"system_a":"x","system_b":"y"}"#;
 
+const FIRST_SYNC: &str = r#"{"system_a":"x","system_b":"y","first_sync":true}"#;
+
 fn entry(name: &str, agreed: &str, base_a: &str, a: &str, base_b: &str, b: &str, policy_doc: &str) -> Value {
+    entry_with_ctx(CTX, name, agreed, base_a, a, base_b, b, policy_doc)
+}
+
+/// A first sync as the orchestrators seed it: agreed and both bases are A's
+/// document.
+fn first_sync(name: &str, a: &str, b: &str, policy_doc: &str) -> Value {
+    entry_with_ctx(FIRST_SYNC, name, a, a, a, a, b, policy_doc)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn entry_with_ctx(ctx: &str, name: &str, agreed: &str, base_a: &str, a: &str, base_b: &str, b: &str, policy_doc: &str) -> Value {
     let changelog = three_way_diff_split_impl(agreed, base_a, a, base_b, b).expect("valid inputs");
-    let (expected, is_err) = match resolve_impl(agreed, &changelog, policy_doc, CTX) {
+    let (expected, is_err) = match resolve_impl(agreed, &changelog, policy_doc, ctx) {
         Ok(s) => (s, false),
         Err(e) => (e, true),
     };
@@ -29,7 +42,7 @@ fn entry(name: &str, agreed: &str, base_a: &str, a: &str, base_b: &str, b: &str,
         "baseB": base_b,
         "b": b,
         "policyDoc": policy_doc,
-        "ctx": CTX,
+        "ctx": ctx,
         "changelog": changelog,
         "expected": expected,
         "isErr": is_err,
@@ -47,6 +60,8 @@ fn main() {
     let union_b = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"Union","prefer_a_on_field_conflict":false}}}"#;
     let anchored =
         r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"aid","b_anchor":"bid"}}}"#;
+
+    let lots = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"aid","b_anchor":"bid","nested":{"lots":{"identity":["lot"],"a_anchor":"aid","b_anchor":"bid"}}}}}"#;
 
     let vectors = vec![
         // ─── Additive ──────────────────────────────────────────────────────
@@ -129,6 +144,74 @@ fn main() {
             r#"{"items":[{"sku":"x","q":5,"n":0},{"sku":"y","q":1}]}"#,
             r#"{"items":[{"sku":"x","q":5,"n":1},{"sku":"y","q":1}]}"#,
             set_by_key,
+        ),
+        // ─── SetByKey on a first sync: no agreed rows ──────────────────────
+        first_sync(
+            "set-by-key-first-sync-keeps-rows-of-both-sides",
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Y","q":2}]}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Z","q":3}]}"#,
+            anchored,
+        ),
+        first_sync(
+            "set-by-key-first-sync-keeps-nested-rows",
+            r#"{"items":[{"sku":"X","lots":[{"lot":"L1"},{"lot":"L2"}]}]}"#,
+            r#"{"items":[{"sku":"X","lots":[{"lot":"L1"}]}]}"#,
+            lots,
+        ),
+        first_sync(
+            "set-by-key-first-sync-matched-pair",
+            r#"{"items":[{"sku":"X","q":1,"aid":"a1"}]}"#,
+            r#"{"items":[{"sku":"X","q":6,"bid":"b1"}]}"#,
+            anchored,
+        ),
+        first_sync("set-by-key-first-sync-side-without-the-array", r#"{"items":[{"sku":"X"}]}"#, r#"{}"#, anchored),
+        first_sync("set-by-key-first-sync-side-with-a-null-array", r#"{"items":[{"sku":"X"}]}"#, r#"{"items":null}"#, anchored),
+        entry(
+            "set-by-key-without-first-sync-a-missing-row-is-removed",
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Y","q":2}]}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Y","q":2}]}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Y","q":2}]}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Y","q":2}]}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Z","q":3}]}"#,
+            anchored,
+        ),
+        first_sync("set-by-key-first-sync-no-side-holds-the-array", r#"{"items":null}"#, r#"{}"#, anchored),
+        entry_with_ctx(
+            FIRST_SYNC,
+            "set-by-key-first-sync-from-an-empty-ancestor",
+            r#"{}"#,
+            r#"{}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"Y","q":2}]}"#,
+            r#"{}"#,
+            r#"{"items":[{"sku":"X","q":6},{"sku":"Z","q":3}]}"#,
+            anchored,
+        ),
+        entry(
+            "set-by-key-agreed-without-the-array",
+            r#"{}"#,
+            r#"{}"#,
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{}"#,
+            r#"{}"#,
+            anchored,
+        ),
+        entry(
+            "set-by-key-side-without-the-array-turns-null",
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{}"#,
+            r#"{"items":null}"#,
+            anchored,
+        ),
+        entry(
+            "set-by-key-base-without-the-array",
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{"items":[{"sku":"X"}]}"#,
+            r#"{}"#,
+            r#"{"items":[{"sku":"Z"}]}"#,
+            anchored,
         ),
     ];
 
