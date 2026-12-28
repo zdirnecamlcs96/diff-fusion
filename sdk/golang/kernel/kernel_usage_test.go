@@ -162,6 +162,39 @@ func TestOwnerEmptyStringWins(t *testing.T) {
 	}
 }
 
+func TestEditByNonOwnerLosesAndIsReported(t *testing.T) {
+	k, ctx := newKernel(t)
+	const held, edit = `{"memo":"old"}`, `{"memo":"edit"}`
+	items := `[{"canonical_id":"r","agreed":` + held + `,"base_a":` + held + `,"a":` + held + `,"base_b":` + held + `,"b":` + edit + `}]`
+	out, err := k.DecideBatch(ctx, []byte(items), []byte(usagePolicy), []byte(testMergeCtx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res []struct {
+		Changelog struct {
+			Changes json.RawMessage `json:"changes"`
+		} `json:"changelog"`
+		Resolved  json.RawMessage `json:"resolved"`
+		Conflicts json.RawMessage `json:"conflicts"`
+		PushA     json.RawMessage `json:"push_a"`
+		PushB     json.RawMessage `json:"push_b"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatal(err)
+	}
+	for name, pair := range map[string][2]string{
+		"changelog": {string(res[0].Changelog.Changes), `[{"path":"memo","old_value":"old","new_from_b":"edit","source":"b"}]`},
+		"resolved":  {string(res[0].Resolved), `[{"path":"memo","value":"old"}]`},
+		"conflicts": {string(res[0].Conflicts), `[]`},
+		"push_a":    {string(res[0].PushA), ``},
+		"push_b":    {string(res[0].PushB), `[{"path":"memo","value":"old"}]`},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s: want %s, got %s", name, pair[1], pair[0])
+		}
+	}
+}
+
 func TestPathWithoutPolicyIsConflict(t *testing.T) {
 	k, _ := newKernel(t)
 	res, err := resolveFromEmpty(k, `{"extra":1}`, `{}`, `{`+usageFields+`}`)
