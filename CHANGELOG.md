@@ -123,8 +123,8 @@
 - **`set_by_key` reports a conflict for a row without an identity** (missing
   or `null`, also in a nested array, also when the row's anchor matches) and
   for two rows with one identity. Before, such rows were merged under a wrong
-  key or dropped. An array that already holds such a row conflicts on every
-  change until that side repairs it. (#9)
+  key or dropped. A side whose array already holds such a row gets a conflict
+  on every change it makes to that array, until it repairs the row. (#9)
 - `set_by_key` compares rows by value, so `5` and `5.0` are equal. (#9)
 - **A side is no longer written `null` for a field it does not hold**
   (`push_a` / `push_b` of `decide_batch`, and the patches of both
@@ -133,10 +133,12 @@
   back for it. A cycle can end as `Synced` with an empty `pushed_to`. A
   system that fills a default for a missing field when it saves can keep that
   default where the agreed document holds `null`. (#10)
-- **The first sync of an entity no longer removes `set_by_key` rows that
-  only one side holds.** Rows match by B's anchor, else by identity; a
-  matched pair becomes one row with A's fields and B's fields laid over them.
-  A first sync can therefore write rows to side A too. (#11)
+- **The first sync of an entity no longer reads a `set_by_key` row that only
+  one side holds as removed.** It is an addition, kept unless
+  `on_added_in_a` / `on_added_in_b` is `Exclude`. Rows match by B's anchor,
+  else by identity; a matched pair becomes one row with A's fields and B's
+  fields laid over them. A first sync can therefore write rows to side A
+  too. (#11)
 - Docs: the adapter guide and the TypeScript SDK page match the code. (#8)
 - The rebuilt wasm is in the TypeScript and Go SDKs.
 
