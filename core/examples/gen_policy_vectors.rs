@@ -43,6 +43,10 @@ fn main() {
     let state = r#"{"fields":{"status":{"kind":"state_machine","transitions":[{"from":"open","to":"approved"},{"from":"approved","to":"shipped"}]}}}"#;
     let set_by_key =
         r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku"}}}"#;
+    let union_a = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"Union"}}}"#;
+    let union_b = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"Union","prefer_a_on_field_conflict":false}}}"#;
+    let anchored =
+        r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"aid","b_anchor":"bid"}}}"#;
 
     let vectors = vec![
         // ─── Additive ──────────────────────────────────────────────────────
@@ -70,6 +74,60 @@ fn main() {
             r#"{"items":[{"sku":"x","q":1},{"sku":"y","q":2}]}"#,
             r#"{"items":[{"sku":"x","q":1}]}"#,
             r#"{"items":[{"sku":"x","q":5}]}"#,
+            set_by_key,
+        ),
+        entry(
+            "set-by-key-union-keeps-both-edits-prefer-a",
+            r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":2,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":1,"qty":5}]}"#,
+            union_a,
+        ),
+        entry(
+            "set-by-key-union-keeps-both-edits-prefer-b",
+            r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":2,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
+            r#"{"items":[{"sku":"x","price":1,"qty":5}]}"#,
+            union_b,
+        ),
+        entry(
+            "set-by-key-duplicate-identity",
+            r#"{"items":[{"sku":"X","q":1}]}"#,
+            r#"{"items":[{"sku":"X","q":1}]}"#,
+            r#"{"items":[{"sku":"X","q":1},{"sku":"X","q":2}]}"#,
+            r#"{"items":[{"sku":"X","q":1}]}"#,
+            r#"{"items":[{"sku":"X","q":1}]}"#,
+            set_by_key,
+        ),
+        entry(
+            "set-by-key-unknown-anchor-without-identity",
+            r#"{"items":[{"sku":"x","aid":1}]}"#,
+            r#"{"items":[{"sku":"x","aid":1}]}"#,
+            r#"{"items":[{"sku":"x","aid":1},{"aid":99,"q":1}]}"#,
+            r#"{"items":[{"sku":"x","aid":1}]}"#,
+            r#"{"items":[{"sku":"x","aid":1}]}"#,
+            anchored,
+        ),
+        entry(
+            "set-by-key-null-identity",
+            r#"{"items":[{"sku":"x"}]}"#,
+            r#"{"items":[{"sku":"x"}]}"#,
+            r#"{"items":[{"sku":"x"},{"sku":null,"q":1}]}"#,
+            r#"{"items":[{"sku":"x"}]}"#,
+            r#"{"items":[{"sku":"x"}]}"#,
+            set_by_key,
+        ),
+        entry(
+            "set-by-key-number-notation-is-not-a-change",
+            r#"{"items":[{"sku":"x","q":5,"n":0},{"sku":"y","q":1}]}"#,
+            r#"{"items":[{"sku":"x","q":5,"n":0},{"sku":"y","q":1}]}"#,
+            r#"{"items":[{"sku":"x","q":5.0,"n":0},{"sku":"y","q":2}]}"#,
+            r#"{"items":[{"sku":"x","q":5,"n":0},{"sku":"y","q":1}]}"#,
+            r#"{"items":[{"sku":"x","q":5,"n":1},{"sku":"y","q":1}]}"#,
             set_by_key,
         ),
     ];

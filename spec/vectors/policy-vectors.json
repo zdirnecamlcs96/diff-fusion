@@ -142,6 +142,84 @@
       "isErr": false,
       "name": "set-by-key-diverged-base",
       "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\"}}}"
+    },
+    {
+      "a": "{\"items\":[{\"sku\":\"x\",\"price\":2,\"qty\":1}]}",
+      "agreed": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":1}]}",
+      "b": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":5}]}",
+      "baseA": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":1}]}",
+      "baseB": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":1}]}",
+      "changelog": "{\"changes\":[{\"path\":\"items\",\"old_value\":[{\"price\":1,\"qty\":1,\"sku\":\"x\"}],\"new_from_a\":[{\"price\":2,\"qty\":1,\"sku\":\"x\"}],\"new_from_b\":[{\"price\":1,\"qty\":5,\"sku\":\"x\"}],\"source\":\"both\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[],\"value\":{\"items\":[{\"price\":2,\"qty\":5,\"sku\":\"x\"}]}}",
+      "isErr": false,
+      "name": "set-by-key-union-keeps-both-edits-prefer-a",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"Union\"}}}"
+    },
+    {
+      "a": "{\"items\":[{\"sku\":\"x\",\"price\":2,\"qty\":1}]}",
+      "agreed": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":1}]}",
+      "b": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":5}]}",
+      "baseA": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":1}]}",
+      "baseB": "{\"items\":[{\"sku\":\"x\",\"price\":1,\"qty\":1}]}",
+      "changelog": "{\"changes\":[{\"path\":\"items\",\"old_value\":[{\"price\":1,\"qty\":1,\"sku\":\"x\"}],\"new_from_a\":[{\"price\":2,\"qty\":1,\"sku\":\"x\"}],\"new_from_b\":[{\"price\":1,\"qty\":5,\"sku\":\"x\"}],\"source\":\"both\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[],\"value\":{\"items\":[{\"price\":2,\"qty\":5,\"sku\":\"x\"}]}}",
+      "isErr": false,
+      "name": "set-by-key-union-keeps-both-edits-prefer-b",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"Union\",\"prefer_a_on_field_conflict\":false}}}"
+    },
+    {
+      "a": "{\"items\":[{\"sku\":\"X\",\"q\":1},{\"sku\":\"X\",\"q\":2}]}",
+      "agreed": "{\"items\":[{\"sku\":\"X\",\"q\":1}]}",
+      "b": "{\"items\":[{\"sku\":\"X\",\"q\":1}]}",
+      "baseA": "{\"items\":[{\"sku\":\"X\",\"q\":1}]}",
+      "baseB": "{\"items\":[{\"sku\":\"X\",\"q\":1}]}",
+      "changelog": "{\"changes\":[{\"path\":\"items\",\"old_value\":[{\"q\":1,\"sku\":\"X\"}],\"new_from_a\":[{\"q\":1,\"sku\":\"X\"},{\"q\":2,\"sku\":\"X\"}],\"source\":\"a\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[{\"change\":{\"new_from_a\":[{\"q\":1,\"sku\":\"X\"},{\"q\":2,\"sku\":\"X\"}],\"old_value\":[{\"q\":1,\"sku\":\"X\"}],\"path\":\"items\",\"source\":\"a\"},\"class\":\"policy_conflict\",\"path\":\"items\",\"reason\":\"set_by_key: duplicate element key 'X'\"}],\"value\":{\"items\":[{\"q\":1,\"sku\":\"X\"}]}}",
+      "isErr": false,
+      "name": "set-by-key-duplicate-identity",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\"}}}"
+    },
+    {
+      "a": "{\"items\":[{\"sku\":\"x\",\"aid\":1},{\"aid\":99,\"q\":1}]}",
+      "agreed": "{\"items\":[{\"sku\":\"x\",\"aid\":1}]}",
+      "b": "{\"items\":[{\"sku\":\"x\",\"aid\":1}]}",
+      "baseA": "{\"items\":[{\"sku\":\"x\",\"aid\":1}]}",
+      "baseB": "{\"items\":[{\"sku\":\"x\",\"aid\":1}]}",
+      "changelog": "{\"changes\":[{\"path\":\"items\",\"old_value\":[{\"aid\":1,\"sku\":\"x\"}],\"new_from_a\":[{\"aid\":1,\"sku\":\"x\"},{\"aid\":99,\"q\":1}],\"source\":\"a\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[{\"change\":{\"new_from_a\":[{\"aid\":1,\"sku\":\"x\"},{\"aid\":99,\"q\":1}],\"old_value\":[{\"aid\":1,\"sku\":\"x\"}],\"path\":\"items\",\"source\":\"a\"},\"class\":\"policy_conflict\",\"path\":\"items\",\"reason\":\"set_by_key: element missing identity field 'sku'\"}],\"value\":{\"items\":[{\"aid\":1,\"sku\":\"x\"}]}}",
+      "isErr": false,
+      "name": "set-by-key-unknown-anchor-without-identity",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"aid\",\"b_anchor\":\"bid\"}}}"
+    },
+    {
+      "a": "{\"items\":[{\"sku\":\"x\"},{\"sku\":null,\"q\":1}]}",
+      "agreed": "{\"items\":[{\"sku\":\"x\"}]}",
+      "b": "{\"items\":[{\"sku\":\"x\"}]}",
+      "baseA": "{\"items\":[{\"sku\":\"x\"}]}",
+      "baseB": "{\"items\":[{\"sku\":\"x\"}]}",
+      "changelog": "{\"changes\":[{\"path\":\"items\",\"old_value\":[{\"sku\":\"x\"}],\"new_from_a\":[{\"sku\":\"x\"},{\"q\":1,\"sku\":null}],\"source\":\"a\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[{\"change\":{\"new_from_a\":[{\"sku\":\"x\"},{\"q\":1,\"sku\":null}],\"old_value\":[{\"sku\":\"x\"}],\"path\":\"items\",\"source\":\"a\"},\"class\":\"policy_conflict\",\"path\":\"items\",\"reason\":\"set_by_key: element missing identity field 'sku'\"}],\"value\":{\"items\":[{\"sku\":\"x\"}]}}",
+      "isErr": false,
+      "name": "set-by-key-null-identity",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\"}}}"
+    },
+    {
+      "a": "{\"items\":[{\"sku\":\"x\",\"q\":5.0,\"n\":0},{\"sku\":\"y\",\"q\":2}]}",
+      "agreed": "{\"items\":[{\"sku\":\"x\",\"q\":5,\"n\":0},{\"sku\":\"y\",\"q\":1}]}",
+      "b": "{\"items\":[{\"sku\":\"x\",\"q\":5,\"n\":1},{\"sku\":\"y\",\"q\":1}]}",
+      "baseA": "{\"items\":[{\"sku\":\"x\",\"q\":5,\"n\":0},{\"sku\":\"y\",\"q\":1}]}",
+      "baseB": "{\"items\":[{\"sku\":\"x\",\"q\":5,\"n\":0},{\"sku\":\"y\",\"q\":1}]}",
+      "changelog": "{\"changes\":[{\"path\":\"items\",\"old_value\":[{\"n\":0,\"q\":5,\"sku\":\"x\"},{\"q\":1,\"sku\":\"y\"}],\"new_from_a\":[{\"n\":0,\"q\":5.0,\"sku\":\"x\"},{\"q\":2,\"sku\":\"y\"}],\"new_from_b\":[{\"n\":1,\"q\":5,\"sku\":\"x\"},{\"q\":1,\"sku\":\"y\"}],\"source\":\"both\"}]}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"conflicts\":[],\"value\":{\"items\":[{\"n\":1,\"q\":5,\"sku\":\"x\"},{\"q\":2,\"sku\":\"y\"}]}}",
+      "isErr": false,
+      "name": "set-by-key-number-notation-is-not-a-change",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\"}}}"
     }
   ]
 }

@@ -149,7 +149,7 @@ pub struct SetByKeyRef {
     #[serde(default = "default_true")]
     pub prefer_a_on_field_conflict: bool,
     /// Per-field nested policies. A field named here is recursively
-    /// merged as its own keyed array rather than shallow-overlaid.
+    /// merged as its own keyed array rather than merged as one value.
     #[serde(default)]
     pub nested: HashMap<String, SetByKeyRef>,
 }
