@@ -15,6 +15,17 @@ pub fn compare_json(a: &Value, b: &Value) -> Vec<(String, (Value, Value))> {
     diffs
 }
 
+/// The writes that bring `current` to `target`: [`compare_json`] without
+/// missing-against-`null`. A write of `null` cannot tell "remove" from
+/// "set to null".
+pub(crate) fn write_list(current: &Value, target: &Value) -> Vec<(String, Value)> {
+    compare_json(current, target)
+        .into_iter()
+        .filter(|(_, (old, new))| !(old.is_null() && new.is_null()))
+        .map(|(path, (_, new))| (path, new))
+        .collect()
+}
+
 /// Deep equality with exact numeric comparison across int/float forms.
 pub fn json_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {

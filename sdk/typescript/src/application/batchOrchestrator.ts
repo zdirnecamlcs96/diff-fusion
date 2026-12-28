@@ -31,6 +31,7 @@ import {
   type LinkStatus,
   type Pending,
   SyncState,
+  jsonEqual,
 } from "../ports/ancestor.js";
 import type {
   BatchSystemPort,
@@ -383,7 +384,7 @@ export class BatchOrchestrator {
       }
       // TLA+: CommitDecision. Same rule as Orchestrator.runCycleAt.
       const holds = (view: JsonValue, base: JsonValue, held: boolean) =>
-        same(view, merged) || (same(merged, state.agreed) && same(view, base) && held);
+        same(view, merged) || (jsonEqual(merged, state.agreed) && same(view, base) && held);
       const holdsA = holds(v.a.canonical, state.baseA, state.holdsAgreedA);
       const holdsB = holds(v.b.canonical, state.baseB, state.holdsAgreedB);
       const next = state.clone();

@@ -141,6 +141,23 @@ fn ownership_entries() -> Vec<Value> {
     ]
 }
 
+fn null_write_entries() -> Vec<Value> {
+    let owned = r#"{"fields":{},"default":{"kind":"owned_by","system":"a"}}"#;
+    let y = json!({"y":2});
+    vec![
+        entry(
+            "no-null-write-for-a-rejected-field-the-side-never-held",
+            json!([edit_of_b("r1", y.clone(), json!({"x":1,"y":2}))]),
+            owned,
+        ),
+        entry(
+            "no-null-write-after-the-sides-removed-the-null-key",
+            json!([rec("r1", json!({"x":null,"y":2}), y.clone(), y.clone(), y.clone(), y)]),
+            owned,
+        ),
+    ]
+}
+
 fn main() {
     let additive = r#"{"fields":{"qty":{"kind":"additive"}}}"#;
     let owned = r#"{"fields":{"price":{"kind":"owned_by","system":"a"},"note":{"kind":"owned_by","system":"b"}}}"#;
@@ -202,6 +219,7 @@ fn main() {
         entry("malformed-items-array", json!({"not": "an array"}), additive),
     ];
     vectors.extend(ownership_entries());
+    vectors.extend(null_write_entries());
     let doc = json!({"decideBatch": vectors});
     println!("{}", serde_json::to_string_pretty(&doc).unwrap());
 }

@@ -69,8 +69,9 @@ pub enum UpsertPayload {
     /// [`SystemPort::wants_full_document`].
     Full(Value),
     /// Only the dotted paths where the side differs from the decision,
-    /// with their new values. Fields the push does not name are left alone,
-    /// so a concurrent edit to them survives even without conditional writes.
+    /// with their new values. A missing key against `null` is not listed.
+    /// Fields the push does not name are left alone, so a concurrent edit
+    /// to them survives even without conditional writes.
     Patch(Vec<(String, Value)>),
 }
 
