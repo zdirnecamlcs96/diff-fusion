@@ -262,7 +262,7 @@ flowchart TB
   C2 -->|no| S5
 
   subgraph S5["5 · CommitDecision"]
-    L5[agreed = merged · bases = read<br/>pending_x for each side ≠ merged<br/>unchanged → NoOp<br/>compare_and_put on seq · lost → StaleWrite]
+    L5[agreed = merged · bases = read<br/>pending_x for each side ≠ merged<br/>unchanged → NoOp (a first cycle still stores the state)<br/>compare_and_put on seq · lost → StaleWrite]
   end
 
   S5 --> S6

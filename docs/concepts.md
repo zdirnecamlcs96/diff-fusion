@@ -106,6 +106,36 @@ store can switch format safely; `convert_files` / `convertFiles` or
 files. Files written by either runtime read back the same in the other
 (`spec/fixtures/ion-store`).
 
+**First sync.** An entity with no stored state has no agreed document, so
+the orchestrators use side A's document as `agreed` and as both bases, and
+set `first_sync` in the merge context. A keyed array (`set_by_key`) then
+merges the two sides with no agreed rows:
+
+- Every row of either side is an addition, kept when `on_added_in_a` or
+  `on_added_in_b` is `Include`. No row is read as removed. A side that does
+  not hold the array holds no rows. If a side lacks the object around the
+  array, the change is at that object and its policy decides.
+- Rows of the two sides match by B's anchor field, else by the identity
+  fields. A matched pair becomes one row: the fields of A's row, with each
+  field that B's row holds taken from B. Nested keyed arrays merge the same
+  way. A's rows come first, then the rows only B holds.
+- `on_both_changed`, `on_removed_in_a`, `on_removed_in_b` and
+  `prefer_a_on_field_conflict` are not used. Missing or duplicate
+  identities are a conflict.
+
+A first cycle that ends without a conflict stores a state, also when it
+changes nothing, so a row removed later is removed on the other side. With
+`BlockEntity` a conflict stores nothing. With `BlockField` a conflict at a
+keyed array, or at an object that holds one, also stores nothing and the
+cycle is `Escalated`, so the next cycle is a first sync again; a conflict at
+another field blocks only that field.
+
+A missing array is not a conflict. An agreed document or a side's base that
+does not hold the array (the key is missing or `null`) holds no rows, on a
+first sync and later. When no side holds the array either, the result is
+`null` and no array is written. A side that turns an existing array into `null`,
+or drops its key, is a conflict.
+
 ## Merge policies
 
 Per-field strategies, dispatched by path from a `Changelog` entry. Most
