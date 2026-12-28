@@ -50,10 +50,16 @@ The diff, resolve, decide and transform functions take and return raw JSON bytes
 
 A key of `fields` in the policy document may be a wildcard entry: `supplier.*` applies to `supplier` and to every path inside it. See [Merge policies]({{ site.baseurl }}/concepts#merge-policies) for the lookup order.
 
-## `set_by_key` policy config can't reach `Union`/`PreferA`/`PreferB`
+## `set_by_key` policy config
 
-The `set_by_key` policy declaration accepted in the policy document only carries `identity`, `a_anchor`, and `b_anchor`. The Rust policy itself also has an `on_both_changed` setting (`Escalate` / `PreferA` / `PreferB` / `Union`), but the JSON constructor always defaults it to `Escalate` — there's currently no JSON shape that reaches the other three variants. Since Go has no native policy layer to construct the fuller struct directly, a Go caller using `set_by_key` always escalates when both sides change the same matched element. This is current behavior, not a guarantee — an open design question, not yet decided.
-{: .warning }
+The `set_by_key` policy declaration in the policy document carries the full configuration of the policy. `identity`, `a_anchor` and `b_anchor` are required. `on_added_in_a`, `on_added_in_b`, `on_removed_in_a`, `on_removed_in_b`, `on_both_changed`, `prefer_a_on_field_conflict` and `nested` are optional.
+
+`on_both_changed` takes one of these values:
+
+- `Escalate` (default): report a conflict.
+- `PreferA`: keep A's row.
+- `PreferB`: keep B's row.
+- `Union`: merge the two rows field by field, see [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
 
 ## Errors
 

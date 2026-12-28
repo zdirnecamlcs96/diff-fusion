@@ -125,6 +125,30 @@ fields never need anything past Tier 1.
   that doesn't fit the above. If more than 5% of fields land here, that's
   a signal a new Tier 1 strategy should be promoted instead.
 
+**Keyed arrays.** `set_by_key` matches a row to the agreed row by the
+side's anchor field, else by its identity fields.
+
+- **`Union` merges field by field.** For a row that both sides changed in
+  different ways, each field that is not named in `nested` is decided on
+  its own against the agreed row. A side changed a field when it holds a
+  value that differs from the agreed one. `null` is a value. If one side
+  changed the field, its value is used. If both did, the preferred side
+  (`prefer_a_on_field_conflict`) wins. If neither did, the agreed value
+  stays. A field that a side's row does not hold is not a change, so such
+  a row keeps every field. If only one side changed the row, or both hold
+  the same row, that row is taken whole, and a field it does not hold is
+  removed. A side whose own base differs from `agreed` is first rebased:
+  its changes since that base are applied to the agreed rows with the same
+  policy, so a field that `agreed` and the side both changed since that
+  base counts as changed by both, with `agreed` in the place of the other
+  side.
+- **Identity is required.** When a side changed the array, each of its
+  rows, and each row of its nested keyed arrays, must hold every identity
+  field with a value other than `null`. Otherwise the change is a
+  conflict.
+- **Identities are unique.** Two rows with the same identity in one of
+  those arrays are a conflict.
+
 **`StateMachine` sees only the start and the end.** A side that made two
 allowed moves between two syncs (`draft → open → closed`) shows up as
 `draft → closed`, which is rejected unless that pair is declared too.
