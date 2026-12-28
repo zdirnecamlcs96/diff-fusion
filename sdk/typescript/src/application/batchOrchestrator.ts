@@ -130,6 +130,7 @@ interface Committed {
   readonly next: SyncState;
   readonly views: Record<Side, FetchedRecord>;
   readonly push: Record<Side, Pending | undefined>;
+  readonly idle: boolean;
 }
 
 interface Create {
@@ -353,7 +354,9 @@ export class BatchOrchestrator {
     // path: one decideBatch call was slower than per-record calls
     // (bench-results/decide-batch.json). ----
     const committed: Committed[] = [];
-    const ctx = new MergeContext(this.side.a.systemType(), this.side.b.systemType());
+    const [systemA, systemB] = [this.side.a.systemType(), this.side.b.systemType()];
+    const ctx = new MergeContext(systemA, systemB);
+    const firstCtx = new MergeContext(systemA, systemB, true);
     for (const { i, state, v } of work) {
       const cid = ids[i]!;
       let changelog: Changelog;
@@ -368,7 +371,11 @@ export class BatchOrchestrator {
         );
         merged = state.agreed;
         if (changelog.changes.length > 0) {
-          const resolution = resolve(changelog, this.policies, ctx);
+          const resolution = resolve(
+            changelog,
+            this.policies,
+            stored[i] === undefined ? firstCtx : ctx,
+          );
           if (!resolution.isClean()) {
             escalated += 1;
             retryNext.add(cid);
@@ -402,19 +409,21 @@ export class BatchOrchestrator {
       if (push.a !== undefined) next.pendingA.push(push.a);
       if (push.b !== undefined) next.pendingB.push(push.b);
       const old = stored[i];
-      const unchanged =
-        old !== undefined
-          ? sameContent(old, next)
-          : // A newly linked record always gets a state, so later runs
-            // diff against what both sides held when it was linked.
-            changelog.changes.length === 0 && next.isSettled() && !linkWrites.has(cid);
-      if (unchanged) {
+      if (old !== undefined && sameContent(old, next)) {
         noop += 1;
         continue;
       }
+      // A record with no state gets one even when idle, so later runs diff
+      // against what both sides held. A newly linked record counts as synced.
+      const idle =
+        old === undefined &&
+        changelog.changes.length === 0 &&
+        next.isSettled() &&
+        !linkWrites.has(cid);
+      if (idle) noop += 1;
       next.seq = (old?.seq ?? 0) + 1;
       next.updatedAtMs = nowMs;
-      committed.push({ cid, key: keys[i]!, expectedSeq: old?.seq, next, views: v, push });
+      committed.push({ cid, key: keys[i]!, expectedSeq: old?.seq, next, views: v, push, idle });
     }
 
     // Compare-and-swap on seq, fenced by the lease: links first, then the
@@ -497,7 +506,7 @@ export class BatchOrchestrator {
           done.pendingB = done.pendingB.filter(keep);
         }
       }
-      if (ok) synced += 1;
+      if (ok) synced += c.idle ? 0 : 1;
       else failed.add(c.cid);
       if (any) {
         done.seq += 1;

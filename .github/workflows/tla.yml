@@ -37,7 +37,8 @@ jobs:
             Transitions Transitions_SingleMoves \
             BlockedRecord BlockedRecord_Forget \
             Ownership Ownership_NoWildcard Ownership_NoFold \
-            ElementMerge ElementMerge_Layered ElementMerge_AbsentRemoves)
+            ElementMerge ElementMerge_Layered ElementMerge_AbsentRemoves \
+            FirstCycle FirstCycle_OnChange)
 
       - name: Upload TLC output
         if: always()

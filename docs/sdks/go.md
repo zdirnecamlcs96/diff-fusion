@@ -61,6 +61,10 @@ The `set_by_key` policy declaration in the policy document carries the full conf
 - `PreferB`: keep B's row.
 - `Union`: merge the two rows field by field, see [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
 
+## First sync
+
+When an entity has no stored state, pass one side's document (A) as the ancestor and as both bases, and set `"first_sync": true` in the `ctx` JSON. A `set_by_key` array then keeps the rows of both sides. An empty ancestor `{}` with the flag gives the same rows. Without the flag, a row that only A holds reads as removed by B and is deleted. Do not set the flag once you store an agreed document for the entity. See [Sync state]({{ site.baseurl }}/concepts#sync-state).
+
 ## Errors
 
 A failure the kernel reports for an input it rejected is a `*kernel.Error`: `Op` is the kernel function, `Message` (also what `Error()` returns) is the kernel's message, unchanged. Retrying the same input fails the same way. Host and runtime failures (trap, memory, closed kernel) are not of this type. There are no error codes, so kinds of rejection differ only by message. A `DecideBatch` record's own `error` stays in the result JSON.

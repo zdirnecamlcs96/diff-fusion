@@ -14,7 +14,7 @@
 //! record is looked at again on every later `ChangedSince` run until its
 //! conflict is gone (`spec/tla/BlockedRecord.tla`).
 
-use crate::application::decide::{DecideInput, decide_batch};
+use crate::application::decide::{DecideInput, decide};
 use crate::application::orchestrator::{echo_check, new_pending, payload_for, same, same_content};
 use crate::application::policy::{MergeContext, PolicyDocument, PolicyMap};
 use crate::domain::compare::json_equal;
@@ -218,6 +218,7 @@ struct Committed {
     next: SyncState,
     views: [FetchedRecord; 2],
     push: [Option<Pending>; 2],
+    idle: bool,
 }
 
 struct Create {
@@ -419,6 +420,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
         let mut deletes: Vec<(usize, FetchedRecord, Side)> = Vec::new();
         let mut committed: Vec<Committed> = Vec::new();
         let ctx = MergeContext::new(self.side_a.system_type(), self.side_b.system_type());
+        let first_ctx = MergeContext { first_sync: true, ..ctx.clone() };
         let now_ms = self.clock.now_ms();
         // At most DECIDE_CHUNK unchanged records are copied at a time.
         for start in (0..ids.len()).step_by(DECIDE_CHUNK) {
@@ -492,20 +494,19 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 work.push((i, state, [va, vb]));
             }
 
-            // ---- 3. Decide (one kernel call per 1,000 records) ----
-            let inputs: Vec<DecideInput> = work
-                .iter()
-                .map(|(i, state, v)| DecideInput {
-                    canonical_id: ids[*i].clone(),
+            // ---- 3. Decide ----
+            for (i, state, v) in work {
+                let cid = &ids[i];
+                let old = stored[i - start].as_ref();
+                let input = DecideInput {
+                    canonical_id: cid.clone(),
                     agreed: state.agreed.clone(),
                     base_a: state.base_a.clone(),
                     a: v[0].canonical.clone(),
                     base_b: state.base_b.clone(),
                     b: v[1].canonical.clone(),
-                })
-                .collect();
-            for ((i, state, v), out) in work.into_iter().zip(decide_batch(&inputs, &self.policies, &ctx)) {
-                let cid = &ids[i];
+                };
+                let out = decide(&input, &self.policies, if old.is_none() { &first_ctx } else { &ctx });
                 let Some(merged) = out.agreed_new else {
                     counts.escalated += 1;
                     retry_next.insert(cid.clone());
@@ -535,16 +536,19 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 if let Some(p) = &push[1] {
                     next.pending_b.push(p.clone());
                 }
-                let old = stored[i - start].as_ref();
-                let unchanged = match old {
-                    Some(old) => same_content(old, &next),
-                    // A newly linked record always gets a state, so later
-                    // runs diff against what both sides held when linked.
-                    None => out.changelog.changes.is_empty() && next.is_settled() && !link_writes.contains_key(cid),
-                };
-                if unchanged {
+                if old.is_some_and(|old| same_content(old, &next)) {
                     counts.noop += 1;
                     continue;
+                }
+                // A record with no state gets one even when idle, so later runs
+                // diff against what both sides held. A newly linked record
+                // counts as synced.
+                let idle = old.is_none()
+                    && out.changelog.changes.is_empty()
+                    && next.is_settled()
+                    && !link_writes.contains_key(cid);
+                if idle {
+                    counts.noop += 1;
                 }
                 next.seq = old.map_or(0, |o| o.seq) + 1;
                 next.updated_at_ms = now_ms;
@@ -555,6 +559,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                     next,
                     views: v,
                     push,
+                    idle,
                 });
             }
         }
@@ -640,7 +645,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 pending.retain(|q| q.idempotency_key != p.idempotency_key);
             }
             if ok {
-                counts.synced += 1;
+                counts.synced += usize::from(!c.idle);
             } else {
                 failed.insert(c.cid.clone());
             }

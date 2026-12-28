@@ -54,6 +54,8 @@ use std::collections::{BTreeSet, HashMap};
 pub struct MergeContext {
     pub system_a: String,
     pub system_b: String,
+    /// The entity has no stored state, so there are no agreed rows.
+    pub first_sync: bool,
 }
 
 impl MergeContext {
@@ -61,6 +63,7 @@ impl MergeContext {
         Self {
             system_a: system_a.into(),
             system_b: system_b.into(),
+            first_sync: false,
         }
     }
 }
@@ -82,6 +85,12 @@ pub trait MergePolicy: Send + Sync {
 
     /// Apply this policy to a single change.
     fn merge(&self, change: &FieldChange, ctx: &MergeContext) -> MergeOutcome;
+
+    /// Whether this policy merges a first sync by its own rule. A conflict of
+    /// such a policy on a first sync blocks the whole entity.
+    fn first_sync_aware(&self) -> bool {
+        false
+    }
 
     /// Validate this policy's config against the CIF schema definition for
     /// the field it will govern. `field_schema` is the value at
@@ -156,6 +165,14 @@ impl PolicyMap {
             .filter(|&&len| len == path.len() || path.as_bytes().get(len) == Some(&b'.'))
             .find_map(|&len| self.wildcards.get(&path[..len]))
             .map(|b| b.as_ref())
+    }
+
+    /// Whether a [`MergePolicy::first_sync_aware`] policy governs `path` or a
+    /// path inside it.
+    pub(crate) fn first_sync_aware_within(&self, path: &str) -> bool {
+        let inside = format!("{path}.");
+        self.lookup(path).is_some_and(|p| p.first_sync_aware())
+            || self.entries().any(|(at, p)| at.starts_with(&inside) && p.first_sync_aware())
     }
 
     fn entries(&self) -> impl Iterator<Item = (String, &dyn MergePolicy)> {

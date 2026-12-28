@@ -110,6 +110,15 @@ function parseChangelog(json: string): Changelog {
   return { changes: raw.changes.map(fieldChangeFromWire) };
 }
 
+/** The wire `ctx` object; `first_sync` is sent only when true. */
+function ctxToWire(ctx: { system_a: string; system_b: string; firstSync?: boolean }): string {
+  return JSON.stringify({
+    system_a: ctx.system_a,
+    system_b: ctx.system_b,
+    first_sync: ctx.firstSync || undefined,
+  });
+}
+
 export function kernelMergeField(
   change: FieldChange,
   ref: MergePolicyRef,
@@ -120,7 +129,7 @@ export function kernelMergeField(
       wasm.merge_field(
         JSON.stringify(fieldChangeToWire(change)),
         JSON.stringify(ref),
-        JSON.stringify({ system_a: ctx.system_a, system_b: ctx.system_b }),
+        ctxToWire(ctx),
       ),
     ),
   );
@@ -170,7 +179,7 @@ export function kernelMergeBatch(
       wasm.merge_batch(
         JSON.stringify({ changes: changelog.changes.map(fieldChangeToWire) }),
         JSON.stringify(policyDoc),
-        JSON.stringify({ system_a: ctx.system_a, system_b: ctx.system_b }),
+        ctxToWire(ctx),
       ),
     ),
   );
@@ -206,7 +215,7 @@ export function kernelFuse(
         JSON.stringify(a),
         JSON.stringify(b),
         JSON.stringify(policyDoc),
-        JSON.stringify({ system_a: ctx.system_a, system_b: ctx.system_b }),
+        ctxToWire(ctx),
       ),
     ),
   );
@@ -312,7 +321,7 @@ export function kernelResolve(
         JSON.stringify(ancestor),
         JSON.stringify({ changes: changelog.changes.map(fieldChangeToWire) }),
         JSON.stringify(policyDoc),
-        JSON.stringify({ system_a: ctx.system_a, system_b: ctx.system_b }),
+        ctxToWire(ctx),
       ),
     ),
   );
@@ -350,13 +359,13 @@ export interface DecideBatchItem {
 export function kernelDecideBatch(
   items: readonly DecideBatchItem[],
   policyDoc: JsonValue,
-  ctx: { system_a: string; system_b: string },
+  ctx: { system_a: string; system_b: string; firstSync?: boolean },
 ): DecideOutput[] {
   return z
     .array(decideOutputSchema)
     .parse(
       JSON.parse(
-        wasm.decide_batch(JSON.stringify(items), JSON.stringify(policyDoc), JSON.stringify(ctx)),
+        wasm.decide_batch(JSON.stringify(items), JSON.stringify(policyDoc), ctxToWire(ctx)),
       ),
     );
 }

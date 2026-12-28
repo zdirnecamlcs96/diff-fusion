@@ -30,6 +30,7 @@ each) run weekly and on manual dispatch.
 | `BlockedRecord.tla` | Batch cursor and retry list for a record blocked by an unresolved conflict |
 | `Ownership.tla` | One object with two fields, owned by A: a wildcard policy entry, and a diff that folds changes inside a replaced object |
 | `ElementMerge.tla` | One row of a keyed array that both sides changed in different ways, merged field by field with `Union` |
+| `FirstCycle.tla` | A keyed array from the first cycle on: a first cycle keeps every row, a later one reads a missing row as removed |
 
 `SyncCycle.tla` knobs: `Capability` (`Strong` = a push checks the expected
 version, `None` = it does not), `EchoMode` (how the cycle decides a pending
@@ -64,6 +65,8 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `ElementMerge` | `NoLostEdit`, `WinnerOnClash`, `UntouchedStays` hold (every combination of 2 fields in which both sides changed the row in different ways) | holds | 1,008 | < 1 s |
 | `ElementMerge_Layered` | `NoLostEdit` violated (whole sides laid over the agreed row) | violated | — | < 1 s |
 | `ElementMerge_AbsentRemoves` | `UntouchedStays` violated (a field a side does not hold read as removed) | violated | — | < 1 s |
+| `FirstCycle` | `RemovalStands` holds (2 rows, a first cycle always stores the state) | holds | 37 | < 1 s |
+| `FirstCycle_OnChange` | `RemovalStands` violated (a first cycle of equal sides stores nothing) | violated | — | < 1 s |
 
 The full bounds (2 runners × 3 edits × 2 failures) are not one config.
 That configuration passed 13M states with no violation but did

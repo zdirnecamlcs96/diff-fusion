@@ -178,6 +178,19 @@ fn check_change_consistency(wire: &WireFieldChange) -> Result<(), String> {
     Ok(())
 }
 
+/// The `ctx` object every kernel entry point takes.
+fn parse_ctx(ctx: &str) -> Result<MergeContext, String> {
+    #[derive(serde::Deserialize)]
+    struct Ctx {
+        system_a: String,
+        system_b: String,
+        #[serde(default)]
+        first_sync: bool,
+    }
+    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    Ok(MergeContext { first_sync: c.first_sync, ..MergeContext::new(c.system_a, c.system_b) })
+}
+
 pub fn merge_field_impl(change: &str, policy_ref: &str, ctx: &str) -> Result<String, String> {
     let wire: WireFieldChange =
         serde_json::from_str(change).map_err(|e| format!("invalid change JSON: {e}"))?;
@@ -185,14 +198,9 @@ pub fn merge_field_impl(change: &str, policy_ref: &str, ctx: &str) -> Result<Str
     let change: FieldChange = wire.into();
     let decl: MergePolicyRef =
         serde_json::from_str(policy_ref).map_err(|e| format!("invalid policy_ref JSON: {e}"))?;
-    #[derive(serde::Deserialize)]
-    struct Ctx {
-        system_a: String,
-        system_b: String,
-    }
-    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    let merge_ctx = parse_ctx(ctx)?;
     let policy = decl.build();
-    let out = policy.merge(&change, &MergeContext::new(c.system_a, c.system_b));
+    let out = policy.merge(&change, &merge_ctx);
     let json = match out {
         crate::application::policy::MergeOutcome::Resolved(v) => {
             serde_json::json!({ "kind": "Resolved", "value": v })
@@ -240,18 +248,12 @@ pub fn merge_batch_impl(changelog: &str, policy_doc: &str, ctx: &str) -> Result<
     }
     let doc: PolicyDocument =
         serde_json::from_str(policy_doc).map_err(|e| format!("invalid policy_doc JSON: {e}"))?;
-    #[derive(serde::Deserialize)]
-    struct Ctx {
-        system_a: String,
-        system_b: String,
-    }
-    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    let merge_ctx = parse_ctx(ctx)?;
 
     let log = Changelog {
         changes: wire_log.changes.into_iter().map(FieldChange::from).collect(),
     };
     let policies = doc.build();
-    let merge_ctx = MergeContext::new(c.system_a, c.system_b);
     let resolution = resolve(&log, &policies, &merge_ctx);
 
     let resolved: Vec<Value> = resolution
@@ -370,14 +372,8 @@ pub fn decide_batch_impl(items: &str, policy_doc: &str, ctx: &str) -> Result<Str
     let records = parse_records(items)?;
     let doc: PolicyDocument =
         serde_json::from_str(policy_doc).map_err(|e| format!("invalid policy_doc JSON: {e}"))?;
-    #[derive(serde::Deserialize)]
-    struct Ctx {
-        system_a: String,
-        system_b: String,
-    }
-    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    let merge_ctx = parse_ctx(ctx)?;
     let policies = doc.build();
-    let merge_ctx = MergeContext::new(c.system_a, c.system_b);
     let path_values = |p: Vec<(String, Value)>| {
         p.into_iter().map(|(path, value)| WirePathValue { path, value }).collect::<Vec<_>>()
     };
@@ -454,18 +450,12 @@ pub fn resolve_impl(
     }
     let doc: PolicyDocument =
         serde_json::from_str(policy_doc).map_err(|e| format!("invalid policy_doc JSON: {e}"))?;
-    #[derive(serde::Deserialize)]
-    struct Ctx {
-        system_a: String,
-        system_b: String,
-    }
-    let c: Ctx = serde_json::from_str(ctx).map_err(|e| format!("invalid ctx JSON: {e}"))?;
+    let merge_ctx = parse_ctx(ctx)?;
 
     let log = Changelog {
         changes: wire_log.changes.into_iter().map(FieldChange::from).collect(),
     };
     let policies = doc.build();
-    let merge_ctx = MergeContext::new(c.system_a, c.system_b);
     let resolution = resolve(&log, &policies, &merge_ctx);
     let merged = apply_resolution(&ancestor_v, &resolution);
     let conflicts = conflicts_to_wire(resolution.conflicts);
