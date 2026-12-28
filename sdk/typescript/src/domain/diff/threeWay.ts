@@ -1,10 +1,14 @@
 /**
  * Three-way diff against a stored ancestor.
  *
- * For every leaf touched by A or B relative to the ancestor, emits a
- * `FieldChange` recording *which side moved*. That provenance signal is
- * what lets the policy layer resolve conflicts — without it, reconciliation
- * degenerates into time-based tie-breaking.
+ * Emits a `FieldChange` for each path the diff reports, recording *which
+ * side moved*. That provenance signal is what lets the policy layer resolve
+ * conflicts — without it, reconciliation degenerates into time-based
+ * tie-breaking. Changes fold into one `FieldChange` at an enclosing field
+ * when the other side reports a change at that field or the ancestor
+ * (`agreed` in `threeWayDiffSplit`) holds no object there;
+ * `core/src/domain/diff/three_way.rs` documents the rule and the cases
+ * where it does not hold.
  *
  * Semantics:
  * - A changed, B unchanged → source = "a"

@@ -79,6 +79,94 @@
       "items": "{\"not\":\"an array\"}",
       "name": "malformed-items-array",
       "policyDoc": "{\"fields\":{\"qty\":{\"kind\":\"additive\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier\",\"old_value\":{\"name\":\"Acme\",\"tax\":\"7\"},\"new_from_a\":null,\"new_from_b\":{\"name\":\"Other\",\"tax\":\"7\"},\"source\":\"both\"}]},\"resolved\":[{\"path\":\"supplier\",\"value\":null}],\"conflicts\":[],\"agreed_new\":{\"supplier\":null},\"push_b\":[{\"path\":\"supplier\",\"value\":null}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":null},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "wildcard-owner-removal-stands-against-an-inner-edit",
+      "policyDoc": "{\"fields\":{\"supplier.*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier\",\"old_value\":{\"name\":\"Acme\",\"tax\":\"7\"},\"new_from_a\":null,\"new_from_b\":{\"name\":\"Other\",\"tax\":\"7\"},\"source\":\"both\"}]},\"resolved\":[{\"path\":\"supplier\",\"value\":{\"name\":\"Other\",\"tax\":\"7\"}}],\"conflicts\":[],\"agreed_new\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"push_a\":[{\"path\":\"supplier\",\"value\":{\"name\":\"Other\",\"tax\":\"7\"}}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":null},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "default-owner-takes-the-whole-replaced-object",
+      "policyDoc": "{\"default\":{\"kind\":\"owned_by\",\"system\":\"b\"},\"fields\":{}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier\",\"old_value\":{\"name\":\"Acme\",\"tax\":\"7\"},\"new_from_a\":null,\"new_from_b\":{\"name\":\"Other\",\"tax\":\"7\"},\"source\":\"both\"}]},\"resolved\":[],\"conflicts\":[{\"change\":{\"new_from_a\":null,\"new_from_b\":{\"name\":\"Other\",\"tax\":\"7\"},\"old_value\":{\"name\":\"Acme\",\"tax\":\"7\"},\"path\":\"supplier\",\"source\":\"both\"},\"class\":\"no_policy\",\"path\":\"supplier\",\"reason\":\"no policy declared for path 'supplier'\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":null},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "inner-owners-do-not-decide-a-replaced-object",
+      "policyDoc": "{\"fields\":{\"supplier.name\":{\"kind\":\"owned_by\",\"system\":\"b\"},\"supplier.tax\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier.name\",\"old_value\":\"Acme\",\"new_from_b\":\"Other\",\"source\":\"b\"}]},\"resolved\":[{\"path\":\"supplier.name\",\"value\":\"Acme\"}],\"conflicts\":[],\"agreed_new\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"push_b\":[{\"path\":\"supplier.name\",\"value\":\"Acme\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "wildcard-owner-beats-the-default-inside",
+      "policyDoc": "{\"default\":{\"kind\":\"owned_by\",\"system\":\"b\"},\"fields\":{\"supplier.*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier.name\",\"old_value\":\"Acme\",\"new_from_b\":\"Other\",\"source\":\"b\"}]},\"resolved\":[{\"path\":\"supplier.name\",\"value\":\"Other\"}],\"conflicts\":[],\"agreed_new\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"push_a\":[{\"path\":\"supplier.name\",\"value\":\"Other\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "exact-entry-beats-the-wildcard",
+      "policyDoc": "{\"fields\":{\"supplier.*\":{\"kind\":\"owned_by\",\"system\":\"a\"},\"supplier.name\":{\"kind\":\"owned_by\",\"system\":\"b\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier.address.city\",\"old_value\":\"K\",\"new_from_b\":\"P\",\"source\":\"b\"},{\"path\":\"supplier.tax\",\"old_value\":\"7\",\"new_from_b\":\"8\",\"source\":\"b\"}]},\"resolved\":[{\"path\":\"supplier.address.city\",\"value\":\"P\"},{\"path\":\"supplier.tax\",\"value\":\"7\"}],\"conflicts\":[],\"agreed_new\":{\"supplier\":{\"address\":{\"city\":\"P\"},\"tax\":\"7\"}},\"push_a\":[{\"path\":\"supplier.address.city\",\"value\":\"P\"}],\"push_b\":[{\"path\":\"supplier.tax\",\"value\":\"7\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":{\"address\":{\"city\":\"K\"},\"tax\":\"7\"}},\"agreed\":{\"supplier\":{\"address\":{\"city\":\"K\"},\"tax\":\"7\"}},\"b\":{\"supplier\":{\"address\":{\"city\":\"P\"},\"tax\":\"8\"}},\"base_a\":{\"supplier\":{\"address\":{\"city\":\"K\"},\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"address\":{\"city\":\"K\"},\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "longest-wildcard-prefix-wins",
+      "policyDoc": "{\"fields\":{\"supplier.*\":{\"kind\":\"owned_by\",\"system\":\"a\"},\"supplier.address.*\":{\"kind\":\"owned_by\",\"system\":\"b\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier.name\",\"old_value\":\"Acme\",\"new_from_b\":\"Other\",\"source\":\"b\"}]},\"resolved\":[],\"conflicts\":[{\"change\":{\"new_from_b\":\"Other\",\"old_value\":\"Acme\",\"path\":\"supplier.name\",\"source\":\"b\"},\"class\":\"no_policy\",\"path\":\"supplier.name\",\"reason\":\"no policy declared for path 'supplier.name'\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "entry-on-an-object-does-not-reach-inside",
+      "policyDoc": "{\"fields\":{\"supplier\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"m\",\"old_value\":{\"k\":1},\"new_from_a\":null,\"new_from_b\":{\"k\":1},\"source\":\"both\",\"base_from_b\":{\"k\":2}}]},\"resolved\":[{\"path\":\"m\",\"value\":null}],\"conflicts\":[],\"agreed_new\":{\"m\":null},\"push_b\":[{\"path\":\"m\",\"value\":null}]},{\"canonical_id\":\"r2\",\"changelog\":{\"changes\":[{\"path\":\"m\",\"old_value\":{\"k\":1},\"new_from_a\":null,\"new_from_b\":{\"k\":3},\"source\":\"both\",\"base_from_b\":{\"k\":2}}]},\"resolved\":[{\"path\":\"m\",\"value\":null}],\"conflicts\":[],\"agreed_new\":{\"m\":null},\"push_b\":[{\"path\":\"m\",\"value\":null}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"m\":null},\"agreed\":{\"m\":{\"k\":1}},\"b\":{\"m\":{\"k\":1}},\"base_a\":{\"m\":{\"k\":1}},\"base_b\":{\"m\":{\"k\":2}},\"canonical_id\":\"r1\"},{\"a\":{\"m\":null},\"agreed\":{\"m\":{\"k\":1}},\"b\":{\"m\":{\"k\":3}},\"base_a\":{\"m\":{\"k\":1}},\"base_b\":{\"m\":{\"k\":2}},\"canonical_id\":\"r2\"}]",
+      "name": "replacement-stands-with-a-diverged-base",
+      "policyDoc": "{\"fields\":{\"m.*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"m\",\"old_value\":null,\"new_from_b\":{\"j\":5,\"k\":null},\"source\":\"b\",\"base_from_b\":{\"j\":5,\"k\":1}}]},\"resolved\":[{\"path\":\"m\",\"value\":null}],\"conflicts\":[],\"agreed_new\":{\"m\":null},\"push_b\":[{\"path\":\"m\",\"value\":null}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"m\":null},\"agreed\":{\"m\":null},\"b\":{\"m\":{\"j\":5,\"k\":null}},\"base_a\":{\"m\":null},\"base_b\":{\"m\":{\"j\":5,\"k\":1}},\"canonical_id\":\"r1\"}]",
+      "name": "edit-inside-a-non-object-agreed-value",
+      "policyDoc": "{\"fields\":{\"m.*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier.name\",\"old_value\":\"Acme\",\"new_from_b\":\"Other\",\"source\":\"b\"}]},\"resolved\":[],\"conflicts\":[{\"change\":{\"new_from_b\":\"Other\",\"old_value\":\"Acme\",\"path\":\"supplier.name\",\"source\":\"b\"},\"class\":\"no_policy\",\"path\":\"supplier.name\",\"reason\":\"no policy declared for path 'supplier.name'\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"agreed\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"b\":{\"supplier\":{\"name\":\"Other\",\"tax\":\"7\"}},\"base_a\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"base_b\":{\"supplier\":{\"name\":\"Acme\",\"tax\":\"7\"}},\"canonical_id\":\"r1\"}]",
+      "name": "star-alone-is-not-a-wildcard",
+      "policyDoc": "{\"fields\":{\"*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"supplier.*\",\"old_value\":\"1\",\"new_from_b\":\"2\",\"source\":\"b\"},{\"path\":\"supplier.name\",\"old_value\":\"Acme\",\"new_from_b\":\"Other\",\"source\":\"b\"}]},\"resolved\":[{\"path\":\"supplier.*\",\"value\":\"1\"}],\"conflicts\":[{\"change\":{\"new_from_b\":\"Other\",\"old_value\":\"Acme\",\"path\":\"supplier.name\",\"source\":\"b\"},\"class\":\"no_policy\",\"path\":\"supplier.name\",\"reason\":\"no policy declared for path 'supplier.name'\"}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"agreed\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"b\":{\"supplier\":{\"*\":\"2\",\"name\":\"Other\"}},\"base_a\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"base_b\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"canonical_id\":\"r1\"}]",
+      "name": "escaped-star-owns-only-the-field-named-star",
+      "policyDoc": "{\"fields\":{\"supplier.\\\\*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
     }
   ]
 }

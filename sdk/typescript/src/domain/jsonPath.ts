@@ -56,6 +56,14 @@ export function splitPath(path: string): string[] {
   return parts;
 }
 
+export function* prefixEnds(path: string): Generator<number> {
+  for (let i = 0; i < path.length; i++) {
+    if (path[i] === "\\") i++;
+    else if (path[i] === ".") yield i;
+  }
+  yield path.length;
+}
+
 export function setAtPath(target: JsonValue, path: string, newValue: JsonValue): void {
   if (path === "") return;
   if (!isMutableObject(target)) return;

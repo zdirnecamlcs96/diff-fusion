@@ -45,6 +45,26 @@ pub(crate) fn split_path(path: &str) -> Vec<String> {
     parts
 }
 
+pub(crate) fn unescape_segment_into(raw: &str, out: &mut String) {
+    out.clear();
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        out.push(if c == '\\' { chars.next().unwrap_or('\\') } else { c });
+    }
+}
+
+pub(crate) fn separators(path: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut escaped = false;
+    path.bytes().enumerate().filter_map(move |(i, c)| {
+        if escaped {
+            escaped = false;
+            return None;
+        }
+        escaped = c == b'\\';
+        (c == b'.').then_some(i)
+    })
+}
+
 /// Value at the dotted `path` inside `value`, or `Null` when any segment is
 /// missing — the same convention [`crate::domain::compare::compare_json`]
 /// uses for a missing key. An empty path returns `value` itself.

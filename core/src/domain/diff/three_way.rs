@@ -7,7 +7,7 @@
 //!
 //! # Semantics
 //!
-//! For each leaf path touched by A or B relative to the ancestor:
+//! For each path the diff reports, relative to the ancestor:
 //!
 //! | A changed? | B changed? | [`ChangeSource`] |
 //! | ---------- | ---------- | ---------------- |
@@ -17,6 +17,21 @@
 //!
 //! "Both" does **not** mean conflict — it means both sides moved from the
 //! ancestor. The resolver decides whether the two values agree or conflict.
+//!
+//! # Changes that fold into an enclosing field
+//!
+//! A change is reported at a field only when `agreed` holds an object at
+//! every field that encloses it and the other side reports no change at any of
+//! those fields. Otherwise the changes fold into one entry at the shallowest
+//! enclosing field that breaks this rule, with the whole value of each side
+//! that changed anything at or inside it. Resolved apart, the inner change
+//! could rebuild an object that the other side replaced, with only that
+//! field (`spec/tla/Ownership.tla`).
+//!
+//! A change at the empty path folds nothing. The empty path is the whole
+//! document. A top-level key that is the empty string gets the same path,
+//! because `compare_json` drops that segment; the rule does not hold for
+//! fields under such a key.
 //!
 //! # Per-side bases
 //!
@@ -32,10 +47,10 @@
 //! [`crate::domain::compare::compare_json`]. No rewrite of the leaf comparison logic.
 
 use crate::domain::compare::compare_json;
-use crate::domain::json_path::get_at_path;
+use crate::domain::json_path::{get_at_path, separators, unescape_segment_into};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 /// Which side originated the change at a given path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,8 +135,9 @@ pub fn three_way_diff(ancestor: &Value, a: &Value, b: &Value) -> Changelog {
 
 /// Three-way diff with a separate base per side.
 ///
-/// A path is reported when `a` differs from `base_a` or `b` differs from
-/// `base_b` there. `old_value` is `agreed` at that path.
+/// A change is reported at each path that `compare_json` lists for `base_a`
+/// to `a` or for `base_b` to `b`, unless it folds into an enclosing field
+/// (module docs). `old_value` is `agreed` at the reported path.
 pub fn three_way_diff_split(
     agreed: &Value,
     base_a: &Value,
@@ -129,16 +145,30 @@ pub fn three_way_diff_split(
     base_b: &Value,
     b: &Value,
 ) -> Changelog {
-    let a_diffs: HashMap<String, (Value, Value)> = compare_json(base_a, a).into_iter().collect();
-    let b_diffs: HashMap<String, (Value, Value)> = compare_json(base_b, b).into_iter().collect();
+    let a_diffs: Diffs = compare_json(base_a, a).into_iter().collect();
+    let b_diffs: Diffs = compare_json(base_b, b).into_iter().collect();
 
     // Sorted union of touched paths — deterministic iteration.
-    let all_paths: BTreeSet<&String> = a_diffs.keys().chain(b_diffs.keys()).collect();
+    let mut touched: BTreeMap<&str, (bool, bool)> = BTreeMap::new();
+    for path in a_diffs.keys() {
+        let at = fold_point(path, agreed, base_b, b, &b_diffs).unwrap_or(path);
+        touched.entry(at).or_default().0 = true;
+    }
+    for path in b_diffs.keys() {
+        let at = fold_point(path, agreed, base_a, a, &a_diffs).unwrap_or(path);
+        touched.entry(at).or_default().1 = true;
+    }
 
-    let mut changes = Vec::with_capacity(all_paths.len());
-    for path in all_paths {
-        let a_entry = a_diffs.get(path);
-        let b_entry = b_diffs.get(path);
+    let mut changes = Vec::with_capacity(touched.len());
+    for (path, (in_a, in_b)) in touched {
+        let entry = |diffs: &Diffs, base: &Value, now: &Value| {
+            diffs
+                .get(path)
+                .cloned()
+                .unwrap_or_else(|| (get_at_path(base, path), get_at_path(now, path)))
+        };
+        let a_entry = in_a.then(|| entry(&a_diffs, base_a, a));
+        let b_entry = in_b.then(|| entry(&b_diffs, base_b, b));
 
         let old_value = get_at_path(agreed, path);
         // A side's base is recorded only where it differs from agreed.
@@ -148,11 +178,11 @@ pub fn three_way_diff_split(
                 .filter(|base| !same_value(base, &old_value))
                 .cloned()
         };
-        let base_from_a = diverged(a_entry);
-        let base_from_b = diverged(b_entry);
+        let base_from_a = diverged(a_entry.as_ref());
+        let base_from_b = diverged(b_entry.as_ref());
 
-        let new_from_a = a_entry.map(|(_, new)| new.clone());
-        let new_from_b = b_entry.map(|(_, new)| new.clone());
+        let new_from_a = a_entry.map(|(_, new)| new);
+        let new_from_b = b_entry.map(|(_, new)| new);
 
         let source = match (new_from_a.is_some(), new_from_b.is_some()) {
             (true, false) => ChangeSource::A,
@@ -162,7 +192,7 @@ pub fn three_way_diff_split(
         };
 
         changes.push(FieldChange {
-            path: path.clone(),
+            path: path.to_string(),
             old_value,
             new_from_a,
             new_from_b,
@@ -173,6 +203,44 @@ pub fn three_way_diff_split(
     }
 
     Changelog { changes }
+}
+
+type Diffs = HashMap<String, (Value, Value)>;
+
+fn fold_point<'p>(
+    path: &'p str,
+    agreed: &Value,
+    other_base: &Value,
+    other_now: &Value,
+    other_diffs: &Diffs,
+) -> Option<&'p str> {
+    let mut agreed = agreed;
+    let mut other = (!other_diffs.is_empty()).then_some((other_base, other_now));
+    let mut start = 0;
+    let mut unescaped = String::new();
+    for end in separators(path) {
+        let prefix = &path[..end];
+        let raw = &path[start..end];
+        start = end + 1;
+        let segment = if raw.contains('\\') {
+            unescape_segment_into(raw, &mut unescaped);
+            unescaped.as_str()
+        } else {
+            raw
+        };
+        agreed = match agreed.get(segment) {
+            Some(value) if value.is_object() => value,
+            _ => return Some(prefix),
+        };
+        if let Some((base, now)) = other {
+            other = match (base.get(segment), now.get(segment)) {
+                (Some(base), Some(now)) if base.is_object() && now.is_object() => Some((base, now)),
+                _ if other_diffs.contains_key(prefix) => return Some(prefix),
+                _ => None,
+            };
+        }
+    }
+    None
 }
 
 /// Equality as `compare_json` sees it (exact numbers, `5` = `5.0`).
@@ -289,6 +357,126 @@ mod tests {
         let log = three_way_diff(&anc, &a, &b);
 
         assert_eq!(log.changes[0].path, "pricing.amount");
+    }
+
+    fn change(path: &str, old: Value, a: Option<Value>, b: Option<Value>) -> FieldChange {
+        let source = match (&a, &b) {
+            (Some(_), Some(_)) => ChangeSource::Both,
+            (Some(_), None) => ChangeSource::A,
+            _ => ChangeSource::B,
+        };
+        FieldChange {
+            path: path.into(),
+            old_value: old,
+            new_from_a: a,
+            new_from_b: b,
+            source,
+            base_from_a: None,
+            base_from_b: None,
+        }
+    }
+
+    #[test]
+    fn replaced_object_and_inner_edit_are_one_change_at_the_object() {
+        let anc = json!({"supplier": {"name": "Acme", "tax": "7"}});
+        let replaced = json!({"supplier": null});
+        let edited = json!({"supplier": {"name": "Other", "tax": "7"}});
+        let old = anc["supplier"].clone();
+        let new = edited["supplier"].clone();
+
+        assert_eq!(
+            three_way_diff(&anc, &replaced, &edited).changes,
+            vec![change("supplier", old.clone(), Some(Value::Null), Some(new.clone()))]
+        );
+        assert_eq!(
+            three_way_diff(&anc, &edited, &replaced).changes,
+            vec![change("supplier", old, Some(new), Some(Value::Null))]
+        );
+    }
+
+    #[test]
+    fn a_path_inside_a_field_the_agreed_document_lacks_is_one_change_at_that_field() {
+        let held = json!({"s": {"n": 1}});
+        let edited = json!({"s": {"n": 2}});
+
+        let log = three_way_diff_split(&Value::Null, &held, &edited, &held, &held);
+
+        assert_eq!(log.changes.len(), 1);
+        let c = &log.changes[0];
+        assert_eq!(c.path, "s");
+        assert_eq!(c.source, ChangeSource::A);
+        assert_eq!(c.old_value, Value::Null);
+        assert_eq!(c.new_from_a, Some(json!({"n": 2})));
+        assert_eq!(c.base_from_a, Some(json!({"n": 1})));
+    }
+
+    #[test]
+    fn folds_at_the_shallowest_replaced_path_and_keeps_siblings() {
+        let anc = json!({"a": {"b": {"c": {"d": 1}}, "x": 1}});
+        let a = json!({"a": {"b": null, "x": 1}});
+        let b = json!({"a": {"b": {"c": {"d": 2}}, "x": 2}});
+
+        assert_eq!(
+            three_way_diff(&anc, &a, &b).changes,
+            vec![
+                change("a.b", json!({"c": {"d": 1}}), Some(Value::Null), Some(json!({"c": {"d": 2}}))),
+                change("a.x", json!(1), None, Some(json!(2))),
+            ]
+        );
+    }
+
+    #[test]
+    fn folds_under_dotted_and_empty_keys() {
+        let anc = json!({"v1.0": {"": {"k": 1}}});
+        let a = json!({"v1.0": {"": null}});
+        let b = json!({"v1.0": {"": {"k": 2}}});
+
+        assert_eq!(
+            three_way_diff(&anc, &a, &b).changes,
+            vec![change(r"v1\.0.", json!({"k": 1}), Some(Value::Null), Some(json!({"k": 2})))]
+        );
+    }
+
+    #[test]
+    fn both_sides_replacing_an_object_is_one_change() {
+        let anc = json!({"s": {"n": 1}});
+
+        assert_eq!(
+            three_way_diff(&anc, &json!({"s": null}), &json!({"s": "none"})).changes,
+            vec![change("s", json!({"n": 1}), Some(Value::Null), Some(json!("none")))]
+        );
+    }
+
+    #[test]
+    fn folded_change_takes_each_base_at_the_object() {
+        let anc = json!({"m": {"k": 1}});
+        let log = three_way_diff_split(
+            &anc,
+            &anc,
+            &json!({"m": null}),
+            &json!({"m": {"k": 2}}),
+            &json!({"m": {"k": 1}}),
+        );
+
+        let mut expected = change("m", json!({"k": 1}), Some(Value::Null), Some(json!({"k": 1})));
+        expected.base_from_b = Some(json!({"k": 2}));
+        assert_eq!(log.changes, vec![expected]);
+    }
+
+    #[test]
+    fn edit_inside_a_non_object_agreed_value_is_reported_at_it() {
+        let anc = json!({"m": null});
+        let log = three_way_diff_split(
+            &anc,
+            &anc,
+            &anc,
+            &json!({"m": {"j": 5, "k": 1}}),
+            &json!({"m": {"j": 5, "k": null}}),
+        );
+
+        let mut expected = change("m", Value::Null, None, Some(json!({"j": 5, "k": null})));
+        expected.base_from_b = Some(json!({"j": 5, "k": 1}));
+        assert_eq!(log.changes, vec![expected]);
     }
 
     // --- Property tests ---------------------------------------------------

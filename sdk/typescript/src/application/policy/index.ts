@@ -6,12 +6,13 @@
  * context, they return a `MergeOutcome`. They never throw, never write,
  * never observe the clock.
  *
- * `resolve()` dispatches each `FieldChange` to the policy declared for its
+ * `resolve()` dispatches each `FieldChange` to the policy that applies to its
  * path. Unresolved paths (no policy, or policy returns `Conflict`) accumulate
  * in `Resolution.conflicts` for the escalation queue.
  */
 
 import type { Changelog, FieldChange } from "../../domain/diff/threeWay.js";
+import { prefixEnds } from "../../domain/jsonPath.js";
 import type { JsonValue } from "../../domain/types.js";
 import { type MergeOutcome, mergeOutcomeSchema } from "../../generated/mergeOutcome.js";
 
@@ -101,16 +102,33 @@ export class Resolution {
 /**
  * Map from canonical field path to the policy that governs it.
  *
- * An optional default policy catches paths not explicitly declared — if not
- * set, unregistered paths become `Conflict` with class `NoPolicy` and
- * escalate.
+ * An entry applies to its own path: `supplier` does not cover
+ * `supplier.name`, but the wildcard entry `supplier.*` covers `supplier` and
+ * every path inside it. Lookup takes the exact entry, else the wildcard entry
+ * with the longest prefix, else the default; a path with none of these
+ * becomes a conflict with class `NoPolicy` and escalates.
  */
 export class PolicyMap {
   private readonly byPath = new Map<string, MergePolicy>();
+  private readonly byPrefix = new Map<string, MergePolicy>();
+  private prefixLengths: number[] = [];
   private default_?: MergePolicy;
 
   with(path: string, policy: MergePolicy): this {
-    this.byPath.set(path, policy);
+    const dot = path.endsWith(".*") ? path.length - 2 : path.endsWith(".\\*") ? path.length - 3 : 0;
+    if (dot <= 0 || ![...prefixEnds(path)].includes(dot)) {
+      this.byPath.set(path, policy);
+      return this;
+    }
+    const prefix = path.slice(0, dot);
+    if (path.endsWith(".*")) {
+      this.byPrefix.set(prefix, policy);
+      this.prefixLengths = [...new Set([...this.prefixLengths, prefix.length])].sort(
+        (x, y) => y - x,
+      );
+    } else {
+      this.byPath.set(`${prefix}.*`, policy);
+    }
     return this;
   }
 
@@ -120,11 +138,29 @@ export class PolicyMap {
   }
 
   /**
-   * Look up the policy for a path. Exact match first, then the default.
-   * Returns `undefined` when neither is registered.
+   * Look up the policy for a path: the exact entry, else the wildcard entry
+   * with the longest prefix, else the default. Returns `undefined` when none
+   * applies.
    */
   lookup(path: string): MergePolicy | undefined {
-    return this.byPath.get(path) ?? this.default_;
+    return this.byPath.get(path) ?? this.lookupWildcard(path) ?? this.default_;
+  }
+
+  private lookupWildcard(path: string): MergePolicy | undefined {
+    for (const length of this.prefixLengths) {
+      if (length !== path.length && path[length] !== ".") continue;
+      const found = this.byPrefix.get(path.slice(0, length));
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  private entries(): Array<[string, MergePolicy]> {
+    const wildcards = [...this.byPrefix].map(([prefix, p]): [string, MergePolicy] => [
+      `${prefix}.*`,
+      p,
+    ]);
+    return [...this.byPath, ...wildcards];
   }
 
   /**
@@ -139,7 +175,7 @@ export class PolicyMap {
    * Mirrors Rust `shared_fields`.
    */
   sharedFields(): Array<[path: string, policy: string]> {
-    const out: Array<[string, string]> = [...this.byPath]
+    const out: Array<[string, string]> = this.entries()
       .filter(([, p]) => p.name() !== "owned_by")
       .map(([path, p]): [string, string] => [path, p.name()])
       .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
@@ -152,7 +188,7 @@ export class PolicyMap {
   validateAgainstSchema(schema: JsonValue): string[] {
     const errors: string[] = [];
     const cifSchema = isPlainObject(schema) ? (schema.cif_schema ?? null) : null;
-    for (const [path, policy] of this.byPath) {
+    for (const [path, policy] of this.entries()) {
       const fieldSchema: JsonValue =
         isPlainObject(cifSchema) && path in cifSchema ? (cifSchema[path] as JsonValue) : null;
       if (policy.validateAgainstSchema) {
