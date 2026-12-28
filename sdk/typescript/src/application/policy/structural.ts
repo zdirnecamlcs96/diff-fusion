@@ -20,11 +20,11 @@
  *
  * # Nested line items
  *
- * Matched elements whose `onBothChanged === "Union"` get a shallow field
- * union by default. For any field named in `nested`, a sub-`SetByKey`
- * recursively merges that field as its own keyed array, preserving
- * per-line detail (e.g. `deliveryFulfillment[*].items[]` inside a matched
- * fulfillment).
+ * Matched elements whose `onBothChanged === "Union"` get a shallow
+ * field-by-field merge against the agreed row by default. For any field
+ * named in `nested`, a sub-`SetByKey` recursively merges that field as its
+ * own keyed array, preserving per-line detail (e.g.
+ * `deliveryFulfillment[*].items[]` inside a matched fulfillment).
  */
 
 import type { JsonValue } from "../../domain/types.js";
@@ -78,7 +78,7 @@ export class SetByKey implements MergePolicy {
   /**
    * Per-field nested policies. When a matched pair is unioned, any field
    * name present here is recursively merged as its own keyed array rather
-   * than shallow-overlaid.
+   * than merged as one value.
    */
   nested = new Map<string, SetByKey>();
 
