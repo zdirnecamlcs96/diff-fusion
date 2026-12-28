@@ -166,7 +166,7 @@ Note `CycleOutcome` is a discriminated union with a `kind` tag on the TS side (`
 
 ## Fields with no policy
 
-If a field changes and no policy was registered for its path, the orchestrator does not guess. It routes the change straight to the escalation queue as an `UnresolvedConflict` tagged with `ConflictClass::NoPolicy` (`core/src/application/policy/mod.rs`):
+If the diff reports a change at a path, no policy applies to that path (no exact entry, no wildcard entry such as `supplier.*` that covers it, and no default) and no reviewer's choice is recorded for it, `Orchestrator` does not guess. It routes the change straight to the escalation queue as an `UnresolvedConflict` tagged with `ConflictClass::NoPolicy` (`core/src/application/policy/mod.rs`):
 
 ```rust
 let Some(policy) = policies.lookup(&change.path) else {
@@ -179,5 +179,7 @@ let Some(policy) = policies.lookup(&change.path) else {
     continue;
 };
 ```
+
+A change inside an object can be reported at the object itself; the lookup then uses the path of the object. See [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
 
 `ConflictClass` has two other members for the same queue: `PolicyConflict` (a declared policy ran and explicitly rejected the change — e.g. `StateMachine` seeing an illegal transition) and `InvariantViolation` (a Tier-2 invariant rejected an otherwise-resolved value). Keeping these as distinct tags lets a caller give `NoPolicy` items a different disposition (probably: "someone forgot to configure this field") than a genuine `PolicyConflict` that needs a human decision.

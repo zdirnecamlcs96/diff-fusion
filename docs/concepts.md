@@ -130,6 +130,61 @@ allowed moves between two syncs (`draft → open → closed`) shows up as
 `draft → closed`, which is rejected unless that pair is declared too.
 Declare every start/end pair one sync may observe.
 
+**An exact entry applies to one field path.** An entry for `supplier`
+decides only a change reported at `supplier` itself, which carries the
+whole value. It does not decide a change at `supplier.name`. An entry
+of the form `<path>.*` is a wildcard entry: `supplier.*` applies to
+`supplier` and to every path inside it, at any depth, including fields
+that are not known in advance.
+
+**Lookup order.** The policy for a path that the diff reports is the
+exact entry, else the wildcard entry with the longest prefix, else
+`default`. If there is none, the change is a `NoPolicy` conflict that
+names the path.
+
+```text
+supplier.*          -> erp        every other path inside supplier
+supplier.name       -> inventory  an exact entry beats a wildcard
+supplier.address.*  -> inventory  a longer wildcard beats a shorter one
+```
+
+**`*` is a wildcard only as the last segment, after a path that is not
+empty.** `*` alone is an exact entry for a top-level field named `*`,
+and `.*` is an exact entry too; use `default` to cover everything else.
+A nested field that is really named `*` is written `supplier.\*` when it
+is the last segment of the key. In any other position `*` is an ordinary
+name and is written as it is (`supplier.*.code`).
+
+**There is no wildcard in the middle of a path.** If you seem to need
+one, you have two owners inside one entry of a map with dynamic keys, for
+example `stock_by_location.<id>.on_hand` and
+`stock_by_location.<id>.reorder_level`. Change the canonical schema so
+that each owner has its own object (`on_hand_by_location.*`,
+`reorder_level_by_location.*`).
+
+**Changes can fold into one change at an enclosing field.** The diff
+reports a change at a field only when the agreed value holds an object at
+every field that encloses it, and the other side reports no change at any
+of those fields. Otherwise it reports one change at the shallowest
+enclosing field that breaks this rule, with the whole value of each side
+that changed anything at or inside that field. The usual case: one side
+sets `supplier` to `null` or removes it, and the other side edits
+`supplier.name`; the diff reports one change at `supplier`, source
+`both`. The policy found for that path decides the whole value. An entry
+for a field inside does not protect that field then. If no exact entry,
+wildcard entry or `default` applies to the path, the change is a
+`NoPolicy` conflict there. A whole document that is replaced by a value
+that is not an object is reported at the empty path and does not fold.
+A top-level field whose name is the empty string is not supported: the
+diff drops that path segment, so the paths of the fields under it are
+wrong and this rule does not hold there.
+
+**A rejected addition stays as `null`.** When `OwnedBy` decides a change
+that only the non-owner made, reported at a field that the agreed value
+lacks, it resolves the field to `null`. It does not remove the field:
+the merged document holds it as `null`, and a side that lacks the field
+or holds another value gets `null` pushed.
+
 **Escape hatch:** `LastWriteWins` (`application/policy/escape_hatch.rs`)
 is not a default and is not free to construct — it requires a written
 `reason` at construction, because timestamp-based resolution fails at
@@ -262,7 +317,7 @@ per category:
 
 | Class | Trigger |
 |---|---|
-| `NoPolicy` | No merge policy declared for the path — caller misconfiguration. |
+| `NoPolicy` | No policy applies to the path (no exact entry, wildcard entry or default) — caller misconfiguration. |
 | `PolicyConflict` | A Tier-1 policy ran and returned `MergeOutcome::Conflict` (illegal state transition, divergent `SetByKey` element, non-numeric `Additive` input). |
 | `InvariantViolation` | Tier-1 produced a candidate, but a Tier-2 invariant rejected it. |
 

@@ -48,6 +48,8 @@ out, err := k.ThreeWayDiff(ctx, ancestor, a, b) // JSON bytes in/out
 
 The diff, resolve, decide and transform functions take and return raw JSON bytes — no Go structs cross the boundary. The wire shapes (changelog, policy config, merge outcome) are pinned by the JSON Schemas in `spec/schema/`; conformance is checked against the golden vectors in `spec/vectors/`, generated solely by the Rust examples and compared byte-exact, including error strings.
 
+A key of `fields` in the policy document may be a wildcard entry: `supplier.*` applies to `supplier` and to every path inside it. See [Merge policies]({{ site.baseurl }}/concepts#merge-policies) for the lookup order.
+
 ## `set_by_key` policy config can't reach `Union`/`PreferA`/`PreferB`
 
 The `set_by_key` policy declaration accepted in the policy document only carries `identity`, `a_anchor`, and `b_anchor`. The Rust policy itself also has an `on_both_changed` setting (`Escalate` / `PreferA` / `PreferB` / `Union`), but the JSON constructor always defaults it to `Escalate` — there's currently no JSON shape that reaches the other three variants. Since Go has no native policy layer to construct the fuller struct directly, a Go caller using `set_by_key` always escalates when both sides change the same matched element. This is current behavior, not a guarantee — an open design question, not yet decided.
