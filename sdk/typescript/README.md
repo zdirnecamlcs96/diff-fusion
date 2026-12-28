@@ -244,7 +244,7 @@ Reads accept JSON and Ion files alike. Files written by the Rust store (`--featu
 
 ## API reference (key exports)
 
-From `diff-fusion`:
+From `diff-fusion-ts`:
 
 - **Tier 0 facade**: `DiffFusion`, `Conflict`, `ConflictReport`, `CompareResult`.
 - **Tier 1 facade**: `SyncEngine`, `SyncEngineBuilder`, `SyncOutcome`, `FacadeConflict`, `FacadePreview`.
