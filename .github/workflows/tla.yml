@@ -35,7 +35,8 @@ jobs:
             SyncCycleLegacy SyncCycleLegacy_Trace \
             BatchLease BatchLease_HighestSeen CreateLink CreateLink_NoUniqueId \
             Transitions Transitions_SingleMoves \
-            BlockedRecord BlockedRecord_Forget)
+            BlockedRecord BlockedRecord_Forget \
+            Ownership Ownership_NoWildcard Ownership_NoFold)
 
       - name: Upload TLC output
         if: always()
