@@ -36,7 +36,8 @@ jobs:
             BatchLease BatchLease_HighestSeen CreateLink CreateLink_NoUniqueId \
             Transitions Transitions_SingleMoves \
             BlockedRecord BlockedRecord_Forget \
-            Ownership Ownership_NoWildcard Ownership_NoFold)
+            Ownership Ownership_NoWildcard Ownership_NoFold \
+            ElementMerge ElementMerge_Layered ElementMerge_AbsentRemoves)
 
       - name: Upload TLC output
         if: always()

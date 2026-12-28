@@ -1,8 +1,9 @@
 # TLA+ models of the sync protocol
 
 These models check the sync cycle, the batch
-lease, the batch retry list, state transitions and the ownership of a
-replaced object before the code changes, so a race or a wrong merge shows
+lease, the batch retry list, state transitions, the ownership of a
+replaced object and the merge of one keyed-array element before the code
+changes, so a race or a wrong merge shows
 up as a TLC trace, not as corrupted data.
 
 Run every config (TLC runs in a container; needs podman or docker):
@@ -28,6 +29,7 @@ each) run weekly and on manual dispatch.
 | `Transitions.tla` | Accept an enum state change of which only the start and end states are seen |
 | `BlockedRecord.tla` | Batch cursor and retry list for a record blocked by an unresolved conflict |
 | `Ownership.tla` | One object with two fields, owned by A: a wildcard policy entry, and a diff that folds changes inside a replaced object |
+| `ElementMerge.tla` | One row of a keyed array that both sides changed in different ways, merged field by field with `Union` |
 
 `SyncCycle.tla` knobs: `Capability` (`Strong` = a push checks the expected
 version, `None` = it does not), `EchoMode` (how the cycle decides a pending
@@ -59,6 +61,9 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `Ownership` | `NonOwnerNeverWins`, `OwnerRemovalStands` hold | holds | 32 | < 1 s |
 | `Ownership_NoWildcard` | `NonOwnerNeverWins` violated (an entry on the object alone) | violated | — | < 1 s |
 | `Ownership_NoFold` | `OwnerRemovalStands` violated (a field resolved apart from its object) | violated | — | < 1 s |
+| `ElementMerge` | `NoLostEdit`, `WinnerOnClash`, `UntouchedStays` hold (every combination of 2 fields in which both sides changed the row in different ways) | holds | 1,008 | < 1 s |
+| `ElementMerge_Layered` | `NoLostEdit` violated (whole sides laid over the agreed row) | violated | — | < 1 s |
+| `ElementMerge_AbsentRemoves` | `UntouchedStays` violated (a field a side does not hold read as removed) | violated | — | < 1 s |
 
 The full bounds (2 runners × 3 edits × 2 failures) are not one config.
 That configuration passed 13M states with no violation but did
@@ -103,3 +108,8 @@ not finish in 9 minutes, so it is split into `SyncCycle` (concurrency) and
    An entry on `supplier` alone leaves its fields to the default owner
    (`Ownership_NoWildcard`). A field resolved apart from the replacement of
    its object rebuilds the object (`Ownership_NoFold`).
+10. **`Union` decides each field against the agreed row.** Laying one whole
+    row over the other lets an unchanged field overwrite an edit
+    (`ElementMerge_Layered`). In a row that both sides changed, a field
+    that a side does not hold is not a removal
+    (`ElementMerge_AbsentRemoves`).
