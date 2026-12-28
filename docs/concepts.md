@@ -206,8 +206,8 @@ wrong and this rule does not hold there.
 **A rejected addition stays as `null`.** When `OwnedBy` decides a change
 that only the non-owner made, reported at a field that the agreed value
 lacks, it resolves the field to `null`. It does not remove the field:
-the merged document holds it as `null`, and a side that lacks the field
-or holds another value gets `null` pushed.
+the merged document holds it as `null`. A side that holds another value
+gets `null` pushed. A side that lacks the field gets no write for it.
 
 **Escape hatch:** `LastWriteWins` (`application/policy/escape_hatch.rs`)
 is not a default and is not free to construct — it requires a written
@@ -372,7 +372,8 @@ The sequence for one pass of `Orchestrator::run_cycle_at`:
    write whose asserted version is gone is dropped.
 3. Split diff (`three_way_diff_split`) and resolve.
 4. **Commit the decision** before pushing: `agreed` = result, bases = what
-   was read, and a pending write for every side that differs from it.
+   was read, and a pending write for every side that does not already hold
+   it (see **Patches** below).
 5. Push each pending side. A failed push leaves its pending write.
 6. On a confirmed push: that side's base = the value it **saved**, its
    pending write is cleared. `upsert` returns
@@ -388,6 +389,12 @@ not name are left alone, so an owner's concurrent edit to another field
 survives even on a system without conditional writes. An adapter that can
 only write whole documents returns `true` from `wants_full_document` and
 gets `UpsertPayload::Full`; so does a side that differs at the root.
+No write (patch or `push_a` / `push_b`) names a path where one document
+lacks the key and the other holds `null`, because a write of `null` cannot
+tell "remove" from "set to null". A side that differs only in this way
+gets no write. One effect: a system that fills a default for a missing
+field when it saves another field can end with its default where the
+decision holds `null`.
 
 **Conditional-write strength.** Each adapter declares
 `capabilities().conditional_writes`: `Strong` (the system rejects a stale

@@ -17,6 +17,7 @@
 use crate::application::decide::{DecideInput, decide_batch};
 use crate::application::orchestrator::{echo_check, new_pending, payload_for, same, same_content};
 use crate::application::policy::{MergeContext, PolicyDocument, PolicyMap};
+use crate::domain::compare::json_equal;
 use crate::domain::error::SyncError;
 use crate::domain::idempotency::idempotency_key;
 use crate::ports::ancestor::{
@@ -512,7 +513,7 @@ impl<A: BatchSystemPort, B: BatchSystemPort> BatchOrchestrator<A, B> {
                 };
                 // TLA+: CommitDecision. Same rule as Orchestrator::run_cycle_at.
                 let holds = |view: &Value, base: &Value, held: bool| {
-                    same(view, &merged) || (same(&merged, &state.agreed) && same(view, base) && held)
+                    same(view, &merged) || (json_equal(&merged, &state.agreed) && same(view, base) && held)
                 };
                 let holds_a = holds(&v[0].canonical, &state.base_a, state.holds_agreed_a);
                 let holds_b = holds(&v[1].canonical, &state.base_b, state.holds_agreed_b);

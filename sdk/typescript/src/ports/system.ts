@@ -57,6 +57,7 @@ export class ExternalRef {
  * - `Full`: the whole canonical document; sent only to adapters that declare
  *   `wantsFullDocument()`.
  * - `Patch`: only the dotted paths where the side differs from the decision.
+ *   A missing key against `null` is not listed.
  *   Fields not named are left alone, so a concurrent edit to them survives
  *   even without conditional writes.
  */

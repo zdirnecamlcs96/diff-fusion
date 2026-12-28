@@ -29,7 +29,7 @@ use crate::application::policy::{
     InvariantOutcome, InvariantSet, MergeContext, OwnedBy, PolicyMap, Resolution,
     UnresolvedConflict, resolve,
 };
-use crate::domain::compare::compare_json;
+use crate::domain::compare::{json_equal, write_list};
 use crate::domain::json_path::{get_at_path, set_at_path};
 use crate::ports::system::{ConditionalWrites, ExternalRef, SystemPort, UpsertPayload};
 use serde_json::Value;
@@ -286,7 +286,7 @@ impl<A: SystemPort, B: SystemPort> Orchestrator<A, B> {
         // unchanged, the decision is unchanged and it already held `agreed`
         // in its own (possibly reformatted) form.
         let holds = |view: &Value, target: &Value, base: &Value, held: bool| {
-            same(view, target) || (same(&merged, &state.agreed) && same(view, base) && held)
+            same(view, target) || (json_equal(&merged, &state.agreed) && same(view, base) && held)
         };
         let holds_a = holds(&views.a, &target_a, &state.base_a, state.holds_agreed_a);
         let holds_b = holds(&views.b, &target_b, &state.base_b, state.holds_agreed_b);
@@ -634,10 +634,10 @@ pub(crate) fn new_pending<P: SystemPort + ?Sized>(
     }
 }
 
-/// Equality as the diff sees it (`compare_json`: `5` equals `5.0`), so a
-/// side the diff considers unchanged is not pushed again.
+/// No write needed ([`write_list`]: `5` equals `5.0`), so a
+/// side with nothing to write is not pushed again.
 pub(crate) fn same(x: &Value, y: &Value) -> bool {
-    compare_json(x, y).is_empty()
+    write_list(x, y).is_empty()
 }
 
 /// Push a pending write. Sends only the paths where the side (as read,
@@ -669,8 +669,7 @@ async fn push<P: SystemPort>(
 /// difference (a side that is not an object) has no path to patch; send
 /// the whole document.
 pub(crate) fn payload_for<P: SystemPort + ?Sized>(side: &P, view: &Value, value: &Value) -> UpsertPayload {
-    let changes: Vec<(String, Value)> =
-        compare_json(view, value).into_iter().map(|(path, (_, new))| (path, new)).collect();
+    let changes = write_list(view, value);
     if side.wants_full_document() || changes.iter().any(|(p, _)| p.is_empty()) {
         UpsertPayload::Full(value.clone())
     } else {
@@ -710,7 +709,7 @@ pub(crate) async fn echo_check<P: SystemPort + ?Sized>(
             None => same(view, &saved),
         };
         if landed {
-            *holds_agreed = same(&p.value, agreed);
+            *holds_agreed = json_equal(&p.value, agreed);
             *base = saved;
         } else if fresh.version.is_some() && fresh.version == p.expect_version {
             kept.push(p);

@@ -262,7 +262,7 @@ export class Orchestrator {
     // the decision is unchanged and it already held `agreed` in its own
     // (possibly reformatted) form.
     const holds = (view: JsonValue, target: JsonValue, base: JsonValue, held: boolean) =>
-      same(view, target) || (same(merged, state.agreed) && same(view, base) && held);
+      same(view, target) || (jsonEqual(merged, state.agreed) && same(view, base) && held);
     const holdsA = holds(views.viewA, targetA, state.baseA, state.holdsAgreedA);
     const holdsB = holds(views.viewB, targetB, state.baseB, state.holdsAgreedB);
     const next = state.clone();
@@ -592,7 +592,7 @@ export async function echoCheck(
     // `undefined`: the side cannot tell — best effort (see SystemPort.wasApplied).
     const landed = applied ?? same(view, saved);
     if (landed) {
-      holdsAgreed = same(p.value, agreed);
+      holdsAgreed = jsonEqual(p.value, agreed);
       base = saved;
     } else if (fresh.version !== undefined && fresh.version === p.expectVersion) {
       kept.push(p);
@@ -610,11 +610,21 @@ function keepBlocked(into: JsonValue, from: JsonValue, blocked: readonly string[
 }
 
 /**
- * Equality as the diff sees it (kernel `compare_json`), so a side the diff
- * considers unchanged is not pushed again. Mirrors Rust `same`.
+ * The writes that bring `current` to `target`: kernel `compare_json` without
+ * missing-against-`null`. A write of `null` cannot tell "remove" from "set to null".
+ */
+function writeList(current: JsonValue, target: JsonValue): Array<[string, JsonValue]> {
+  return kernelCompareJson(current, target)
+    .filter(([, [old, next]]) => old !== null || next !== null)
+    .map(([path, [, next]]) => [path, next]);
+}
+
+/**
+ * No write needed (`writeList`), so a side with nothing to write is not
+ * pushed again. Mirrors Rust `same`.
  */
 export function same(x: JsonValue, y: JsonValue): boolean {
-  return kernelCompareJson(x, y).length === 0;
+  return writeList(x, y).length === 0;
 }
 
 /**
@@ -622,9 +632,7 @@ export function same(x: JsonValue, y: JsonValue): boolean {
  * from the decision, unless it wants whole documents or differs at the root.
  */
 export function payloadFor(side: SystemPort, view: JsonValue, value: JsonValue): UpsertPayload {
-  const changes = kernelCompareJson(view, value).map(
-    ([path, [, next]]) => [path, next] as [string, JsonValue],
-  );
+  const changes = writeList(view, value);
   if (side.wantsFullDocument?.() === true || changes.some(([path]) => path === "")) {
     return { kind: "Full", value };
   }

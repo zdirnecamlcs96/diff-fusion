@@ -8,7 +8,7 @@
 
 use crate::application::orchestrator::apply_resolution;
 use crate::application::policy::{MergeContext, PolicyMap, Resolution, resolve};
-use crate::domain::compare::compare_json;
+use crate::domain::compare::write_list;
 use crate::domain::diff::{Changelog, three_way_diff_split};
 use serde_json::Value;
 
@@ -35,7 +35,7 @@ pub struct DecideOutput {
     pub resolution: Resolution,
     /// The new agreed value; `None` when a conflict is unresolved.
     pub agreed_new: Option<Value>,
-    /// Paths where A differs from `agreed_new`; `None` when nothing to push.
+    /// Writes that bring A to `agreed_new`; `None` when nothing to push.
     pub push_a: Option<Patch>,
     pub push_b: Option<Patch>,
 }
@@ -48,8 +48,7 @@ pub fn decide(input: &DecideInput, policies: &PolicyMap, ctx: &MergeContext) -> 
     let agreed_new = resolution.is_clean().then(|| apply_resolution(&input.agreed, &resolution));
     let patch = |side: &Value| -> Option<Patch> {
         let target = agreed_new.as_ref()?;
-        let changes: Patch =
-            compare_json(side, target).into_iter().map(|(path, (_, new))| (path, new)).collect();
+        let changes = write_list(side, target);
         (!changes.is_empty()).then_some(changes)
     };
     DecideOutput {

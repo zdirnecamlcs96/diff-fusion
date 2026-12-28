@@ -167,6 +167,22 @@
       "items": "[{\"a\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"agreed\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"b\":{\"supplier\":{\"*\":\"2\",\"name\":\"Other\"}},\"base_a\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"base_b\":{\"supplier\":{\"*\":\"1\",\"name\":\"Acme\"}},\"canonical_id\":\"r1\"}]",
       "name": "escaped-star-owns-only-the-field-named-star",
       "policyDoc": "{\"fields\":{\"supplier.\\\\*\":{\"kind\":\"owned_by\",\"system\":\"a\"}}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[{\"path\":\"x\",\"old_value\":null,\"new_from_b\":1,\"source\":\"b\"}]},\"resolved\":[{\"path\":\"x\",\"value\":null}],\"conflicts\":[],\"agreed_new\":{\"x\":null,\"y\":2},\"push_b\":[{\"path\":\"x\",\"value\":null}]}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"y\":2},\"agreed\":{\"y\":2},\"b\":{\"x\":1,\"y\":2},\"base_a\":{\"y\":2},\"base_b\":{\"y\":2},\"canonical_id\":\"r1\"}]",
+      "name": "no-null-write-for-a-rejected-field-the-side-never-held",
+      "policyDoc": "{\"fields\":{},\"default\":{\"kind\":\"owned_by\",\"system\":\"a\"}}"
+    },
+    {
+      "ctx": "{\"system_a\":\"a\",\"system_b\":\"b\"}",
+      "expected": "[{\"canonical_id\":\"r1\",\"changelog\":{\"changes\":[]},\"resolved\":[],\"conflicts\":[],\"agreed_new\":{\"x\":null,\"y\":2}}]",
+      "isErr": false,
+      "items": "[{\"a\":{\"y\":2},\"agreed\":{\"x\":null,\"y\":2},\"b\":{\"y\":2},\"base_a\":{\"y\":2},\"base_b\":{\"y\":2},\"canonical_id\":\"r1\"}]",
+      "name": "no-null-write-after-the-sides-removed-the-null-key",
+      "policyDoc": "{\"fields\":{},\"default\":{\"kind\":\"owned_by\",\"system\":\"a\"}}"
     }
   ]
 }
