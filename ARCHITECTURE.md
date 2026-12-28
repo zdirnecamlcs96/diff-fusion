@@ -392,10 +392,10 @@ flowchart LR
   D1 --> MA[a_changes<br/>path → new_val]
   D2 --> MB[b_changes<br/>path → new_val]
 
-  MA --> U[union of paths<br/>sorted]
+  MA --> U[union of paths<br/>sorted<br/>inner changes may fold into<br/>an enclosing field]
   MB --> U
 
-  U --> CLS{path in<br/>a_changes?<br/>b_changes?}
+  U --> CLS{does the entry hold<br/>a change of a?<br/>of b?}
   CLS -->|a only| FC1[FieldChange<br/>source = A<br/>new_from_a = Some, new_from_b = None]
   CLS -->|b only| FC2[FieldChange<br/>source = B<br/>new_from_a = None, new_from_b = Some]
   CLS -->|both| FC3[FieldChange<br/>source = Both<br/>both new_from fields populated]
@@ -418,14 +418,14 @@ v0.1 is the inner step of the three-way operation.
 ## § 06 — Data flow · policy resolution
 
 `policy::resolve(changelog, policy_map, ctx)` walks every `FieldChange`
-and dispatches to the declared policy for that path.
+and dispatches to the policy that applies to that path.
 
 ```mermaid
 flowchart TB
   CL[(Changelog)] --> LOOP[for each FieldChange]
 
-  LOOP --> LK{lookup<br/>policy_map[path]}
-  LK -->|none & no default| UNREG[no_policy conflict]
+  LOOP --> LK{lookup: exact,<br/>else longest wildcard,<br/>else default}
+  LK -->|none found| UNREG[no_policy conflict]
   LK -->|found| POL[policy.merge<br/>change, ctx]
 
   POL --> OUT{MergeOutcome}

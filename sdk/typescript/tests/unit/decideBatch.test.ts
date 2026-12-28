@@ -1,6 +1,14 @@
 /** decideBatch vectors + positional outputs (mirrors Rust). */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { applyResolution } from "../../src/application/orchestrator.js";
+import {
+  buildPolicyDocument,
+  parsePolicyDocument,
+} from "../../src/application/policy/declaration.js";
+import { MergeContext, resolve } from "../../src/application/policy/index.js";
+import { threeWayDiffSplit } from "../../src/domain/diff/threeWay.js";
+import type { JsonValue } from "../../src/domain/types.js";
 import { kernelDecideBatchRaw } from "../../src/kernel.js";
 
 interface Vector {
@@ -28,6 +36,44 @@ describe("decideBatch vectors", () => {
         expect(() => kernelDecideBatchRaw(v.items, v.policyDoc, v.ctx)).toThrow();
       } else {
         expect(kernelDecideBatchRaw(v.items, v.policyDoc, v.ctx)).toBe(v.expected);
+      }
+    });
+  }
+});
+
+it("native resolve and apply agree with the decideBatch vectors", () => {
+  interface Item {
+    agreed: JsonValue;
+    base_a: JsonValue;
+    a: JsonValue;
+    base_b: JsonValue;
+    b: JsonValue;
+  }
+  interface Output {
+    error?: string;
+    agreed_new?: JsonValue;
+    resolved?: Array<{ path: string; value: JsonValue }>;
+    conflicts?: Array<{ path: string; reason: string }>;
+  }
+  for (const v of vectors.filter((x) => !x.isErr)) {
+    const items = JSON.parse(v.items) as Item[];
+    const outputs = JSON.parse(v.expected) as Output[];
+    const ctx = JSON.parse(v.ctx) as { system_a: string; system_b: string };
+    const policies = buildPolicyDocument(parsePolicyDocument(JSON.parse(v.policyDoc)));
+    items.forEach((item, i) => {
+      const want = outputs[i];
+      if (want === undefined || want.error !== undefined) return;
+      const log = threeWayDiffSplit(item.agreed, item.base_a, item.a, item.base_b, item.b);
+      const got = resolve(log, policies, new MergeContext(ctx.system_a, ctx.system_b));
+      expect(
+        got.conflicts.map((c) => [c.path, c.reason]),
+        v.name,
+      ).toEqual((want.conflicts ?? []).map((c) => [c.path, c.reason]));
+      expect([...got.resolved], v.name).toEqual(
+        (want.resolved ?? []).map((r) => [r.path, r.value]),
+      );
+      if (got.isClean()) {
+        expect(applyResolution(item.agreed, got), v.name).toEqual(want.agreed_new);
       }
     });
   }

@@ -244,10 +244,12 @@ impl MergePolicyRef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct PolicyDocument {
-    /// Per-field policy declarations, keyed by canonical field path.
+    /// Per-field policy declarations, keyed by canonical field path. A key
+    /// `<path>.*` (`supplier.*`) is a wildcard entry for `<path>` and every
+    /// path inside it, when `<path>` is not empty and that dot is not escaped.
     #[serde(default)]
     pub fields: HashMap<String, MergePolicyRef>,
-    /// Fallback policy for paths without an explicit entry in `fields`.
+    /// Fallback policy for paths that no entry in `fields` applies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<MergePolicyRef>,
 }
