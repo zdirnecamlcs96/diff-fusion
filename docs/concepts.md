@@ -178,6 +178,13 @@ side's anchor field, else by its identity fields.
   conflict.
 - **Identities are unique.** Two rows with the same identity in one of
   those arrays are a conflict.
+- **A field inside a row has no owner of its own.** The diff reports a
+  keyed array as one change at the array's path, so only the entry for
+  that path is looked up. An entry for a path inside a row is never used.
+  The row merge above decides every field of a row: `on_both_changed`
+  picks a side for the row, and `Union` with `prefer_a_on_field_conflict`
+  picks one side for every field that both changed. A field that one
+  system must own belongs outside the array.
 
 **`StateMachine` sees only the start and the end.** A side that made two
 allowed moves between two syncs (`draft → open → closed`) shows up as

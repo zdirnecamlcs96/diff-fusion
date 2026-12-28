@@ -59,6 +59,9 @@ func TransformIn[E any](format string, entity E) (CIF, error) {
 }
 
 // Detect: step 2. Three CIF documents -> Changelog, via kernel.ThreeWayDiff.
+// One ancestor for both sides is right only when every push of the last
+// cycle landed; a caller that keeps a base per side calls
+// kernel.ThreeWayDiffSplit or kernel.DecideBatch instead.
 // Nil/empty ancestor means "no stored baseline": a is used as the ancestor, so a
 // never appears changed and b wins on every differing field; both-changed
 // conflicts cannot fire in this mode. Caller must then also pass a as
