@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0-rc.3
+## 0.3.0-rc.4
 
 ### Migration (Rust)
 
@@ -8,8 +8,33 @@
   `Unsupported(String)`. Exhaustive `match`es need an arm for them.
 - `FetchedRecord` has a new field, `deleted: bool`. Struct literals need
   `deleted: false` (a listing sets `true` for a deleted record).
+- `MergeContext` has a new public field, `first_sync: bool`. Struct literals
+  need `first_sync: false`; `MergeContext::new` sets it. `MergePolicy` has a
+  new method, `first_sync_aware`, with a default of `false`. (#11)
 
 ### Added
+
+- **Wildcard policy entries.** A key `<path>.*` in `fields` applies to
+  `<path>` and to every path inside it, at any depth. Lookup order: the exact
+  entry, else the wildcard entry with the longest prefix, else `default`.
+  `*` is a wildcard only as the last segment; there is no wildcard in the
+  middle of a path. (#7)
+- **`first_sync` in the merge context**: `MergeContext.first_sync` (Rust),
+  `firstSync` (TypeScript), an optional boolean `ctx.first_sync` on the wire,
+  and `ResolveInput.FirstSync` in the Go `jobs` example. The orchestrators set
+  it for an entity with no stored state. A kernel caller that seeds the
+  ancestor with one side's document sets it itself. (#11)
+- Go: `*kernel.Error` (`Op`, `Message`) for an input the kernel rejects, so
+  `errors.As` tells it from a host or runtime failure. The message text is
+  unchanged. `Kernel.IdempotencyKeyHex` is exported. (#6)
+- TLA+ models `BlockedRecord`, `Transitions`, `Ownership`, `ElementMerge` and
+  `FirstCycle`, each with a config for the rejected design that must show its
+  violation. (#6, #7, #9, #11)
+- `AGENTS.md` (repository map, commands, what to regenerate after a change)
+  and `docs/llms.txt` (link index of the documentation). (#8)
+- Docs: how to read a rejected edit from the `DecideBatch` output
+  (`docs/sdks/go.md`), and that a field inside a `set_by_key` row has no owner
+  of its own (`docs/concepts.md`). (#12)
 
 - **One version for every SDK.** A version tag releases Rust, TypeScript and Go
   together, and CI fails when their versions differ. The TypeScript package is
@@ -59,8 +84,61 @@
   kernel time.
 - Rust batch runs use 34–46% less peak memory in the benchmarks.
 - `npm run lint` passes and runs in CI.
+- **A policy key `<path>.*` is a wildcard entry.** Before, it was an exact
+  entry for a field named `*`.
+
+  *Migrate:* write `<path>.\*` for a field named `*`. (#7)
+- **A first cycle stores a state** when it ends without a conflict, also when
+  it changes nothing. Its outcome is still `NoOp`. Of two first cycles of one
+  idle entity at the same time, one now ends with `StaleWrite`. (#11)
+- **First sync with `BlockField`.** A conflict at a `set_by_key` array, or at
+  an object that holds one, ends the first cycle as `Escalated` and stores
+  nothing, so the next cycle is a first sync again. A conflict at another
+  field behaves as before. (#11)
+- **A missing or `null` `set_by_key` array holds no rows.** It no longer
+  gives `ancestor is not an array`, `base_a is not an array` or `base_b is
+  not an array`. A side that turns an existing array into `null`, or drops
+  its key, is still a conflict. (#11)
+- Go: calls on one `Kernel` run one at a time. Use one `Kernel` per worker
+  for parallel work. (#6)
 
 ### Fixed
+
+- **A batch run forgot a record blocked by a conflict.** It was reported
+  once and read again only after another edit. It now stays on the
+  checkpoint's retry list and is counted in `seen` and `escalated` on every
+  `ChangedSince` run until the conflict is gone. (#6)
+- Go: a `Kernel` shared between goroutines crashed the process, and
+  `kernel.New` raced when called from several goroutines. Both are safe
+  now. (#6)
+- **An object that one side replaces is no longer rebuilt from the other
+  side's edit of a field inside it.** When one side changes a field and the
+  other side changes something inside it, the diff reports one change at the
+  enclosing field, with the whole value of each side, and the policy for that
+  path decides it. An entry for a field inside no longer applies to that
+  case. (#7)
+- **`set_by_key` with `Union` keeps the edits of both sides.** A field that
+  the preferred side did not change no longer overwrites the other side's
+  edit of it. (#9)
+- **`set_by_key` reports a conflict for a row without an identity** (missing
+  or `null`, also in a nested array, also when the row's anchor matches) and
+  for two rows with one identity. Before, such rows were merged under a wrong
+  key or dropped. An array that already holds such a row conflicts on every
+  change until that side repairs it. (#9)
+- `set_by_key` compares rows by value, so `5` and `5.0` are equal. (#9)
+- **A side is no longer written `null` for a field it does not hold**
+  (`push_a` / `push_b` of `decide_batch`, and the patches of both
+  orchestrators). A system that does not store `null` now settles instead of
+  being written on every cycle, and a side that removes a field gets no write
+  back for it. A cycle can end as `Synced` with an empty `pushed_to`. A
+  system that fills a default for a missing field when it saves can keep that
+  default where the agreed document holds `null`. (#10)
+- **The first sync of an entity no longer removes `set_by_key` rows that
+  only one side holds.** Rows match by B's anchor, else by identity; a
+  matched pair becomes one row with A's fields and B's fields laid over them.
+  A first sync can therefore write rows to side A too. (#11)
+- Docs: the adapter guide and the TypeScript SDK page match the code. (#8)
+- The rebuilt wasm is in the TypeScript and Go SDKs.
 
 - `migrateLegacyFiles` / `migrate_legacy_files` skip the `__leases`,
   `__checkpoints` and `__links` directories. In TS the migration
