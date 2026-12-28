@@ -33,6 +33,7 @@ func (k *Kernel) Resolve(ctx context.Context, ancestor, changelog, policyDoc, me
 func (k *Kernel) DecideBatch(ctx context.Context, items, policyDoc, mergeCtx []byte) ([]byte, error)
 func (k *Kernel) TransformToCIF(ctx context.Context, source, schema []byte, formatID string) ([]byte, error)
 func (k *Kernel) TransformFromCIF(ctx context.Context, cif, schema []byte, formatID string) ([]byte, error)
+func (k *Kernel) IdempotencyKeyHex(ctx context.Context, canonicalID, targetSystem, operation string, expectVersion *string, payload []byte) (string, error)
 ```
 
 ```go
@@ -41,19 +42,42 @@ defer k.Close(ctx)
 out, err := k.ThreeWayDiff(ctx, ancestor, a, b) // JSON bytes in/out
 ```
 
+`IdempotencyKeyHex` returns the hex idempotency key of one push; a nil `expectVersion` means the push carries no expected version.
+
 ## JSON-bytes-in/out contract
 
-These functions take and return raw JSON bytes — no Go structs cross the boundary. The wire shapes (changelog, policy config, merge outcome) are pinned by the JSON Schemas in `spec/schema/`; conformance is checked against the golden vectors in `spec/vectors/`, generated solely by the Rust examples and compared byte-exact, including error strings.
+The diff, resolve, decide and transform functions take and return raw JSON bytes — no Go structs cross the boundary. The wire shapes (changelog, policy config, merge outcome) are pinned by the JSON Schemas in `spec/schema/`; conformance is checked against the golden vectors in `spec/vectors/`, generated solely by the Rust examples and compared byte-exact, including error strings.
 
 ## `set_by_key` policy config can't reach `Union`/`PreferA`/`PreferB`
 
 The `set_by_key` policy declaration accepted in the policy document only carries `identity`, `a_anchor`, and `b_anchor`. The Rust policy itself also has an `on_both_changed` setting (`Escalate` / `PreferA` / `PreferB` / `Union`), but the JSON constructor always defaults it to `Escalate` — there's currently no JSON shape that reaches the other three variants. Since Go has no native policy layer to construct the fuller struct directly, a Go caller using `set_by_key` always escalates when both sides change the same matched element. This is current behavior, not a guarantee — an open design question, not yet decided.
 {: .warning }
 
-## Not goroutine-safe
+## Errors
 
-A `Kernel` is not goroutine-safe — create one per goroutine, or pool instances.
-{: .warning }
+A failure the kernel reports for an input it rejected is a `*kernel.Error`: `Op` is the kernel function, `Message` (also what `Error()` returns) is the kernel's message, unchanged. Retrying the same input fails the same way. Host and runtime failures (trap, memory, closed kernel) are not of this type. There are no error codes, so kinds of rejection differ only by message. A `DecideBatch` record's own `error` stays in the result JSON.
+
+```go
+var rejected *kernel.Error
+if errors.As(err, &rejected) {
+	return fmt.Errorf("input rejected by %s: %w", rejected.Op, err)
+}
+```
+
+## Concurrency
+
+A `Kernel` is safe to share between goroutines; calls run one at a time. Create one `Kernel` per worker for parallel work.
+
+## Retry after a partial push
+
+`ThreeWayDiff` uses one ancestor for both sides and is correct only when every push of a cycle landed before the ancestor is replaced. With `additive` or `append` fields, a retry after one push failed either applies the change of the side that missed the push twice, if it had one (ancestor kept), or loses the other side's change (ancestor replaced). `ThreeWayDiffSplit` and `DecideBatch` take one base per side and merge each change once, provided each base is what that side held at the end of that cycle. If the push to A landed and the push to B did not, `merged` is the new agreed value and A's base, and B's base is what B held in that cycle:
+
+```go
+changelog, err := k.ThreeWayDiffSplit(ctx, merged, merged, aNow, bThen, bNow)
+result, err := k.Resolve(ctx, merged, changelog, policyDoc, mergeCtx)
+```
+
+A push that timed out may have landed. Find that out before the retry, for example with the idempotency key of the push (`IdempotencyKeyHex`) when the target system stores it. When the push landed, B's base is `merged` too; with `bThen` as the base, an `additive` change that came from A is applied twice.
 
 ## No orchestrator or adapter layer
 

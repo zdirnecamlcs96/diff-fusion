@@ -11,7 +11,8 @@
  * created on the other, without duplicates, and linked; a deleted record
  * follows the `DeletePolicy`. Unresolved conflicts block the record
  * (`BlockEntity`) and are counted in `escalated`; they are not written to an
- * escalation queue.
+ * escalation queue. A blocked record is looked at again on every later
+ * `ChangedSince` run until its conflict is gone (`spec/tla/BlockedRecord.tla`).
  */
 
 import { type Changelog, threeWayDiffSplit } from "../domain/diff/threeWay.js";
@@ -369,6 +370,7 @@ export class BatchOrchestrator {
           const resolution = resolve(changelog, this.policies, ctx);
           if (!resolution.isClean()) {
             escalated += 1;
+            retryNext.add(cid);
             continue;
           }
           merged = applyResolution(state.agreed, resolution);

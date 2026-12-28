@@ -18,8 +18,7 @@ import (
 	"github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel"
 )
 
-// kernel built once per process. Kernel is not goroutine-safe (see kernel README), so
-// every call goes through mu.
+// kernel built once per process. Every call goes through mu.
 // ponytail: global lock; switch to per-goroutine kernels if throughput matters.
 var k = sync.OnceValue(func() *kernel.Kernel {
 	kk, err := kernel.New(context.Background())

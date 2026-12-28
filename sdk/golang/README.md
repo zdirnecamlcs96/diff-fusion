@@ -23,14 +23,40 @@ The four-step pipeline is `TransformToCIF` -> `ThreeWayDiff` -> `Resolve` ->
 merge outcome) is pinned by `../../spec/schema/`; conformance by
 `../../spec/vectors/` — the Rust generator is the sole producer.
 
-A `Kernel` is not goroutine-safe; create one per goroutine or pool.
+`IdempotencyKeyHex(ctx, canonicalID, targetSystem, operation, expectVersion,
+payload)` returns the hex idempotency key of one push; a nil `expectVersion`
+means the push carries no expected version.
+
+A `Kernel` is safe to share between goroutines; calls run one at a time. Create one `Kernel` per worker for parallel work.
+
+## Errors
+
+A failure the kernel reports for an input it rejected is a `*kernel.Error`: `Op` is the kernel function, `Message` (also what `Error()` returns) is the kernel's message, unchanged. Retrying the same input fails the same way. Host and runtime failures (trap, memory, closed kernel) are not of this type. There are no error codes, so kinds of rejection differ only by message. A `DecideBatch` record's own `error` stays in the result JSON.
+
+```go
+var rejected *kernel.Error
+if errors.As(err, &rejected) {
+	return fmt.Errorf("input rejected by %s: %w", rejected.Op, err)
+}
+```
+
+## Retry after a partial push
+
+`ThreeWayDiff` uses one ancestor for both sides and is correct only when every push of a cycle landed before the ancestor is replaced. With `additive` or `append` fields, a retry after one push failed either applies the change of the side that missed the push twice, if it had one (ancestor kept), or loses the other side's change (ancestor replaced). `ThreeWayDiffSplit` and `DecideBatch` take one base per side and merge each change once, provided each base is what that side held at the end of that cycle. If the push to A landed and the push to B did not, `merged` is the new agreed value and A's base, and B's base is what B held in that cycle:
+
+```go
+changelog, err := k.ThreeWayDiffSplit(ctx, merged, merged, aNow, bThen, bNow)
+result, err := k.Resolve(ctx, merged, changelog, policyDoc, mergeCtx)
+```
+
+A push that timed out may have landed. Find that out before the retry, for example with the idempotency key of the push (`IdempotencyKeyHex`) when the target system stores it. When the push landed, B's base is `merged` too; with `bThen` as the base, an `additive` change that came from A is applied twice.
 
 ## Regenerate the artifact
 
 From the repo root (rustup-managed cargo, `wasm32-wasip1` target installed):
 
     ./scripts/build-wasm-wasip1.sh
-    cd go && go test ./...
+    cd sdk/golang && go test ./...
 
 The orchestrator/adapter layers are deliberately not here — app-layer code
 is native per host (see ROADMAP "Architecture"). This package is kernel

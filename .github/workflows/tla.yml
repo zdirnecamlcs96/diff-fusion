@@ -33,7 +33,9 @@ jobs:
           ./scripts/tlc.sh $(printf 'spec/tla/%s.cfg ' \
             SyncCycle SyncCycle_EchoValue SyncCycle_None SyncCycle_StateLast \
             SyncCycleLegacy SyncCycleLegacy_Trace \
-            BatchLease BatchLease_HighestSeen CreateLink CreateLink_NoUniqueId)
+            BatchLease BatchLease_HighestSeen CreateLink CreateLink_NoUniqueId \
+            Transitions Transitions_SingleMoves \
+            BlockedRecord BlockedRecord_Forget)
 
       - name: Upload TLC output
         if: always()

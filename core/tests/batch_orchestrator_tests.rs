@@ -229,6 +229,26 @@ async fn an_id_list_runs_without_cursors() {
     expect_converged(&w, &["po-0007".to_string()]).await;
 }
 
+#[tokio::test]
+async fn a_blocked_record_is_reported_on_every_run_until_its_conflict_is_gone() {
+    let (a, b) = adapters();
+    let w = world(3, a, b).await;
+    patch(&w.a, "po-0001", vec![("qty", json!("many"))], 1).await;
+
+    for run in 0..3 {
+        let report = w.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap();
+        assert_eq!((report.seen, report.escalated, report.synced), (1, 1, 0), "run {run}");
+    }
+
+    patch(&w.a, "po-0001", vec![("qty", json!(5))], 2).await;
+    let report = w.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap();
+    assert_eq!((report.seen, report.escalated, report.synced), (1, 0, 1));
+    expect_converged(&w, &["po-0001".to_string()]).await;
+
+    let settled = w.orch().run_batch(ET, BatchInput::ChangedSince).await.unwrap();
+    assert_eq!((settled.escalated, settled.synced), (0, 0));
+}
+
 // ---- create, link, delete ----
 
 struct Setup {

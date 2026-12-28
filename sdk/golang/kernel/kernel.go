@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -19,9 +20,12 @@ import (
 //go:embed diff_fusion.wasm
 var wasmBytes []byte
 
-// Kernel is one instantiated WASM module. Not goroutine-safe.
+// Kernel is one instantiated WASM module. It is safe to share between
+// goroutines; calls run one at a time. Create one Kernel per worker for
+// parallel work.
 // ponytail: single instance, add a pool if contention shows.
 type Kernel struct {
+	mu      sync.Mutex
 	runtime wazero.Runtime
 	module  api.Module
 	alloc   api.Function
@@ -41,8 +45,12 @@ type API interface {
 
 var _ API = (*Kernel)(nil)
 
+var runtimeMu sync.Mutex
+
 func New(ctx context.Context) (*Kernel, error) {
+	runtimeMu.Lock()
 	r := wazero.NewRuntime(ctx)
+	runtimeMu.Unlock()
 	wasi_snapshot_preview1.MustInstantiate(ctx, r)
 	mod, err := r.Instantiate(ctx, wasmBytes)
 	if err != nil {
@@ -78,7 +86,11 @@ func New(ctx context.Context) (*Kernel, error) {
 	return k, nil
 }
 
-func (k *Kernel) Close(ctx context.Context) error { return k.runtime.Close(ctx) }
+func (k *Kernel) Close(ctx context.Context) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.runtime.Close(ctx)
+}
 
 // ThreeWayDiff detects field-level changes between ancestor and a/b (step
 // 2: detect), returning the changelog Resolve expects.
@@ -116,9 +128,9 @@ func (k *Kernel) TransformFromCIF(ctx context.Context, cif, schema []byte, forma
 	return k.call(ctx, "df_transform_from_cif", cif, schema, []byte(formatID))
 }
 
-// idempotencyKeyHex mirrors core/src/domain/idempotency.rs. A nil
+// IdempotencyKeyHex mirrors core/src/domain/idempotency.rs. A nil
 // expectVersion means the push carries no expected version.
-func (k *Kernel) idempotencyKeyHex(ctx context.Context, canonicalID, targetSystem, operation string, expectVersion *string, payload []byte) (string, error) {
+func (k *Kernel) IdempotencyKeyHex(ctx context.Context, canonicalID, targetSystem, operation string, expectVersion *string, payload []byte) (string, error) {
 	version, err := json.Marshal(expectVersion)
 	if err != nil {
 		return "", err
@@ -156,10 +168,23 @@ type envelope struct {
 	Err *string `json:"err"`
 }
 
+// Error is a failure the kernel reported for an input it rejected. Host and
+// runtime failures are not of this type.
+type Error struct {
+	// Op is the kernel function that rejected the input.
+	Op string
+	// Message is the kernel's message, unchanged.
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
 // call writes each arg into guest memory (df_alloc), invokes the export
 // with (ptr, len) pairs, reads back the packed (ptr<<32|len) envelope,
 // and frees every guest buffer it caused to exist.
 func (k *Kernel) call(ctx context.Context, name string, args ...[]byte) ([]byte, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	type buf struct{ ptr, len uint32 }
 	var argBufs []buf
 	defer func() {
@@ -199,7 +224,7 @@ func (k *Kernel) call(ctx context.Context, name string, args ...[]byte) ([]byte,
 		return nil, fmt.Errorf("bad kernel envelope: %w", err)
 	}
 	if env.Err != nil {
-		return nil, errors.New(*env.Err)
+		return nil, &Error{Op: name, Message: *env.Err}
 	}
 	if env.Ok == nil {
 		return nil, errors.New("kernel envelope has neither ok nor err")
