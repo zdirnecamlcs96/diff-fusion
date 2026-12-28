@@ -392,7 +392,9 @@ gets `UpsertPayload::Full`; so does a side that differs at the root.
 No write (patch or `push_a` / `push_b`) names a path where one document
 lacks the key and the other holds `null`, because a write of `null` cannot
 tell "remove" from "set to null". A side that differs only in this way
-gets no write.
+gets no write. One effect: a system that fills a default for a missing
+field when it saves another field can end with its default where the
+decision holds `null`.
 
 **Conditional-write strength.** Each adapter declares
 `capabilities().conditional_writes`: `Strong` (the system rejects a stale
