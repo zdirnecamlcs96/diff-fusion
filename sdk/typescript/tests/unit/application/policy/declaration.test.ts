@@ -230,8 +230,8 @@ describe("application/policy/declaration", () => {
     const policy = new SetByKey(["sku"], "warehouse", "channel");
     policy.onAddedInA = "Exclude";
     policy.onRemovedInB = "Remove";
-    policy.onBothChanged = "PreferB";
-    policy.preferAOnFieldConflict = false;
+    policy.onBothChanged = "OwnedByB";
+    policy.fieldOwner = "B";
     policy.nested.set("subLines", new SetByKey(["lineSku"], "subA", "subB"));
     const ref = policy.toRef();
 
@@ -254,4 +254,20 @@ describe("application/policy/declaration", () => {
   it("parsePolicyDocument rejects a bad kind at parse time, not just at build()", () => {
     expect(() => parsePolicyDocument({ fields: { x: { kind: "bogus" } } })).toThrow();
   });
+});
+
+describe("set_by_key names before 0.4.0", () => {
+  const complete = () => new SetByKey(["sku"], "a", "b").toRef();
+  for (const old of [{ on_both_changed: "PreferB" }, { prefer_a_on_field_conflict: false }]) {
+    it(`${JSON.stringify(old)} is an error, also when nested or not parsed first`, () => {
+      const { kind: _kind, ...row } = complete();
+      const flat = { ...complete(), ...old };
+      const nested = { ...complete(), nested: { mods: { ...row, ...old } } };
+      for (const items of [flat, nested]) {
+        const stored = JSON.parse(JSON.stringify({ fields: { items } }));
+        expect(() => parsePolicyDocument(stored)).toThrow(/unrecognized|invalid/i);
+        expect(() => buildPolicyDocument(stored)).toThrow(/unrecognized|invalid/i);
+      }
+    });
+  }
 });

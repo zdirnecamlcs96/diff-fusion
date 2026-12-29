@@ -26,7 +26,7 @@ interface SchemaObject {
   items?: SchemaFragment;
   properties?: Record<string, SchemaFragment>;
   required?: string[];
-  additionalProperties?: SchemaFragment;
+  additionalProperties?: SchemaFragment | false;
   default?: unknown;
   minimum?: number;
   anyOf?: SchemaObject[];
@@ -99,9 +99,10 @@ function emitField(f: FieldSpec): string {
   return [`${f.name}: ${first}`, ...contIndented].join("\n") + ",";
 }
 
-function renderZodObject(fields: readonly FieldSpec[]): string {
+function renderZodObject(schema: SchemaObject, fields: readonly FieldSpec[]): string {
   const body = fields.map(emitField).join("\n");
-  return `z.object({\n${indentBlock(body, 1)}\n})`;
+  const ctor = schema.additionalProperties === false ? "z.strictObject" : "z.object";
+  return `${ctor}({\n${indentBlock(body, 1)}\n})`;
 }
 
 function renderArray(items: readonly string[]): string {
@@ -171,7 +172,7 @@ function fragmentToParts(schema: SchemaFragment, ctx: FileCtx): { zod: string; t
     const sub = fragmentToParts(schema.items, ctx);
     return { zod: `z.array(${sub.zod})`, ts: `${sub.ts}[]` };
   }
-  if (schema.type === "object" && schema.additionalProperties !== undefined) {
+  if (schema.type === "object" && schema.additionalProperties) {
     // Caller applies `.default(...)` uniformly (see buildObjectFields) — every
     // map-typed property in these schemas carries `"default": {}` alongside.
     const sub = fragmentToParts(schema.additionalProperties, ctx);
@@ -306,7 +307,7 @@ function emitDefinition(
     const ifaceBody = fields
       .map((f) => `  ${f.name}${f.optional ? "?" : ""}: ${f.tsType.replace(" | undefined", "")};`)
       .join("\n");
-    const objBlock = indentBlock(renderZodObject(fields), 1);
+    const objBlock = indentBlock(renderZodObject(schema, fields), 1);
     return [
       `export interface ${name} {`,
       ifaceBody,
@@ -336,7 +337,7 @@ function emitDefinition(
       ].join("\n");
     }
     const tagKey = detectDiscriminatorKey(schema.oneOf);
-    const branches = schema.oneOf.map((b) => renderZodObject(buildObjectFields(b, ctx, tagKey)));
+    const branches = schema.oneOf.map((b) => renderZodObject(b, buildObjectFields(b, ctx, tagKey)));
     const union = `z.discriminatedUnion(${JSON.stringify(tagKey)}, ${renderArray(branches)})`;
     return [
       `export const ${constName} = ${union};`,
@@ -347,7 +348,7 @@ function emitDefinition(
   if (schema.type === "object" && schema.properties) {
     const fields = buildObjectFields(schema, ctx);
     return [
-      `export const ${constName} = ${renderZodObject(fields)};`,
+      `export const ${constName} = ${renderZodObject(schema, fields)};`,
       `export type ${name} = z.infer<typeof ${constName}>;`,
     ].join("\n");
   }

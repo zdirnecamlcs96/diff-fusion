@@ -120,7 +120,7 @@ merges the two sides with no agreed rows:
   field that B's row holds taken from B. Nested keyed arrays merge the same
   way. A's rows come first, then the rows only B holds.
 - `on_both_changed`, `on_removed_in_a`, `on_removed_in_b` and
-  `prefer_a_on_field_conflict` are not used. Missing or duplicate
+  `field_owner` are not used. Missing or duplicate
   identities are a conflict.
 
 A first cycle that ends without a conflict stores a state, also when it
@@ -162,8 +162,8 @@ side's anchor field, else by its identity fields.
   different ways, each field that is not named in `nested` is decided on
   its own against the agreed row. A side changed a field when it holds a
   value that differs from the agreed one. `null` is a value. If one side
-  changed the field, its value is used. If both did, the preferred side
-  (`prefer_a_on_field_conflict`) wins. If neither did, the agreed value
+  changed the field, its value is used. If both did, the value of the
+  `field_owner` (`A` by default) wins. If neither did, the agreed value
   stays. A field that a side's row does not hold is not a change, so such
   a row keeps every field. If only one side changed the row, or both hold
   the same row, that row is taken whole, and a field it does not hold is
@@ -172,6 +172,30 @@ side's anchor field, else by its identity fields.
   policy, so a field that `agreed` and the side both changed since that
   base counts as changed by both, with `agreed` in the place of the other
   side.
+  A nested array that a side's row does not hold is not a change either. A
+  nested `null` where the agreed row holds nested rows, or a nested value of
+  another type, is a conflict.
+- **`OwnedByA` and `OwnedByB` name the owner of the row.** When both sides
+  changed or added a row, the owner's whole row wins, with its nested rows and
+  without a conflict: the other side's edits to it, and nested rows it added,
+  are dropped. A row that only the other side added, changed or removed is
+  still taken from that side. If one system owns the whole array, use
+  `owned_by`: every change of the other side is then rejected.
+- **`on_both_added` says whether `Union` may combine two added rows.** When both
+  sides added a row with the same identity and different content, only you know
+  whether that is one row. With a business key such as `sku` it is; with a
+  position such as a line number it is two. `Escalate` (default) reports a
+  conflict. `Merge` combines them. Rows that share an anchor value (other than
+  `""`, `0` or an identity field), or that differ only in their anchor fields,
+  are always one row. A nested policy has its own `on_both_added`. With
+  `OwnedByA` and `OwnedByB` the owner's row wins, so the option is not used.
+- **A replaced row matches by identity.** If B deletes the row on line 1 and
+  adds another one there while A edits the old row, the two count as one row
+  that both sides changed. `Escalate` reports a conflict and the owner's row
+  wins, but `Union` mixes the two rows. If both sides replaced the row, `Union`
+  keeps only one of the new rows, without a conflict. The same happens when rows have no
+  anchor value of their own and one side inserts a row on top. If the identity
+  is a position, use `Escalate` or an owner, not `Union`.
 - **Identity is required.** When a side changed the array, each of its
   rows, and each row of its nested keyed arrays, must hold every identity
   field with a value other than `null`. Otherwise the change is a
@@ -189,7 +213,7 @@ side's anchor field, else by its identity fields.
   keyed array as one change at the array's path, so only the entry for
   that path is looked up. An entry for a path inside a row is never used.
   The row merge above decides every field of a row: `on_both_changed`
-  picks a side for the row, and `Union` with `prefer_a_on_field_conflict`
+  names the owner of the row, and `Union` with `field_owner`
   picks one side for every field that both changed. A field that one
   system must own belongs outside the array.
 

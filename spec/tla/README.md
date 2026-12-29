@@ -73,6 +73,7 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `RowMatch_OneRef` | `RowsKept` violated (two rows with the ref of one agreed row share one key) | violated | — | seconds |
 | `RowMatch_SharedRef` | `OneSideMerges` violated (a ref that agreed rows share matches the last of them) | violated | — | seconds |
 | `RowMatch_SameLine` | `OneRowPerLine` violated (a moved row lands on the line of an added row) | violated | — | seconds |
+| `RowMatch_BothAdded` | `RowsKept` violated (both sides add a row on one line, one of them is kept) | violated | — | seconds |
 
 The full bounds (2 runners × 3 edits × 2 failures) are not one config.
 That configuration passed 13M states with no violation but did
@@ -127,5 +128,7 @@ not finish in 9 minutes, so it is split into `SyncCycle` (concurrency) and
     with the anchor of one agreed row are a conflict (`RowMatch_OneRef`). An
     anchor that agreed rows share identifies none of them
     (`RowMatch_SharedRef`), and a result with two rows of one identity is a
-    conflict (`RowMatch_SameLine`). `core/tests/keyed_array_exhaustive_tests.rs`
+    conflict (`RowMatch_SameLine`). Two different rows that both sides added
+    are a conflict (`RowMatch_BothAdded`), unless one side owns the rows or
+    the policy says that one identity is one row (`on_both_added: "Merge"`). `core/tests/keyed_array_exhaustive_tests.rs`
     checks the same rule against the Rust code.

@@ -68,7 +68,7 @@ jobs:
 
       - name: go test
         working-directory: sdk/golang
-        run: go test ./...
+        run: go test -race ./...
 
   # The committed .wasm artifacts (sdk/typescript/wasm/diff_fusion_bg.wasm,
   # sdk/golang/kernel/diff_fusion.wasm) can silently go stale when the Rust

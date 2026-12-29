@@ -40,7 +40,7 @@ jobs:
             ElementMerge ElementMerge_Layered ElementMerge_AbsentRemoves \
             FirstCycle FirstCycle_OnChange \
             RowMatch RowMatch_KeyTaken RowMatch_OneRef \
-            RowMatch_SharedRef RowMatch_SameLine)
+            RowMatch_SharedRef RowMatch_SameLine RowMatch_BothAdded)
 
       - name: Upload TLC output
         if: always()

@@ -438,18 +438,18 @@ fn main() {
             r#"{"kind":"set_by_key","identity":["gid"],"a_anchor":"gid","b_anchor":"gid","on_both_changed":"Union","nested":{"items":{"identity":["sku"],"a_anchor":"sku","b_anchor":"sku"}}}"#,
             r#"{"system_a":"x","system_b":"y"}"#,
         ),
-        // Both changed, PreferA: A's element wins outright, no union.
+        // Both changed, A owns the row: A's element wins, no union.
         merge_field_entry(
-            "set-by-key-on-both-changed-prefer-a-wins",
+            "set-by-key-on-both-changed-owned-by-a",
             r#"{"path":"items","old_value":[{"sku":"x","q":1}],"new_from_a":[{"sku":"x","q":10}],"new_from_b":[{"sku":"x","q":20}],"source":"both"}"#,
-            r#"{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"PreferA"}"#,
+            r#"{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"OwnedByA"}"#,
             r#"{"system_a":"x","system_b":"y"}"#,
         ),
-        // Both changed, PreferB: B's element wins outright.
+        // Both changed, B owns the row: B's element wins.
         merge_field_entry(
-            "set-by-key-on-both-changed-prefer-b-wins",
+            "set-by-key-on-both-changed-owned-by-b",
             r#"{"path":"items","old_value":[{"sku":"x","q":1}],"new_from_a":[{"sku":"x","q":10}],"new_from_b":[{"sku":"x","q":20}],"source":"both"}"#,
-            r#"{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"PreferB"}"#,
+            r#"{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"OwnedByB"}"#,
             r#"{"system_a":"x","system_b":"y"}"#,
         ),
         // Added in A only, on_added_in_a: Exclude — A's new row is dropped
@@ -467,6 +467,62 @@ fn main() {
             "set-by-key-on-removed-in-a-remove-drops-without-escalating",
             r#"{"path":"items","old_value":[{"sku":"x","q":1}],"new_from_a":[],"new_from_b":[{"sku":"x","q":99}],"source":"both"}"#,
             r#"{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_removed_in_a":"Remove"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // Union does not combine two different rows that both sides added.
+        merge_field_entry(
+            "set-by-key-both-added-union-conflict",
+            r#"{"path":"lines","old_value":[],"new_from_a":[{"line":1,"name":"milo"}],"new_from_b":[{"line":1,"name":"kopi"}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // The policy says that one identity is one row.
+        merge_field_entry(
+            "set-by-key-both-added-union-merge",
+            r#"{"path":"lines","old_value":[],"new_from_a":[{"line":1,"name":"milo"}],"new_from_b":[{"line":1,"name":"kopi"}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union","on_both_added":"Merge"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // A owns the rows: A's row wins.
+        merge_field_entry(
+            "set-by-key-both-added-owned-by-a",
+            r#"{"path":"lines","old_value":[],"new_from_a":[{"line":1,"name":"milo"}],"new_from_b":[{"line":1,"name":"kopi"}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"OwnedByA"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // B owns the fields of a combined row.
+        merge_field_entry(
+            "set-by-key-union-field-owner-b",
+            r#"{"path":"lines","old_value":[{"line":1,"q":1}],"new_from_a":[{"line":1,"q":2}],"new_from_b":[{"line":1,"q":3}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union","field_owner":"B"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // The name before 0.4.0 is an error, not the default owner.
+        merge_field_entry(
+            "set-by-key-removed-option-is-an-error",
+            r#"{"path":"lines","old_value":[{"line":1,"q":1}],"new_from_a":[{"line":1,"q":2}],"new_from_b":[{"line":1,"q":3}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union","prefer_a_on_field_conflict":false}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // B's row does not hold the nested array: not a change.
+        merge_field_entry(
+            "set-by-key-union-nested-array-missing-in-b-is-kept",
+            r#"{"path":"lines","old_value":[{"line":1,"q":1,"p":1,"mods":[{"m":1}]}],"new_from_a":[{"line":1,"q":1,"p":2,"mods":[{"m":1}]}],"new_from_b":[{"line":1,"q":2,"p":1}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union","nested":{"mods":{"identity":["m"],"a_anchor":"a_m","b_anchor":"b_m"}}}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // B's row holds null where the agreed row holds nested rows: a conflict.
+        merge_field_entry(
+            "set-by-key-union-nested-array-null-in-b-conflict",
+            r#"{"path":"lines","old_value":[{"line":1,"q":1,"p":1,"mods":[{"m":1}]}],"new_from_a":[{"line":1,"q":1,"p":2,"mods":[{"m":1}]}],"new_from_b":[{"line":1,"q":2,"p":1,"mods":null}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union","nested":{"mods":{"identity":["m"],"a_anchor":"a_m","b_anchor":"b_m"}}}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // Both rows hold A's ID: one row, so Union combines them.
+        merge_field_entry(
+            "set-by-key-both-added-with-one-anchor-is-one-row",
+            r#"{"path":"lines","old_value":[],"new_from_a":[{"line":1,"a_ref":"A1"}],"new_from_b":[{"line":1,"a_ref":"A1","b_ref":"B1"}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref","on_both_changed":"Union"}"#,
             r#"{"system_a":"x","system_b":"y"}"#,
         ),
 

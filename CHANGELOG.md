@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.4.0
+
+Ownership in keyed arrays (`set_by_key`), and two fixes for silent row loss.
+
+**Before you upgrade,** rename the options below in every stored policy. A
+policy with an old name is an error, it is never read with another meaning.
+
+### Breaking
+
+- **`on_both_changed`: `PreferA` and `PreferB` are now `OwnedByA` and
+  `OwnedByB`.** The result is the same: when both sides changed a row, the
+  owner's row wins.
+- **`prefer_a_on_field_conflict` is now `field_owner`.** It still applies to
+  `Union` only.
+
+  *Migrate:* write `"field_owner": "A"` for `true` (the default) and
+  `"field_owner": "B"` for `false`. In TypeScript, `preferAOnFieldConflict` is
+  `fieldOwner`; in Rust, the field is `field_owner: FieldOwner`.
+- **An unknown key in a policy declaration is an error**, also in `nested`.
+  Before, it was ignored. (For `additive` and `append`, which have no options,
+  only TypeScript reports it. Inside `transitions` it is still ignored.)
+  TypeScript's `build` and `buildPolicyDocument` now check a declaration too.
+
+  *Migrate:* remove keys that the policy does not have, such as `kind` inside
+  `nested`.
+- **`Union` no longer combines two different rows that both sides added with
+  one identity.** It reports `added divergently on both sides`. This includes
+  a row whose push landed, when the response was lost and a side then edited
+  the row before the retry, unless the two rows share an ID.
+
+  *Migrate:* if the identity is a business key such as `sku`, set
+  `"on_both_added": "Merge"` to keep the old result, also in each nested
+  policy: it is not inherited. Do not set it when the
+  identity is a position such as a line number.
+- **Rust:** `SetByKey` and `SetByKeyRef` have the new field `on_both_added`.
+  Struct literals need `on_both_added: OnBothAdded::Escalate`.
+
+### Added
+
+- `set_by_key` option `on_both_added` (`Escalate` by default, `Merge`), also
+  for nested policies.
+
+### Fixed
+
+- **`Union` keeps nested rows that a side's row does not hold.** Before, a row
+  without the nested array deleted the nested rows on both sides.
+- **`Union` reports a nested value that is not an array as a conflict**, also
+  `null` when the agreed row holds nested rows. Before, the nested rows were
+  deleted.
+- **Two sides that hold the same rows never conflict.**
+
+### Known limits
+
+- With `Union`, a row that one side replaced while the other side changed the
+  old one is still mixed with it, and if both sides replaced the row, one of
+  the two new rows is dropped without a conflict, as in 0.3.1. Use `Escalate` or an owner when the identity
+  is a position. See Keyed arrays in `docs/concepts.md`.
+
+### Tests
+
+- Random syncs check what each side holds after every push, and Go runs with
+  the race detector.
+
 ## 0.3.1
 
 Hotfix for silent row loss in keyed arrays (`set_by_key`). Upgrade if an

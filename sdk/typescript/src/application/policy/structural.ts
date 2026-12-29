@@ -47,7 +47,24 @@ export type OnRemoved = "Remove" | "EscalateIfChanged";
  * What to do when A and B both changed the same matched element (or both
  * added the same composite identity divergently).
  */
-export type OnBothChanged = "Escalate" | "PreferA" | "PreferB" | "Union";
+export type OnBothChanged =
+  | "Escalate"
+  /** A owns the row: A's row wins, whole. */
+  | "OwnedByA"
+  /** B owns the row: B's row wins, whole. */
+  | "OwnedByB"
+  /** Combine the fields of the two rows; `fieldOwner` wins a field both changed. */
+  | "Union";
+
+/** The side that owns a field of a combined row. */
+export type FieldOwner = "A" | "B";
+
+/**
+ * Whether `Union` may combine two different rows that both sides added with
+ * one identity. Use `Merge` when the identity is a business key (`sku`), not a
+ * position. Not used when a side owns the row.
+ */
+export type OnBothAdded = "Escalate" | "Merge";
 
 export class SetByKey implements MergePolicy {
   /**
@@ -69,12 +86,12 @@ export class SetByKey implements MergePolicy {
   onRemovedInA: OnRemoved = "EscalateIfChanged";
   onRemovedInB: OnRemoved = "EscalateIfChanged";
   onBothChanged: OnBothChanged = "Escalate";
+  onBothAdded: OnBothAdded = "Escalate";
   /**
-   * Only used when `onBothChanged === "Union"`. When true, A-side
-   * values win on a per-field clash between the two matched elements;
-   * when false, B wins.
+   * Only used when `onBothChanged === "Union"`: the side whose value wins a
+   * field that both changed.
    */
-  preferAOnFieldConflict = true;
+  fieldOwner: FieldOwner = "A";
   /**
    * Per-field nested policies. When a matched pair is unioned, any field
    * name present here is recursively merged as its own keyed array rather
@@ -98,8 +115,8 @@ export class SetByKey implements MergePolicy {
 
   /**
    * Full wire declaration — the widened `MergePolicyRef::SetByKey` variant
-   * carries every knob (`onAddedIn*` / `onRemovedIn*` / `onBothChanged`
-   * / `preferAOnFieldConflict` / `nested`), so this round-trips the whole
+   * carries every knob (`onAddedIn*` / `onRemovedIn*` / `onBothChanged` / `onBothAdded`
+   * / `fieldOwner` / `nested`), so this round-trips the whole
    * instance. `merge()` delegates to the kernel through this ref.
    */
   toRef(): MergePolicyRef {
@@ -113,7 +130,8 @@ export class SetByKey implements MergePolicy {
       on_removed_in_a: this.onRemovedInA,
       on_removed_in_b: this.onRemovedInB,
       on_both_changed: this.onBothChanged,
-      prefer_a_on_field_conflict: this.preferAOnFieldConflict,
+      on_both_added: this.onBothAdded,
+      field_owner: this.fieldOwner,
       nested: toNestedRef(this.nested),
     };
   }
@@ -233,7 +251,8 @@ function toNestedRef(nested: ReadonlyMap<string, SetByKey>): Record<string, SetB
       on_removed_in_a: policy.onRemovedInA,
       on_removed_in_b: policy.onRemovedInB,
       on_both_changed: policy.onBothChanged,
-      prefer_a_on_field_conflict: policy.preferAOnFieldConflict,
+      on_both_added: policy.onBothAdded,
+      field_owner: policy.fieldOwner,
       nested: toNestedRef(policy.nested),
     };
   }

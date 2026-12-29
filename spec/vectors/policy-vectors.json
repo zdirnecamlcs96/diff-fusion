@@ -153,7 +153,7 @@
       "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
       "expected": "{\"conflicts\":[],\"value\":{\"items\":[{\"price\":2,\"qty\":5,\"sku\":\"x\"}]}}",
       "isErr": false,
-      "name": "set-by-key-union-keeps-both-edits-prefer-a",
+      "name": "set-by-key-union-keeps-both-edits-owner-a",
       "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"Union\"}}}"
     },
     {
@@ -166,8 +166,8 @@
       "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
       "expected": "{\"conflicts\":[],\"value\":{\"items\":[{\"price\":2,\"qty\":5,\"sku\":\"x\"}]}}",
       "isErr": false,
-      "name": "set-by-key-union-keeps-both-edits-prefer-b",
-      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"Union\",\"prefer_a_on_field_conflict\":false}}}"
+      "name": "set-by-key-union-keeps-both-edits-owner-b",
+      "policyDoc": "{\"fields\":{\"items\":{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"Union\",\"field_owner\":\"B\"}}}"
     },
     {
       "a": "{\"items\":[{\"sku\":\"X\",\"q\":1},{\"sku\":\"X\",\"q\":2}]}",

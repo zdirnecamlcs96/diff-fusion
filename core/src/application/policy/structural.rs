@@ -51,11 +51,34 @@ pub enum OnRemoved {
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum OnBothChanged {
     Escalate,
-    PreferA,
-    PreferB,
-    /// Merge the two elements' fields against the agreed row's. A-side wins
-    /// a field both changed unless `prefer_a_on_field_conflict` is false.
+    /// A owns the row: A's row wins, whole.
+    OwnedByA,
+    /// B owns the row: B's row wins, whole.
+    OwnedByB,
+    /// Combine the two elements' fields against the agreed row's. The
+    /// `field_owner` wins a field that both changed.
     Union,
+}
+
+/// The side that owns a field of a combined row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub enum FieldOwner {
+    A,
+    B,
+}
+
+/// Whether `Union` may combine two different rows that both sides added with
+/// one identity. Only the meaning of the identity tells: with a business key
+/// (`sku`) they are one row, with a position (`line`) they are two. Rows that
+/// share an anchor value, or that differ only in their anchors, are one row in
+/// any case. Not used when a side owns the row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+pub enum OnBothAdded {
+    Escalate,
+    /// They are one row: combine them.
+    Merge,
 }
 
 /// Merge arrays of objects by a composite identity, with per-side stable
@@ -77,10 +100,10 @@ pub struct SetByKey {
     pub on_removed_in_a: OnRemoved,
     pub on_removed_in_b: OnRemoved,
     pub on_both_changed: OnBothChanged,
-    /// Only used when `on_both_changed == Union`. When true, A-side
-    /// values win on a per-field clash between the two matched elements;
-    /// when false, B wins.
-    pub prefer_a_on_field_conflict: bool,
+    pub on_both_added: OnBothAdded,
+    /// Only used when `on_both_changed == Union`: the side whose value wins
+    /// a field that both changed.
+    pub field_owner: FieldOwner,
     /// Per-field nested policies. When a matched pair is unioned, any
     /// field name present here is recursively merged as its own keyed
     /// array rather than merged as one value.
@@ -171,7 +194,7 @@ impl SetByKey {
     /// Minimal constructor — composite identity plus the two anchor field
     /// names. Defaults: include additions from either side, escalate when
     /// a side modified an element the other side removed, escalate when
-    /// both modified the same element.
+    /// both modified the same element or added it with different content.
     pub fn new(
         identity: Vec<String>,
         a_anchor: impl Into<String>,
@@ -186,7 +209,8 @@ impl SetByKey {
             on_removed_in_a: OnRemoved::EscalateIfChanged,
             on_removed_in_b: OnRemoved::EscalateIfChanged,
             on_both_changed: OnBothChanged::Escalate,
-            prefer_a_on_field_conflict: true,
+            on_both_added: OnBothAdded::Escalate,
+            field_owner: FieldOwner::A,
             nested: HashMap::new(),
         }
     }
@@ -388,6 +412,11 @@ impl SetByKey {
         a: &[Value],
         b: &[Value],
     ) -> Result<Vec<Value>, MergeOutcome> {
+        // Both sides hold the same rows. Matching each side by its own anchor
+        // could still pair them differently and report a conflict.
+        if a.len() == b.len() && a.iter().zip(b).all(|(x, y)| json_equal(x, y)) {
+            return Ok(a.to_vec());
+        }
         let idx_anc = index_by(anc, &self.identity)?;
 
         let anc_by_a_anchor = build_anchor_index(anc, &self.a_anchor, &self.identity);
@@ -421,6 +450,15 @@ impl SetByKey {
                 (Some(ea), Some(elem_a), Some(elem_b)) if json_equal(ea, elem_a) => {
                     out.push(elem_b.clone());
                 }
+                (None, Some(elem_a), Some(elem_b))
+                    if self.on_both_changed == OnBothChanged::Union
+                        && self.on_both_added == OnBothAdded::Escalate
+                        && !self.same_row(elem_a, elem_b) =>
+                {
+                    return Err(MergeOutcome::Conflict {
+                        reason: format!("element '{key}' added divergently on both sides"),
+                    });
+                }
                 // Changed on both, or added divergently on both.
                 (in_anc, Some(elem_a), Some(elem_b)) => {
                     let conflict_msg = if in_anc.is_some() {
@@ -429,8 +467,8 @@ impl SetByKey {
                         format!("element '{key}' added divergently on both sides")
                     };
                     match self.on_both_changed {
-                        OnBothChanged::PreferA => out.push(elem_a.clone()),
-                        OnBothChanged::PreferB => out.push(elem_b.clone()),
+                        OnBothChanged::OwnedByA => out.push(elem_a.clone()),
+                        OnBothChanged::OwnedByB => out.push(elem_b.clone()),
                         OnBothChanged::Union => {
                             out.push(self.union_elements(in_anc, elem_a, elem_b)?);
                         }
@@ -497,21 +535,48 @@ impl SetByKey {
         Ok(out)
     }
 
-    fn union_elements(
+    /// Whether two rows with one identity are surely one row: they share an
+    /// anchor value (a side holds the other side's ID, for example after a push
+    /// whose response was lost), or they differ only in their anchors (one side
+    /// has assigned its ID). An anchor that is also an identity field is equal
+    /// in every such pair, so it proves nothing.
+    fn same_row(&self, x: &Value, y: &Value) -> bool {
+        let shared = [&self.a_anchor, &self.b_anchor]
+            .into_iter()
+            .filter(|anchor| !self.identity.contains(anchor))
+            .any(|anchor| real_id(x, anchor).is_some_and(|id| real_id(y, anchor) == Some(id)));
+        shared || json_equal(&self.without_anchors(x), &self.without_anchors(y))
+    }
+
+    /// `row` without its anchors and those of its nested rows.
+    fn without_anchors(&self, row: &Value) -> Value {
+        let mut row = row.clone();
+        let Some(fields) = row.as_object_mut() else { return row };
+        fields.retain(|field, _| self.identity.contains(field) || (*field != self.a_anchor && *field != self.b_anchor));
+        for (field, sub_policy) in &self.nested {
+            if let Some(rows) = fields.get_mut(field).and_then(Value::as_array_mut) {
+                for inner in rows {
+                    *inner = sub_policy.without_anchors(inner);
+                }
+            }
+        }
+        row
+    }
+
+    fn union_elements<'v>(
         &self,
-        anc: Option<&Value>,
-        a: &Value,
-        b: &Value,
+        anc: Option<&'v Value>,
+        a: &'v Value,
+        b: &'v Value,
     ) -> Result<Value, MergeOutcome> {
         let mut out: Map<String, Value> = Map::new();
         let nested = &self.nested;
 
         // A side's changed value beats the agreed value; when both sides
         // changed it, the winner's value survives.
-        let (winner, loser) = if self.prefer_a_on_field_conflict {
-            (a, b)
-        } else {
-            (b, a)
+        let (winner, loser) = match self.field_owner {
+            FieldOwner::A => (a, b),
+            FieldOwner::B => (b, a),
         };
         let rows = anc.into_iter().chain([a, b]).filter_map(Value::as_object);
         for field in rows.flat_map(Map::keys).filter(|k| !nested.contains_key(*k)) {
@@ -535,12 +600,22 @@ impl SetByKey {
             if anc_field.is_none() && a_field.is_none() && b_field.is_none() {
                 continue;
             }
-            let to_arr =
-                |v: Option<&Value>| v.and_then(Value::as_array).cloned().unwrap_or_default();
+            let in_anc = rows_or_none(anc_field.unwrap_or(&Value::Null), "ancestor")?;
+            // A field that a side's row does not hold is not a change.
+            let rows = |side: Option<&'v Value>, label: &str| match side {
+                None => Ok(in_anc),
+                Some(Value::Null) if in_anc.is_some_and(|rows| !rows.is_empty()) => Err(non_array(label)),
+                Some(value) => rows_or_none(value, label),
+            };
+            let (in_a, in_b) = (rows(a_field, "a")?, rows(b_field, "b")?);
+            if in_anc.is_none() && in_a.is_none() && in_b.is_none() {
+                out.insert(field.clone(), Value::Null);
+                continue;
+            }
             let merged = sub_policy.merge_arrays(
-                &to_arr(anc_field),
-                &to_arr(a_field),
-                &to_arr(b_field),
+                in_anc.unwrap_or_default(),
+                in_a.unwrap_or_default(),
+                in_b.unwrap_or_default(),
             )?;
             out.insert(field.clone(), Value::Array(merged));
         }
@@ -673,6 +748,12 @@ fn anchor_to_string(v: &Value) -> Option<String> {
         Value::Number(n) => Some(number_key(n)),
         _ => None,
     }
+}
+
+/// The row's anchor value when it is an ID: `""` and `0` are placeholders of a
+/// row that has none yet.
+fn real_id(row: &Value, anchor: &str) -> Option<String> {
+    row.get(anchor).and_then(anchor_to_string).filter(|id| !matches!(id.as_str(), "" | "0"))
 }
 
 fn non_array(side: &str) -> MergeOutcome {

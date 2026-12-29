@@ -11,7 +11,7 @@
 //! should almost never be a schema's default strategy.
 
 use super::{
-    Additive, Append, LastWriteWins, MergePolicy, OnAdded, OnBothChanged, OnRemoved, OwnedBy,
+    Additive, Append, FieldOwner, LastWriteWins, MergePolicy, OnAdded, OnBothAdded, OnBothChanged, OnRemoved, OwnedBy,
     PolicyMap, SetByKey, StateMachine, StateTransition,
 };
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use std::collections::HashMap;
 /// Serializable declaration of a per-field merge policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MergePolicyRef {
     /// One side owns the field. `system` must match `MergeContext::system_a`
     /// or `system_b` at merge time.
@@ -82,8 +82,13 @@ pub enum MergePolicyRef {
         #[serde(default = "default_on_both_changed")]
         #[cfg_attr(feature = "schema-gen", schemars(with = "Option<OnBothChanged>"))]
         on_both_changed: OnBothChanged,
-        #[serde(default = "default_true")]
-        prefer_a_on_field_conflict: bool,
+        #[serde(default = "default_on_both_added")]
+        #[cfg_attr(feature = "schema-gen", schemars(with = "Option<OnBothAdded>"))]
+        on_both_added: OnBothAdded,
+        /// The side that wins a field both changed, with `Union`.
+        #[serde(default = "default_field_owner")]
+        #[cfg_attr(feature = "schema-gen", schemars(with = "Option<FieldOwner>"))]
+        field_owner: FieldOwner,
         /// Per-field nested policies, recursively merged. See
         /// [`SetByKeyRef`].
         #[serde(default)]
@@ -103,11 +108,15 @@ fn default_on_both_changed() -> OnBothChanged {
     OnBothChanged::Escalate
 }
 
-fn default_true() -> bool {
-    true
+fn default_on_both_added() -> OnBothAdded {
+    OnBothAdded::Escalate
 }
 
-// `schemars(with = "Option<T>")` on the five enum-typed fields above is a
+fn default_field_owner() -> FieldOwner {
+    FieldOwner::A
+}
+
+// `schemars(with = "Option<T>")` on the seven enum-typed fields above is a
 // schema-generation-only override — it does not change the field's actual
 // Rust type or serde behavior. Without it, schemars 0.8's draft-07 output
 // wraps any field that is both a bare `$ref` (a named, referenceable type
@@ -123,6 +132,7 @@ fn default_true() -> bool {
 /// [`crate::application::policy::structural::SetByKey`] via [`From`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct SetByKeyRef {
     /// Business fields forming the cross-system identity.
     pub identity: Vec<String>,
@@ -146,8 +156,13 @@ pub struct SetByKeyRef {
     #[serde(default = "default_on_both_changed")]
     #[cfg_attr(feature = "schema-gen", schemars(with = "Option<OnBothChanged>"))]
     pub on_both_changed: OnBothChanged,
-    #[serde(default = "default_true")]
-    pub prefer_a_on_field_conflict: bool,
+    #[serde(default = "default_on_both_added")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Option<OnBothAdded>"))]
+    pub on_both_added: OnBothAdded,
+    /// The side that wins a field both changed, with `Union`.
+    #[serde(default = "default_field_owner")]
+    #[cfg_attr(feature = "schema-gen", schemars(with = "Option<FieldOwner>"))]
+    pub field_owner: FieldOwner,
     /// Per-field nested policies. A field named here is recursively
     /// merged as its own keyed array rather than merged as one value.
     #[serde(default)]
@@ -165,7 +180,8 @@ impl From<&SetByKeyRef> for SetByKey {
             on_removed_in_a: r.on_removed_in_a,
             on_removed_in_b: r.on_removed_in_b,
             on_both_changed: r.on_both_changed,
-            prefer_a_on_field_conflict: r.prefer_a_on_field_conflict,
+            on_both_added: r.on_both_added,
+            field_owner: r.field_owner,
             nested: r.nested.iter().map(|(k, v)| (k.clone(), SetByKey::from(v))).collect(),
         }
     }
@@ -215,7 +231,8 @@ impl MergePolicyRef {
                 on_removed_in_a,
                 on_removed_in_b,
                 on_both_changed,
-                prefer_a_on_field_conflict,
+                on_both_added,
+                field_owner,
                 nested,
             } => {
                 let r = SetByKeyRef {
@@ -227,7 +244,8 @@ impl MergePolicyRef {
                     on_removed_in_a: *on_removed_in_a,
                     on_removed_in_b: *on_removed_in_b,
                     on_both_changed: *on_both_changed,
-                    prefer_a_on_field_conflict: *prefer_a_on_field_conflict,
+                    on_both_added: *on_both_added,
+                    field_owner: *field_owner,
                     nested: nested.clone(),
                 };
                 Box::new(SetByKey::from(&r))
@@ -376,8 +394,8 @@ mod tests {
             "on_added_in_b": "Include",
             "on_removed_in_a": "Remove",
             "on_removed_in_b": "EscalateIfChanged",
-            "on_both_changed": "PreferB",
-            "prefer_a_on_field_conflict": false,
+            "on_both_changed": "OwnedByB",
+            "field_owner": "B",
             "nested": {}
         }))
         .unwrap();

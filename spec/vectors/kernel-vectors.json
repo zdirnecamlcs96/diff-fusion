@@ -382,16 +382,16 @@
       "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
       "expected": "{\"kind\":\"Resolved\",\"value\":[{\"q\":10,\"sku\":\"x\"}]}",
       "isErr": false,
-      "name": "set-by-key-on-both-changed-prefer-a-wins",
-      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"PreferA\"}"
+      "name": "set-by-key-on-both-changed-owned-by-a",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"OwnedByA\"}"
     },
     {
       "change": "{\"path\":\"items\",\"old_value\":[{\"sku\":\"x\",\"q\":1}],\"new_from_a\":[{\"sku\":\"x\",\"q\":10}],\"new_from_b\":[{\"sku\":\"x\",\"q\":20}],\"source\":\"both\"}",
       "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
       "expected": "{\"kind\":\"Resolved\",\"value\":[{\"q\":20,\"sku\":\"x\"}]}",
       "isErr": false,
-      "name": "set-by-key-on-both-changed-prefer-b-wins",
-      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"PreferB\"}"
+      "name": "set-by-key-on-both-changed-owned-by-b",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_both_changed\":\"OwnedByB\"}"
     },
     {
       "change": "{\"path\":\"items\",\"old_value\":[{\"sku\":\"x\"}],\"new_from_a\":[{\"sku\":\"x\"},{\"sku\":\"y\"}],\"source\":\"a\"}",
@@ -408,6 +408,70 @@
       "isErr": false,
       "name": "set-by-key-on-removed-in-a-remove-drops-without-escalating",
       "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"sku\"],\"a_anchor\":\"sku\",\"b_anchor\":\"sku\",\"on_removed_in_a\":\"Remove\"}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[],\"new_from_a\":[{\"line\":1,\"name\":\"milo\"}],\"new_from_b\":[{\"line\":1,\"name\":\"kopi\"}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Conflict\",\"reason\":\"element '1' added divergently on both sides\"}",
+      "isErr": false,
+      "name": "set-by-key-both-added-union-conflict",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\"}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[],\"new_from_a\":[{\"line\":1,\"name\":\"milo\"}],\"new_from_b\":[{\"line\":1,\"name\":\"kopi\"}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Resolved\",\"value\":[{\"line\":1,\"name\":\"milo\"}]}",
+      "isErr": false,
+      "name": "set-by-key-both-added-union-merge",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\",\"on_both_added\":\"Merge\"}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[],\"new_from_a\":[{\"line\":1,\"name\":\"milo\"}],\"new_from_b\":[{\"line\":1,\"name\":\"kopi\"}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Resolved\",\"value\":[{\"line\":1,\"name\":\"milo\"}]}",
+      "isErr": false,
+      "name": "set-by-key-both-added-owned-by-a",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"OwnedByA\"}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[{\"line\":1,\"q\":1}],\"new_from_a\":[{\"line\":1,\"q\":2}],\"new_from_b\":[{\"line\":1,\"q\":3}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Resolved\",\"value\":[{\"line\":1,\"q\":3}]}",
+      "isErr": false,
+      "name": "set-by-key-union-field-owner-b",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\",\"field_owner\":\"B\"}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[{\"line\":1,\"q\":1}],\"new_from_a\":[{\"line\":1,\"q\":2}],\"new_from_b\":[{\"line\":1,\"q\":3}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "invalid policy_ref JSON: unknown field `prefer_a_on_field_conflict`, expected one of `identity`, `a_anchor`, `b_anchor`, `on_added_in_a`, `on_added_in_b`, `on_removed_in_a`, `on_removed_in_b`, `on_both_changed`, `on_both_added`, `field_owner`, `nested`",
+      "isErr": true,
+      "name": "set-by-key-removed-option-is-an-error",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\",\"prefer_a_on_field_conflict\":false}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[{\"line\":1,\"q\":1,\"p\":1,\"mods\":[{\"m\":1}]}],\"new_from_a\":[{\"line\":1,\"q\":1,\"p\":2,\"mods\":[{\"m\":1}]}],\"new_from_b\":[{\"line\":1,\"q\":2,\"p\":1}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Resolved\",\"value\":[{\"line\":1,\"mods\":[{\"m\":1}],\"p\":2,\"q\":2}]}",
+      "isErr": false,
+      "name": "set-by-key-union-nested-array-missing-in-b-is-kept",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\",\"nested\":{\"mods\":{\"identity\":[\"m\"],\"a_anchor\":\"a_m\",\"b_anchor\":\"b_m\"}}}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[{\"line\":1,\"q\":1,\"p\":1,\"mods\":[{\"m\":1}]}],\"new_from_a\":[{\"line\":1,\"q\":1,\"p\":2,\"mods\":[{\"m\":1}]}],\"new_from_b\":[{\"line\":1,\"q\":2,\"p\":1,\"mods\":null}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Conflict\",\"reason\":\"set_by_key requires array values (b is not an array)\"}",
+      "isErr": false,
+      "name": "set-by-key-union-nested-array-null-in-b-conflict",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\",\"nested\":{\"mods\":{\"identity\":[\"m\"],\"a_anchor\":\"a_m\",\"b_anchor\":\"b_m\"}}}"
+    },
+    {
+      "change": "{\"path\":\"lines\",\"old_value\":[],\"new_from_a\":[{\"line\":1,\"a_ref\":\"A1\"}],\"new_from_b\":[{\"line\":1,\"a_ref\":\"A1\",\"b_ref\":\"B1\"}],\"source\":\"both\"}",
+      "ctx": "{\"system_a\":\"x\",\"system_b\":\"y\"}",
+      "expected": "{\"kind\":\"Resolved\",\"value\":[{\"a_ref\":\"A1\",\"b_ref\":\"B1\",\"line\":1}]}",
+      "isErr": false,
+      "name": "set-by-key-both-added-with-one-anchor-is-one-row",
+      "policyRef": "{\"kind\":\"set_by_key\",\"identity\":[\"line\"],\"a_anchor\":\"a_ref\",\"b_anchor\":\"b_ref\",\"on_both_changed\":\"Union\"}"
     },
     {
       "change": "{bad",

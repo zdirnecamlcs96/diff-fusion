@@ -113,7 +113,7 @@ const fixtureUrl = new URL("../../../../spec/vectors/kernel-vectors.json", impor
 const vectors = JSON.parse(readFileSync(fileURLToPath(fixtureUrl), "utf8")) as KernelVectors;
 
 const EXPECTED_THREE_WAY_DIFF = 17;
-const EXPECTED_MERGE_FIELD = 33;
+const EXPECTED_MERGE_FIELD = 41;
 const EXPECTED_MERGE_BATCH = 5;
 const EXPECTED_FUSE = 7;
 const EXPECTED_COMPARE_JSON = 11;

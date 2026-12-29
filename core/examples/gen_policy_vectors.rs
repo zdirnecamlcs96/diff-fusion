@@ -57,7 +57,7 @@ fn main() {
     let set_by_key =
         r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku"}}}"#;
     let union_a = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"Union"}}}"#;
-    let union_b = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"Union","prefer_a_on_field_conflict":false}}}"#;
+    let union_b = r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"sku","b_anchor":"sku","on_both_changed":"Union","field_owner":"B"}}}"#;
     let anchored =
         r#"{"fields":{"items":{"kind":"set_by_key","identity":["sku"],"a_anchor":"aid","b_anchor":"bid"}}}"#;
 
@@ -92,7 +92,7 @@ fn main() {
             set_by_key,
         ),
         entry(
-            "set-by-key-union-keeps-both-edits-prefer-a",
+            "set-by-key-union-keeps-both-edits-owner-a",
             r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
             r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
             r#"{"items":[{"sku":"x","price":2,"qty":1}]}"#,
@@ -101,7 +101,7 @@ fn main() {
             union_a,
         ),
         entry(
-            "set-by-key-union-keeps-both-edits-prefer-b",
+            "set-by-key-union-keeps-both-edits-owner-b",
             r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
             r#"{"items":[{"sku":"x","price":1,"qty":1}]}"#,
             r#"{"items":[{"sku":"x","price":2,"qty":1}]}"#,
