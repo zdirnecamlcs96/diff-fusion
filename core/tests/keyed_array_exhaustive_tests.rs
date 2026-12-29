@@ -165,17 +165,48 @@ fn a_change_on_one_side_is_taken_whole() {
     }
 }
 
+/// Whether a side added `row`: its ref is not an agreed one, and no agreed row
+/// is on its line unless the side holds that row elsewhere, by its ref.
+fn is_added(row: &Value, agreed: &Rows, side: &Rows, own_ref: &str) -> bool {
+    let known = |r: &Value| r.get(own_ref).is_some() && agreed.iter().filter(|e| e.get(own_ref) == r.get(own_ref)).count() == 1;
+    let on_line = agreed.iter().find(|e| e["line"] == row["line"]);
+    !known(row) && on_line.is_none_or(|e| known(e) && side.iter().any(|r| r.get(own_ref) == e.get(own_ref)))
+}
+
 /// `on_both_changed` decides only rows that both sides changed: where
-/// `Escalate` finds none, every other strategy gives the same rows.
+/// `Escalate` finds none, every other strategy gives the same rows. A row that
+/// the owner added always stays, and `Union` keeps those of both sides.
 #[test]
 fn strategies_differ_only_where_escalate_conflicts() {
+    // B's anchor is its own ref, or the line when B has no row IDs.
+    for b_ref in ["b_ref", "line"] {
+        strategies_agree_with_escalate(b_ref);
+    }
+}
+
+fn strategies_agree_with_escalate(b_ref: &str) {
+    let three_way = |on_both_changed, agreed: &Rows, a: &Rows, b: &Rows| {
+        let mut policy = policy(on_both_changed);
+        policy.b_anchor = b_ref.into();
+        merge(&policy, agreed, [agreed, agreed], [a, b], &ctx())
+    };
     for_every_case(2, |agreed, a, b| {
         let escalate = three_way(OnBothChanged::Escalate, agreed, a, b);
-        for strategy in [OnBothChanged::PreferA, OnBothChanged::PreferB, OnBothChanged::Union] {
+        for strategy in [OnBothChanged::OwnedByA, OnBothChanged::OwnedByB, OnBothChanged::Union] {
             let out = three_way(strategy, agreed, a, b);
             if escalate.is_some() {
                 assert_eq!(out, escalate, "{strategy:?}\nagreed {agreed:?}\na {a:?}\nb {b:?}");
             } else if let Some(out) = out {
+                let owners = match strategy {
+                    OnBothChanged::OwnedByA => vec![(a, "a_ref")],
+                    OnBothChanged::OwnedByB => vec![(b, b_ref)],
+                    _ => vec![(a, "a_ref"), (b, b_ref)],
+                };
+                for (side, own_ref) in owners {
+                    for row in side.iter().filter(|r| is_added(r, agreed, side, own_ref)) {
+                        assert!(out.contains(row), "{strategy:?} lost {row}\nagreed {agreed:?}\na {a:?}\nb {b:?}\nout {out:?}");
+                    }
+                }
                 assert!(distinct(&out, "line"), "{strategy:?}\nagreed {agreed:?}\na {a:?}\nb {b:?}\nout {out:?}");
             }
         }

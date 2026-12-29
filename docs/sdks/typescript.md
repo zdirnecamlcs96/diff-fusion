@@ -14,7 +14,7 @@ The full library — same layers as Rust (`domain / application / ports / adapte
 Not published to npm — install the package attached to the GitHub release:
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.1/diff-fusion-ts-0.3.1.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.4.0/diff-fusion-ts-0.4.0.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only. Your `tsconfig.json` needs `"module": "NodeNext"` (or a bundler equivalent) — the package ships ESM with `.js` import specifiers.
@@ -45,7 +45,7 @@ The `exports` field of `package.json` declares two entry points, `"."` and `"./d
 
 ## `set_by_key` policy declarations
 
-A `set_by_key` declaration carries the full configuration, including `on_both_changed` (`Escalate` by default, `PreferA`, `PreferB`, `Union`).
+A `set_by_key` declaration carries the full configuration, including `on_both_changed` (`Escalate` by default, `OwnedByA`, `OwnedByB`, `Union`). With `OwnedByA` or `OwnedByB`, the owner's row wins when both sides changed or added it. Two options apply to `Union` only: `field_owner` (`A` by default, or `B`) wins a field that both changed, and `on_both_added` (`Escalate` by default, `Merge`) says whether two added rows with one identity are one row. Use `Merge` only when the identity is a business key such as `sku`.
 
 With `Union`, a row that both sides changed is merged field by field. A row without an identity, or two rows with one identity, are a conflict. On a first sync side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them. The rows of both sides are kept (with the default `on_added_in_a` / `on_added_in_b` of `Include`).
 

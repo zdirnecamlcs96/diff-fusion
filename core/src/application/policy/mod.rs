@@ -41,7 +41,7 @@ pub use escape_hatch::LastWriteWins;
 pub use invariants::{Invariant, InvariantOutcome, InvariantSet};
 pub use owned_by::OwnedBy;
 pub use state_machine::{StateMachine, StateTransition};
-pub use structural::{OnAdded, OnBothChanged, OnRemoved, SetByKey};
+pub use structural::{FieldOwner, OnAdded, OnBothAdded, OnBothChanged, OnRemoved, SetByKey};
 
 use crate::domain::diff::{Changelog, FieldChange};
 use crate::domain::json_path::separators;

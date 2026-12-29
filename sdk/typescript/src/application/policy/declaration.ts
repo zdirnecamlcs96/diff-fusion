@@ -50,8 +50,12 @@ export { transitionRefSchema, type TransitionRef };
  */
 export { mergePolicyRefSchema, type MergePolicyRef };
 
-/** Instantiate the runtime {@link MergePolicy} for a declaration. */
-export function build(ref: MergePolicyRef): MergePolicy {
+/**
+ * Instantiate the runtime {@link MergePolicy} for a declaration. Throws on an
+ * unknown key or value, also when stored JSON was cast to the type.
+ */
+export function build(declaration: MergePolicyRef): MergePolicy {
+  const ref = mergePolicyRefSchema.parse(declaration);
   switch (ref.kind) {
     case "owned_by":
       return new OwnedBy(ref.system);
@@ -82,7 +86,8 @@ function buildSetByKey(ref: SetByKeyRef): SetByKey {
   policy.onRemovedInA = ref.on_removed_in_a;
   policy.onRemovedInB = ref.on_removed_in_b;
   policy.onBothChanged = ref.on_both_changed;
-  policy.preferAOnFieldConflict = ref.prefer_a_on_field_conflict;
+  policy.onBothAdded = ref.on_both_added;
+  policy.fieldOwner = ref.field_owner;
   for (const [field, nestedRef] of Object.entries(ref.nested)) {
     policy.nested.set(field, buildSetByKey(nestedRef));
   }

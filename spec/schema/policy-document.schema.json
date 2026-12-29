@@ -26,6 +26,14 @@
     }
   },
   "definitions": {
+    "FieldOwner": {
+      "description": "The side that owns a field of a combined row.",
+      "type": "string",
+      "enum": [
+        "A",
+        "B"
+      ]
+    },
     "MergePolicyRef": {
       "description": "Serializable declaration of a per-field merge policy.",
       "oneOf": [
@@ -47,7 +55,8 @@
               "description": "The owning system's label.",
               "type": "string"
             }
-          }
+          },
+          "additionalProperties": false
         },
         {
           "description": "Numeric counters — both sides' deltas accumulate.",
@@ -62,7 +71,8 @@
                 "additive"
               ]
             }
-          }
+          },
+          "additionalProperties": false
         },
         {
           "description": "Array fields — concatenate both sides' additions.",
@@ -77,7 +87,8 @@
                 "append"
               ]
             }
-          }
+          },
+          "additionalProperties": false
         },
         {
           "description": "Enum fields — only listed `(from, to)` transitions are allowed.",
@@ -100,7 +111,8 @@
                 "$ref": "#/definitions/TransitionRef"
               }
             }
-          }
+          },
+          "additionalProperties": false
         },
         {
           "description": "Escape hatch — requires a written reason and per-cycle timestamps. Never a schema's default strategy; see [`crate::application::policy::escape_hatch`] for rationale.",
@@ -134,7 +146,8 @@
               "format": "uint64",
               "minimum": 0.0
             }
-          }
+          },
+          "additionalProperties": false
         },
         {
           "description": "Keyed-set structural merge for arrays of objects — the full per-side add/remove/union configuration from [`crate::application::policy::structural::SetByKey`]. Only `identity`/`a_anchor`/`b_anchor` are required; the rest default to [`SetByKey::new`]'s defaults.",
@@ -153,6 +166,18 @@
             "b_anchor": {
               "description": "Same as `a_anchor` but for the B side.",
               "type": "string"
+            },
+            "field_owner": {
+              "description": "The side that wins a field both changed, with `Union`.",
+              "default": "A",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/FieldOwner"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "identity": {
               "description": "Business fields forming the cross-system identity.",
@@ -197,6 +222,17 @@
                 }
               ]
             },
+            "on_both_added": {
+              "default": "Escalate",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/OnBothAdded"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "on_both_changed": {
               "default": "Escalate",
               "anyOf": [
@@ -229,12 +265,9 @@
                   "type": "null"
                 }
               ]
-            },
-            "prefer_a_on_field_conflict": {
-              "default": true,
-              "type": "boolean"
             }
-          }
+          },
+          "additionalProperties": false
         }
       ]
     },
@@ -245,18 +278,48 @@
         "Exclude"
       ]
     },
+    "OnBothAdded": {
+      "description": "Whether `Union` may combine two different rows that both sides added with one identity. Only the meaning of the identity tells: with a business key (`sku`) they are one row, with a position (`line`) they are two. Rows that share an anchor value, or that differ only in their anchors, are one row in any case. Not used when a side owns the row.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Escalate"
+          ]
+        },
+        {
+          "description": "They are one row: combine them.",
+          "type": "string",
+          "enum": [
+            "Merge"
+          ]
+        }
+      ]
+    },
     "OnBothChanged": {
       "oneOf": [
         {
           "type": "string",
           "enum": [
-            "Escalate",
-            "PreferA",
-            "PreferB"
+            "Escalate"
           ]
         },
         {
-          "description": "Merge the two elements' fields against the agreed row's. A-side wins a field both changed unless `prefer_a_on_field_conflict` is false.",
+          "description": "A owns the row: A's row wins, whole.",
+          "type": "string",
+          "enum": [
+            "OwnedByA"
+          ]
+        },
+        {
+          "description": "B owns the row: B's row wins, whole.",
+          "type": "string",
+          "enum": [
+            "OwnedByB"
+          ]
+        },
+        {
+          "description": "Combine the two elements' fields against the agreed row's. The `field_owner` wins a field that both changed.",
           "type": "string",
           "enum": [
             "Union"
@@ -298,6 +361,18 @@
           "description": "Same as `a_anchor` but for the B side.",
           "type": "string"
         },
+        "field_owner": {
+          "description": "The side that wins a field both changed, with `Union`.",
+          "default": "A",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FieldOwner"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "identity": {
           "description": "Business fields forming the cross-system identity.",
           "type": "array",
@@ -329,6 +404,17 @@
           "anyOf": [
             {
               "$ref": "#/definitions/OnAdded"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on_both_added": {
+          "default": "Escalate",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OnBothAdded"
             },
             {
               "type": "null"
@@ -367,12 +453,9 @@
               "type": "null"
             }
           ]
-        },
-        "prefer_a_on_field_conflict": {
-          "default": true,
-          "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "TransitionRef": {
       "description": "Flat serde shape for a single `(from, to)` allowed transition.",

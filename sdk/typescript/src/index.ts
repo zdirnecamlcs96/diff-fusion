@@ -44,7 +44,9 @@ export {
 export { OwnedBy } from "./application/policy/ownedBy.js";
 export { StateMachine, StateTransition } from "./application/policy/stateMachine.js";
 export {
+  type FieldOwner,
   type OnAdded,
+  type OnBothAdded,
   type OnBothChanged,
   type OnRemoved,
   SetByKey,

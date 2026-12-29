@@ -18,9 +18,13 @@
 (*   SameLine = "Conflict"     a result with two rows on one line is a     *)
 (*                             conflict                                    *)
 (*   SameLine = "Keep"         it is accepted                              *)
+(*   BothAdded = "Conflict"    a different row that each side added on one *)
+(*                             line is a conflict                          *)
+(*   BothAdded = "KeepA"       A's row stays: right when A owns the rows,  *)
+(*                             wrong when the rows of both sides must stay *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
-CONSTANTS KeyTaken, OneRef, SharedRef, SameLine, NoRef, NoRow
+CONSTANTS KeyTaken, OneRef, SharedRef, SameLine, BothAdded, NoRef, NoRow
 Lines == 1..2
 Refs == {"r", "s", NoRef}
 Rows == [line : Lines, ref : Refs, value : {1, 2}]
@@ -69,7 +73,8 @@ UniqueRefs(S) == \A r, q \in S : r.ref /= NoRef /\ r.ref = q.ref => r = q
 
 Conflict ==
     \/ OneRef = "Conflict" /\ (OneRefTwice(a) \/ OneRefTwice(b))
-    \/ \E k \in Keys : BothChanged(k)
+    \/ \E k \in Keys :
+        BothChanged(k) /\ (BothAdded = "Conflict" \/ AgreedAt(k) /= NoRow)
     \/ SameLine = "Conflict" /\ ~UniqueLines(Result)
 
 \* Rows both sides still hold, and rows a side added or changed. No row is

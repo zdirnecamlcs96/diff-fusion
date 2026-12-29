@@ -12,7 +12,7 @@ Kernel delivery only: a `wasm32-wasip1` build of the Rust kernel, run by [wazero
 ## Install
 
 ```bash
-go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.1
+go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.4.0
 ```
 
 ```go
@@ -52,14 +52,21 @@ A key of `fields` in the policy document may be a wildcard entry: `supplier.*` a
 
 ## `set_by_key` policy config
 
-The `set_by_key` policy declaration in the policy document carries the full configuration of the policy. `identity`, `a_anchor` and `b_anchor` are required. `on_added_in_a`, `on_added_in_b`, `on_removed_in_a`, `on_removed_in_b`, `on_both_changed`, `prefer_a_on_field_conflict` and `nested` are optional.
+The `set_by_key` policy declaration in the policy document carries the full configuration of the policy. `identity`, `a_anchor` and `b_anchor` are required. `on_added_in_a`, `on_added_in_b`, `on_removed_in_a`, `on_removed_in_b`, `on_both_changed`, `on_both_added`, `field_owner` and `nested` are optional.
 
 `on_both_changed` takes one of these values:
 
 - `Escalate` (default): report a conflict.
-- `PreferA`: keep A's row.
-- `PreferB`: keep B's row.
-- `Union`: merge the two rows field by field, see [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
+- `OwnedByA`: A owns the row, A's row wins.
+- `OwnedByB`: B owns the row, B's row wins.
+- `Union`: combine the two rows field by field. `field_owner` (`A` by default, or `B`) wins a field that both changed, see [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
+
+`on_both_added` applies to `Union`, when both sides added a row with the same identity and different content:
+
+- `Escalate` (default): report a conflict.
+- `Merge`: they are one row, combine them. Use it only when the identity is a business key such as `sku`, not a line number.
+
+An unknown key in a `set_by_key` declaration is an error.
 
 A row without a value for every `identity` field, or two rows with one identity, are a conflict.
 

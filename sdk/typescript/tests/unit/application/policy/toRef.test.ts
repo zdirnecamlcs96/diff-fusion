@@ -116,7 +116,8 @@ describe("built-in policy toRef + kernel merge", () => {
         on_removed_in_a: "EscalateIfChanged",
         on_removed_in_b: "EscalateIfChanged",
         on_both_changed: "Escalate",
-        prefer_a_on_field_conflict: true,
+        on_both_added: "Escalate",
+        field_owner: "A",
         nested: {},
       });
     });
