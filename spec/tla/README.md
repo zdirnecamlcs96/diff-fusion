@@ -2,7 +2,7 @@
 
 These models check the sync cycle, the batch
 lease, the batch retry list, state transitions, the ownership of a
-replaced object and the merge of one keyed-array element before the code
+replaced object, and the row matching and element merge of a keyed array before the code
 changes, so a race or a wrong merge shows
 up as a TLC trace, not as corrupted data.
 
@@ -31,6 +31,7 @@ each) run weekly and on manual dispatch.
 | `Ownership.tla` | One object with two fields, owned by A: a wildcard policy entry, and a diff that folds changes inside a replaced object |
 | `ElementMerge.tla` | One row of a keyed array that both sides changed in different ways, merged field by field with `Union` |
 | `FirstCycle.tla` | A keyed array from the first cycle on: a first cycle keeps every row, a later one reads a missing row as removed |
+| `RowMatch.tla` | Matching the rows of a keyed array to the agreed rows by anchor, then by identity, when rows are inserted, renumbered or split |
 
 `SyncCycle.tla` knobs: `Capability` (`Strong` = a push checks the expected
 version, `None` = it does not), `EchoMode` (how the cycle decides a pending
@@ -67,6 +68,11 @@ Times are from TLC in the `eclipse-temurin:17-jre` container (6 CPUs).
 | `ElementMerge_AbsentRemoves` | `UntouchedStays` violated (a field a side does not hold read as removed) | violated | — | < 1 s |
 | `FirstCycle` | `RemovalStands` holds (2 rows, a first cycle always stores the state) | holds | 37 | < 1 s |
 | `FirstCycle_OnChange` | `RemovalStands` violated (a first cycle of equal sides stores nothing) | violated | — | < 1 s |
+| `RowMatch` | `RowsKept`, `OneRowPerLine`, `OneSideMerges` hold (every agreed array and pair of sides with 2 lines, 2 refs, 2 values) | holds | 117,649 | 11 s (host JVM, 2 workers) |
+| `RowMatch_KeyTaken` | `RowsKept` violated (a new row and a moved row share one key) | violated | — | seconds |
+| `RowMatch_OneRef` | `RowsKept` violated (two rows with the ref of one agreed row share one key) | violated | — | seconds |
+| `RowMatch_SharedRef` | `OneSideMerges` violated (a ref that agreed rows share matches the last of them) | violated | — | seconds |
+| `RowMatch_SameLine` | `OneRowPerLine` violated (a moved row lands on the line of an added row) | violated | — | seconds |
 
 The full bounds (2 runners × 3 edits × 2 failures) are not one config.
 That configuration passed 13M states with no violation but did
@@ -116,3 +122,10 @@ not finish in 9 minutes, so it is split into `SyncCycle` (concurrency) and
     (`ElementMerge_Layered`). In a row that both sides changed, a field
     that a side does not hold is not a removal
     (`ElementMerge_AbsentRemoves`).
+11. **Two rows never share a key.** The anchor decides first: a row on the
+    line of a row that moved away is new (`RowMatch_KeyTaken`), and two rows
+    with the anchor of one agreed row are a conflict (`RowMatch_OneRef`). An
+    anchor that agreed rows share identifies none of them
+    (`RowMatch_SharedRef`), and a result with two rows of one identity is a
+    conflict (`RowMatch_SameLine`). `core/tests/keyed_array_exhaustive_tests.rs`
+    checks the same rule against the Rust code.

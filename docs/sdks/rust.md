@@ -15,7 +15,7 @@ Not published to crates.io — depend on the release's git tag:
 
 ```toml
 [dependencies]
-diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.1" }
 serde_json = "1.0"
 ```
 

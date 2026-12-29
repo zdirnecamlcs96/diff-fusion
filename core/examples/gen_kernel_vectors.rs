@@ -390,6 +390,36 @@ fn main() {
             r#"{"kind":"set_by_key","identity":["sku"],"a_anchor":"id","b_anchor":"id"}"#,
             r#"{"system_a":"x","system_b":"y"}"#,
         ),
+        // B inserted a row on top, so every line number moved down by one.
+        // The new row holds line 1, the key of the row anchored by R1: it is
+        // an addition, not a second match for that row.
+        merge_field_entry(
+            "set-by-key-row-inserted-above-anchored-rows-is-kept",
+            r#"{"path":"lines","old_value":[{"line":1,"b_ref":"R1","name":"nasi lemak"},{"line":2,"b_ref":"R2","name":"teh tarik"}],"new_from_b":[{"line":1,"b_ref":"R3","name":"roti canai"},{"line":2,"b_ref":"R1","name":"nasi lemak"},{"line":3,"b_ref":"R2","name":"teh tarik"}],"source":"b"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // Two rows of B hold the anchor of one agreed row: a conflict.
+        merge_field_entry(
+            "set-by-key-two-rows-with-one-anchor-conflict",
+            r#"{"path":"lines","old_value":[{"line":1,"b_ref":"R1"}],"new_from_b":[{"line":1,"b_ref":"R1"},{"line":2,"b_ref":"R1"}],"source":"b"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // B moved a row onto the line of a row A added: a conflict.
+        merge_field_entry(
+            "set-by-key-row-moved-onto-an-added-row-conflict",
+            r#"{"path":"lines","old_value":[{"line":1,"b_ref":"R1"}],"new_from_a":[{"line":1,"b_ref":"R1"},{"line":2,"name":"milo"}],"new_from_b":[{"line":2,"b_ref":"R1"}],"source":"both"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
+        // An anchor value that agreed rows share matches none of them.
+        merge_field_entry(
+            "set-by-key-shared-agreed-anchor-matches-by-identity",
+            r#"{"path":"lines","old_value":[{"line":1,"b_ref":""},{"line":2,"b_ref":""}],"new_from_b":[{"line":1,"b_ref":""},{"line":2,"b_ref":"","q":1}],"source":"b"}"#,
+            r#"{"kind":"set_by_key","identity":["line"],"a_anchor":"a_ref","b_anchor":"b_ref"}"#,
+            r#"{"system_a":"x","system_b":"y"}"#,
+        ),
 
         // ─── SetByKey: widened wire knobs ───────────────────────────────────
         // Both changed, Union: shallow-merge the two elements' fields.

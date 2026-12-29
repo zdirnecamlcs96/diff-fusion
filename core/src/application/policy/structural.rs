@@ -472,6 +472,14 @@ impl SetByKey {
             }
         }
 
+        // A row that one side renumbered can take the identity of another row.
+        let mut seen = HashSet::new();
+        for row in &out {
+            if let Some(key) = seen.replace(composite_key(row, &self.identity)?) {
+                return Err(duplicate_key(&key));
+            }
+        }
+
         // Preserve ancestor's order where possible.
         let identity = self.identity.clone();
         let anc_snapshot = anc.to_vec();
@@ -596,13 +604,16 @@ fn index_by(arr: &[Value], identity: &[String]) -> Result<HashMap<String, usize>
 
 /// Map an ancestor's anchor field value → ancestor's composite-identity
 /// key. Empty when no ancestor element has the anchor populated (e.g.
-/// pre-anchor rows still in ancestor storage).
+/// pre-anchor rows still in ancestor storage). An anchor value that several
+/// rows share (e.g. `""` on rows without an ID yet) identifies none of them
+/// and is left out.
 fn build_anchor_index(
     anc: &[Value],
     anchor: &str,
     identity: &[String],
 ) -> HashMap<String, String> {
     let mut map = HashMap::new();
+    let mut shared = HashSet::new();
     for elem in anc {
         let Some(anchor_val) = elem.get(anchor).and_then(anchor_to_string) else {
             continue;
@@ -610,15 +621,21 @@ fn build_anchor_index(
         let Ok(key) = composite_key(elem, identity) else {
             continue;
         };
-        map.insert(anchor_val, key);
+        if map.insert(anchor_val.clone(), key).is_some() {
+            shared.insert(anchor_val);
+        }
     }
+    map.retain(|anchor_val, _| !shared.contains(anchor_val));
     map
 }
 
 /// Index `side` rows by composite identity, but first try to rehome each
 /// row to an ancestor key via the anchor field. Rows without an anchor
 /// value fall through to composite identity — that's the normal case for
-/// rows a side just created that haven't roundtripped yet.
+/// rows a side just created that haven't roundtripped yet. When an anchored
+/// row already holds that identity's key, the row is new: it gets a key of
+/// its own, the same on both sides. Two rows anchored to one ancestor row
+/// are a conflict.
 fn index_with_anchor(
     side: &[Value],
     identity: &[String],
@@ -626,17 +643,27 @@ fn index_with_anchor(
     anc_anchor_map: &HashMap<String, String>,
 ) -> Result<HashMap<String, usize>, MergeOutcome> {
     let mut out = HashMap::new();
+    let mut unanchored = Vec::new();
     for (i, elem) in side.iter().enumerate() {
         let anchored = elem
             .get(anchor)
             .and_then(anchor_to_string)
             .and_then(|anchor_val| anc_anchor_map.get(&anchor_val));
-        let key = match anchored {
-            Some(key) => key.clone(),
-            None => composite_key(elem, identity)?,
-        };
-        out.insert(key, i);
+        match anchored {
+            Some(key) => {
+                if out.insert(key.clone(), i).is_some() {
+                    return Err(duplicate_key(key));
+                }
+            }
+            None => unanchored.push((composite_key(elem, identity)?, i)),
+        }
     }
+    for (key, _) in &mut unanchored {
+        if out.contains_key(key) {
+            key.push_str("\u{1f}new");
+        }
+    }
+    out.extend(unanchored);
     Ok(out)
 }
 

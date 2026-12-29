@@ -101,7 +101,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.1" }
 serde_json = "1.0"
 ```
 

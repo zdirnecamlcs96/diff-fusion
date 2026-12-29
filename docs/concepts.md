@@ -177,7 +177,14 @@ side's anchor field, else by its identity fields.
   field with a value other than `null`. Otherwise the change is a
   conflict.
 - **Identities are unique.** Two rows with the same identity in one of
-  those arrays are a conflict.
+  those arrays are a conflict. So are two rows with one identity in the
+  merged array, for example when B moves a row to line 3 and A adds a line 3.
+- **The anchor decides first.** A row whose identity belongs to an agreed row
+  that another row already matched by its anchor is a new row. So a row
+  inserted on top, which renumbers the rows below it, is kept. Two rows of a
+  side with the anchor of one agreed row are a conflict. An anchor value that
+  several agreed rows share, such as `""`, matches none of them; those rows
+  match by identity.
 - **A field inside a row has no owner of its own.** The diff reports a
   keyed array as one change at the array's path, so only the entry for
   that path is looked up. An entry for a path inside a row is never used.

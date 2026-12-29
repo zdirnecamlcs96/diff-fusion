@@ -16,14 +16,14 @@ attached to its GitHub release.
 
 ```toml
 [dependencies]
-diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.1" }
 serde_json = "1.0"
 ```
 
 ### TypeScript
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.1/diff-fusion-ts-0.3.1.tgz
 ```
 
 Requires Node ≥ 20, ESM-only, `"module": "NodeNext"` (or bundler
@@ -32,7 +32,7 @@ equivalent) in `tsconfig.json`.
 ### Go
 
 ```bash
-go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0
+go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.1
 ```
 
 This pulls the kernel package only — see
