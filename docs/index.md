@@ -40,7 +40,7 @@ System B ─▶ Canonical ─┘          │
                                   ▼
                               Resolve per-field policies
                                   │
-                                  ├── clean: push stale side(s), commit ancestor LAST
+                                  ├── clean: commit the decision, then push stale side(s)
                                   └── conflicts: route to escalation queue
 ```
 
@@ -102,6 +102,11 @@ records — here, both `product_id` (`SF-001` vs `SH-001`) and `price`
 - `SyncEngine` facade — one builder, no `Arc<dyn …>` ceremony; full layered module tree (`domain / application / ports / adapters / drivers`)
 - The detection-only facade (`DiffFusion`) stays available as a Tier-0 entry point
 - Passive `Observer` hook (`ports::observer`) for streaming pipeline events to any capture endpoint
+- Wildcard policy entries: `supplier.*` applies to `supplier` and every path inside it
+- First sync of an entity keeps the rows of both sides in a keyed (`set_by_key`) array
+- Keyed-array rows are checked: a missing or duplicate identity is a conflict; `Union` merges a row field by field
+- A patch does not write `null` for a field the side does not hold
+- Batch runs (`BatchOrchestrator`): a record blocked by a conflict is retried on every changed-since run until the conflict is gone
 
 ## Three deliveries, one kernel
 

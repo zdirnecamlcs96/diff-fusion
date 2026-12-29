@@ -28,27 +28,10 @@ Thank you for your interest in contributing to diff-fusion! This document outlin
 
 ### Clean Architecture
 
-We follow Clean Architecture principles with clear separation of concerns:
+We follow Clean Architecture principles with clear separation of concerns.
 
-```
-┌─────────────────────────────────────────┐
-│           CLI Layer (main.rs)            │  ← Entry points
-├─────────────────────────────────────────┤
-│         API Layer (lib.rs)               │  ← Public API
-├─────────────────────────────────────────┤
-│   Core Logic (transform.rs, compare.rs) │  ← Business logic
-├─────────────────────────────────────────┤
-│      Data Structures (serde_json)        │  ← Data layer
-└─────────────────────────────────────────┘
-```
-
-**Layer Rules**:
-
-- **Inner layers** don't know about outer layers
-- **Dependencies point inward** (Dependency Inversion Principle)
-- **Core logic** has no external dependencies beyond serde_json
-- **API layer** exposes stable interfaces
-- **CLI layer** handles user interaction only
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the layer stack. Inner layers don't
+know about outer layers, and dependencies point inward.
 
 ### SOLID Principles
 
@@ -117,7 +100,7 @@ Subtypes must be substitutable:
 
 Clients shouldn't depend on unused interfaces:
 
-- **Minimal public API**: Only `transform_to_cif()` and `compare_json()`
+- **Small public surface**: most callers need only `SyncEngine` or `DiffFusion`
 - **No fat traits**: Functions over traits when possible
 - **Clear separation**: String API vs Value API
 
@@ -192,11 +175,13 @@ Depend on abstractions, not concretions:
 
 ```
 src/
-├── lib.rs          // Public API, re-exports, types
+├── lib.rs          // Public API, re-exports
 ├── main.rs         // CLI entry point
-├── cli.rs          // CLI argument parsing
-├── transform.rs    // Transformation logic
-└── compare.rs      // Comparison logic
+├── domain/         // Pure computation
+├── application/    // Orchestrators, policies, transformation
+├── ports/          // Traits at the boundary
+├── adapters/       // Port implementations
+└── drivers/        // Facades, CLI parsing, WASM drivers
 ```
 
 **Rules**:
@@ -325,7 +310,8 @@ pub fn compare_json(...) {
    test is dead code; either fix it or delete it. `rust,ignore` doctests
    count too — make them runnable (use `# ` to hide setup lines) or drop
    the fence.
-2. **Check formatting**: `cargo fmt`
+2. **Format only the code you change**: the tree is not rustfmt-clean and CI
+   does not check formatting, so do not run `cargo fmt` on the whole crate.
 3. **Run linter**: `cargo clippy --all-targets` — must be **0 warnings**.
    If a warning is a false positive, silence it locally with
    `#[allow(clippy::lint_name)]` and a one-line WHY comment.
@@ -349,7 +335,7 @@ test: add edge cases for type conversion
 1. **Focus on one thing**: One feature/fix per PR
 2. **Write tests**: All new code must be tested
 3. **Update docs**: Keep README and doc comments current
-4. **Follow style**: Run `cargo fmt` and `cargo clippy`
+4. **Follow style**: format the code you change and run `cargo clippy`
 5. **Link issues**: Reference related issue numbers
 
 ## 🎓 Learning Resources
@@ -376,7 +362,6 @@ test: add edge cases for type conversion
 - [ ] Does it handle errors properly?
 - [ ] Is it backwards compatible?
 - [ ] Does `cargo clippy --all-targets` pass with **0 warnings**?
-- [ ] Does `cargo fmt` pass?
 - [ ] Does `cargo test` pass with **0 failed, 0 ignored**?
 
 ## 🏷️ Releases

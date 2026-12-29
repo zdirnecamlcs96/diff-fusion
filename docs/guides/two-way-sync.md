@@ -60,7 +60,8 @@ let engine = SyncEngine::builder(erp.clone(), inv.clone())
         ])),
     )
     .seed_ancestor(ENTITY, PO_ID, starting.clone())
-    .build();
+    .build()
+    .unwrap();
 ```
 
 Why each policy fits the field it's attached to (see [Concepts]({{ site.baseurl }}/concepts) for the merge policy tier vocabulary):
@@ -91,7 +92,7 @@ This is the dry-run mode: safe to call as often as you like, useful for validati
 
 ## Sync, and read the outcome
 
-`SyncEngine::sync` runs the real cycle — merge, push to whichever side(s) are stale, then advance the ancestor last (only after pushes confirm). It returns a `CycleOutcome`:
+`SyncEngine::sync` runs the real cycle — merge, commit the decision to the sync state, then push to whichever side(s) are stale. A side's base moves only once that side is known to hold the value, so a failed push is retried without merging a change twice. It returns a `CycleOutcome`:
 
 ```rust
 let outcome = engine.sync(ENTITY, PO_ID).await.unwrap();
@@ -110,6 +111,12 @@ match &outcome {
 ```
 
 For this example, resolution is clean on all three fields, so `outcome` is `Synced { pushed_to: [...] }` — the merged document lands on whichever side(s) hadn't already converged to it, using each adapter's `expect_version` and a fresh idempotency key per push.
+
+## First sync and missing fields
+
+The example seeds an ancestor. Without one, the first cycle is a first sync: side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them. A `set_by_key` array keeps the rows that only one side holds (with the default `on_added_in_a` / `on_added_in_b` of `Include`). A first cycle that ends without a conflict stores a state, also when it changes nothing.
+
+A patch does not write `null` for a field the side does not hold. A system that does not store `null` therefore settles instead of being written on every cycle, and a cycle can end as `Synced` with an empty `pushed_to`.
 
 ## Replay is a no-op
 

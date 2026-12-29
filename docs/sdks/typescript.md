@@ -11,7 +11,7 @@ The full library — same layers as Rust (`domain / application / ports / adapte
 
 ## Install
 
-Not published to npm yet — install the package attached to the GitHub release:
+Not published to npm — install the package attached to the GitHub release:
 
 ```bash
 npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
@@ -46,3 +46,14 @@ The `exports` field of `package.json` declares two entry points, `"."` and `"./d
 ## `set_by_key` policy declarations
 
 A `set_by_key` declaration carries the full configuration, including `on_both_changed` (`Escalate` by default, `PreferA`, `PreferB`, `Union`).
+
+With `Union`, a row that both sides changed is merged field by field. A row without an identity, or two rows with one identity, are a conflict. On a first sync side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them. The rows of both sides are kept (with the default `on_added_in_a` / `on_added_in_b` of `Include`).
+
+## Behaviour to know
+
+- A policy key `supplier.*` is a wildcard entry: it applies to `supplier` and to every path inside it.
+- The orchestrators set `firstSync` on the `MergeContext` for an entity with no stored state. A caller of `resolve` that seeds the ancestor with one side's document sets it itself: `new MergeContext(systemA, systemB, true)`.
+- A patch does not write `null` for a field the side does not hold.
+- `BatchOrchestrator` reads a record blocked by a conflict again on every `ChangedSince` run until the conflict is gone.
+
+See [Merge policies]({{ site.baseurl }}/concepts#merge-policies).

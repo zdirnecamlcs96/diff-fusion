@@ -252,10 +252,6 @@ is not a default and is not free to construct — it requires a written
 scale (clock skew, batch windows) and the justification needs to be
 visible in logs and conflict reports.
 
-`suggest_policies` (`application/policy/suggest.rs`) walks a CIF schema
-and proposes a starting policy map — a heuristic, not a substitute for
-reviewing each field.
-
 ## Idempotency and optimistic concurrency
 
 From `core/src/domain/idempotency.rs`:
@@ -305,8 +301,9 @@ uses the stored cursors, or `{ kind: "Ids", ids }`.
    resolve for each record, the same as a single cycle. It commits all
    decisions with one fenced `compareAndPutMany`. (TypeScript does not
    call `decideBatch`: the benchmark measured one batch call slower
-   than per-record calls; see `bench-results/decide-batch.json`.) A record that loses its compare-and-swap is retried
-   next run.
+   than per-record calls; see
+   `bench-results/typescript/decide-batch.json`.) A record that loses its
+   compare-and-swap is retried next run.
 4. **Apply.** The run sends `upsertMany` chunks of `maxBatchSize` records,
    at most 4 chunks at a time on each side. Before each request it calls
    the `RateLimiter` (default `TokenBucketRateLimiter`, configured per
@@ -439,8 +436,8 @@ version atomically), `Weak` (read-before-write in the adapter, best
 effort) or `None` (the default). A shared field (any policy but `OwnedBy`)
 can lose a concurrent write on a side that is not `Strong`, so
 construction fails with `CapabilityError` unless the caller sets
-`allow_best_effort_shared_fields`. `OwnedBy` fields need nothing: since
-1.6, a push never names a field the target side owns.
+`allow_best_effort_shared_fields`. `OwnedBy` fields need nothing: a push
+never names a field the target side owns.
 
 **Batch port.** `BatchSystemPort` extends `SystemPort` with
 `list_changed_since` (paged, cursor-based), `fetch_many`,

@@ -29,6 +29,14 @@ means the push carries no expected version.
 
 A `Kernel` is safe to share between goroutines; calls run one at a time. Create one `Kernel` per worker for parallel work.
 
+## Policies and first sync
+
+A key of `fields` in the policy document may be a wildcard entry: `supplier.*` applies to `supplier` and to every path inside it. A `set_by_key` array reports a missing or duplicate row identity as a conflict, and with `"on_both_changed": "Union"` merges a row that both sides changed field by field.
+
+When an entity has no stored state, pass side A's document as the ancestor and set `"first_sync": true` in the `ctx` JSON. Side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them. Rows that only one side holds are kept (with the default `on_added_in_a` / `on_added_in_b` of `Include`). Without the flag, a row that only A holds reads as removed by B.
+
+The `push_a` / `push_b` of `DecideBatch` do not list a `null` write for a field that side does not hold.
+
 ## Errors
 
 A failure the kernel reports for an input it rejected is a `*kernel.Error`: `Op` is the kernel function, `Message` (also what `Error()` returns) is the kernel's message, unchanged. Retrying the same input fails the same way. Host and runtime failures (trap, memory, closed kernel) are not of this type. There are no error codes, so kinds of rejection differ only by message. A `DecideBatch` record's own `error` stays in the result JSON.

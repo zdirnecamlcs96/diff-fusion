@@ -11,7 +11,7 @@ The kernel and the full library, in one crate at `core/`. Full generated API doc
 
 ## Install
 
-Not on crates.io yet — depend on the release's git tag:
+Not published to crates.io — depend on the release's git tag:
 
 ```toml
 [dependencies]
@@ -69,9 +69,19 @@ pub fn ancestor_store(self, store: Arc<dyn AncestorStore>) -> Self
 pub fn escalation_queue(self, queue: Arc<dyn EscalationQueue>) -> Self
 pub fn seed_ancestor(self, entity_type: impl Into<String>, canonical_id: impl Into<String>, canonical: Value) -> Self
 pub fn validate_against_schema(self, schema: &Value) -> Result<Self, Vec<String>>
-pub fn build(self) -> SyncEngine<A, B>
+pub fn build(self) -> Result<SyncEngine<A, B>, CapabilityError>
 ```
 
 `one_way()` is a preset: `side_a` becomes the source of truth for any field not overridden by a subsequent `.policy(...)` call — target-side edits revert on the next cycle. `validate_against_schema` checks installed policies (e.g. `SetByKey` anchors, `nested` sub-policies) against a CIF schema before the first cycle runs, so misconfiguration fails at build time rather than at the first sync.
 
 Both facades are re-exported at the crate root, so `diff_fusion::DiffFusion` and `diff_fusion::SyncEngine` work without the full module path.
+
+## Behaviour to know
+
+- A policy key `supplier.*` is a wildcard entry: it applies to `supplier` and to every path inside it.
+- `MergeContext.first_sync` marks a first sync. The orchestrators set it for an entity with no stored state; a caller of `decide` or `resolve` that seeds the ancestor with one side's document sets it itself.
+- A `set_by_key` array reports a missing or duplicate row identity as a conflict, and `Union` merges a row field by field.
+- A patch does not write `null` for a field the side does not hold.
+- `BatchOrchestrator` reads a record blocked by a conflict again on every `ChangedSince` run until the conflict is gone.
+
+See [Concepts]({{ site.baseurl }}/concepts).

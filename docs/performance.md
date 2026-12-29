@@ -147,7 +147,8 @@ take another 34 ms. It is gone, which cut the WebAssembly time from 114 ms to
 
 Removing validation as well would only bring the call to about 110 ms, still
 slower than 93 ms. So the TypeScript batch run merges record by record. The
-Rust batch run calls `decide_batch` directly, with no JSON in between.
+Rust batch run calls `decide`, the per-record function behind `decide_batch`,
+with no JSON in between.
 
 ## Memory
 

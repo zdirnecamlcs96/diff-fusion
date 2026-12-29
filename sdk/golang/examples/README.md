@@ -9,6 +9,9 @@ Four pure jobs, one per kernel step:
 1. `TransformIn[E any](format string, entity E) (CIF, error)` — entity -> CIF (`kernel.TransformToCIF`); schema derives from `new(E)`
 2. `Detect(ancestor, a, b CIF) (Changelog, error)` — ancestor/a/b CIF -> changelog (`kernel.ThreeWayDiff`)
 3. `Resolve(in ResolveInput) (ResolveOutput, error)` — changelog + policy -> merged CIF + conflicts (`kernel.Resolve`)
+
+   With no stored ancestor, pass `a` as the ancestor and set `ResolveInput.FirstSync`, or keyed-array rows that only `a` holds are removed. `a` is then the baseline, so values that differ on `b` are read as `b`'s changes and the policies decide them.
+
 4. `TransformOut[E any](format string, cif CIF, into E) (E, error)` — CIF -> entity (`kernel.TransformFromCIF`); schema derives from `new(E)`
 
 `E` is the caller's own native struct: `json` tags are its wire shape, `cif`
