@@ -15,7 +15,7 @@ Not published to npm; install from the GitHub release (see below). Before 1.0, a
 ## Install
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.1/diff-fusion-ts-0.3.1.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only, NodeNext module resolution. Your `tsconfig.json` should use `"module": "NodeNext"` (or bundler equivalent) — the package ships ESM with `.js` import specifiers.

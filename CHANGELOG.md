@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.1
+
+Hotfix for silent row loss in keyed arrays (`set_by_key`). Upgrade if an
+identity field can change, such as a line number.
+
+### Fixed
+
+- **A row inserted above other rows is kept.** When one side inserts a row on
+  top and every line number moves down, the new row has the old identity of a
+  row that moved. Both got one key, and the new row disappeared from both
+  sides with no conflict. A row whose identity belongs to a row matched by its
+  anchor is now a new row.
+- **Two rows with the anchor of one agreed row are a conflict**
+  (`duplicate element key`), as on a first sync. Before, one of them
+  disappeared with no conflict.
+- **An anchor value that several agreed rows share matches none of them.**
+  Those rows, for example with the anchor `""`, now match by identity. Before,
+  each of them matched the last one.
+
+### Changed
+
+- **A merged array with two rows of one identity is a conflict**
+  (`duplicate element key`), as on a first sync. Before, both rows were
+  written. Example: A adds a line 3 while B moves a row to line 3.
+
+### Tests
+
+- Every small `set_by_key` case is checked for lost rows, and the TLA+ model
+  `RowMatch` checks how rows are matched.
+
 ## 0.3.0
 
 First stable release of the 0.3 line: batch sync, one owner for a whole
