@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Model-check the small configs (TLC in a container)
         env:
@@ -42,7 +42,7 @@ jobs:
 
       - name: Upload TLC output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tlc-small
           path: ${{ runner.temp }}/tlc-out/*.log
@@ -57,7 +57,7 @@ jobs:
       matrix:
         cfg: [SyncCycle_Deep, SyncCycle_NoneOwner]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Model-check ${{ matrix.cfg }} (TLC in a container)
         env:
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload TLC output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tlc-${{ matrix.cfg }}
           path: ${{ runner.temp }}/tlc-out/*.log

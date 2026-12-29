@@ -20,10 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: head
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.base_ref }}
           path: base
@@ -34,9 +34,9 @@ jobs:
           workspaces: |
             head/core
             base/core
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
       - name: Run benchmarks (PR)
         run: |
           npm --prefix head/sdk/typescript ci
@@ -57,7 +57,7 @@ jobs:
           npm --prefix base/sdk/typescript run bench:e2e
           cargo run --release --manifest-path base/core/Cargo.toml --example bench_batch
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-results
