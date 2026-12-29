@@ -14,7 +14,7 @@ The full library — same layers as Rust (`domain / application / ports / adapte
 Not published to npm yet — install the package attached to the GitHub release:
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.4/diff-fusion-ts-0.3.0-rc.4.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only. Your `tsconfig.json` needs `"module": "NodeNext"` (or a bundler equivalent) — the package ships ESM with `.js` import specifiers.

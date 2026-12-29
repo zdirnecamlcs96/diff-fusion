@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0-rc.4
+## 0.3.0
 
 ### Migration (Rust)
 

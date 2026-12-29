@@ -15,7 +15,7 @@ This package is a behaviour-equivalent port of the [Rust diff-fusion crate](../.
 ## Install
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.4/diff-fusion-ts-0.3.0-rc.4.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only, NodeNext module resolution. Your `tsconfig.json` should use `"module": "NodeNext"` (or bundler equivalent) — the package ships ESM with `.js` import specifiers.
