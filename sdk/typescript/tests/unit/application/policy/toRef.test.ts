@@ -4,10 +4,7 @@ import { Append } from "../../../../src/application/policy/append.js";
 import { LastWriteWins } from "../../../../src/application/policy/escapeHatch.js";
 import { MergeContext } from "../../../../src/application/policy/index.js";
 import { OwnedBy } from "../../../../src/application/policy/ownedBy.js";
-import {
-  StateMachine,
-  StateTransition,
-} from "../../../../src/application/policy/stateMachine.js";
+import { StateMachine, StateTransition } from "../../../../src/application/policy/stateMachine.js";
 import { SetByKey } from "../../../../src/application/policy/structural.js";
 import { threeWayDiff } from "../../../../src/domain/diff/threeWay.js";
 import type { JsonValue } from "../../../../src/domain/types.js";
@@ -101,10 +98,7 @@ describe("built-in policy toRef + kernel merge", () => {
       const a: JsonValue = { x: 2 };
       const b: JsonValue = { x: 3 };
       const log = threeWayDiff(anc, a, b);
-      const out = new LastWriteWins("no natural owner", 100, 200).merge(
-        log.changes[0]!,
-        ctx(),
-      );
+      const out = new LastWriteWins("no natural owner", 100, 200).merge(log.changes[0]!, ctx());
       expect(out).toEqual({ kind: "Resolved", value: 3 });
     });
   });

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { run, type CliIO } from "../../../src/drivers/cli.js";
+import { type CliIO, run } from "../../../src/drivers/cli.js";
 
 // ---------------------------------------------------------------------------
 // Test scaffolding: a CliIO that captures output into strings, plus helpers
@@ -58,7 +58,7 @@ const baseSchema = {
 // picocolors auto-suppresses colour when stdout isn't a TTY (vitest case), but
 // if a CI environment forces colour on, we still want assertions to work.
 function stripAnsi(s: string): string {
-  // eslint-disable-next-line no-control-regex
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC starts an ANSI code
   return s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, "");
 }
 
@@ -82,7 +82,17 @@ describe("cli diff — golden path", () => {
 
     const io = captureIO();
     const code = await run(
-      ["diff", aPath, bPath, "--schema", schemaPath, "--format-a", "format_a", "--format-b", "format_a"],
+      [
+        "diff",
+        aPath,
+        bPath,
+        "--schema",
+        schemaPath,
+        "--format-a",
+        "format_a",
+        "--format-b",
+        "format_a",
+      ],
       io,
     );
 
@@ -106,7 +116,17 @@ describe("cli diff — golden path", () => {
 
     const io = captureIO();
     const code = await run(
-      ["diff", aPath, bPath, "--schema", schemaPath, "--format-a", "format_a", "--format-b", "format_a"],
+      [
+        "diff",
+        aPath,
+        bPath,
+        "--schema",
+        schemaPath,
+        "--format-a",
+        "format_a",
+        "--format-b",
+        "format_a",
+      ],
       io,
     );
 
@@ -164,9 +184,7 @@ describe("cli diff — golden path", () => {
     const lines = plainLines(io.out);
     expect(lines).toContain("✗ Differences found:");
     // Only `product_name` differs — Alpha vs Beta after transformation.
-    expect(
-      lines.some((l) => l.trimStart().startsWith("product_name:")),
-    ).toBe(true);
+    expect(lines.some((l) => l.trimStart().startsWith("product_name:"))).toBe(true);
   });
 });
 
@@ -206,10 +224,7 @@ describe("cli diff — errors", () => {
     await writeFile(bPath, JSON.stringify({ name: "x", price: 1 }));
 
     const io = captureIO();
-    const code = await run(
-      ["diff", aPath, bPath, "--schema", schemaPath],
-      io,
-    );
+    const code = await run(["diff", aPath, bPath, "--schema", schemaPath], io);
 
     expect(code).toBe(1);
     expect(io.err.join("\n")).toMatch(/failed to parse JSON/);
@@ -226,15 +241,7 @@ describe("cli diff — errors", () => {
 
     const io = captureIO();
     const code = await run(
-      [
-        "diff",
-        aPath,
-        bPath,
-        "--schema",
-        schemaPath,
-        "--format-a",
-        "no_such_format",
-      ],
+      ["diff", aPath, bPath, "--schema", schemaPath, "--format-a", "no_such_format"],
       io,
     );
 

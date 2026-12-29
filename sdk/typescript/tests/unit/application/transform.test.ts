@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { toCif, toCifString, transformToCif } from "../../../src/application/transform.js";
 import type { JsonValue } from "../../../src/domain/types.js";
-import {
-  toCif,
-  toCifString,
-  transformToCif,
-} from "../../../src/application/transform.js";
-import {
-  basicProductSchema,
-  nestedSchema,
-  typeConversionSchema,
-} from "../../helpers.js";
+import { basicProductSchema, nestedSchema, typeConversionSchema } from "../../helpers.js";
 
 describe("test_transform_basic", () => {
   it("maps simple fields by source_path", () => {
@@ -192,22 +184,14 @@ describe("test_transform_string_invalid_json", () => {
 
 describe("transformToCif free-function alias", () => {
   it("matches Rust's backward-compat wrapper", () => {
-    const r = transformToCif(
-      { name: "Widget", price: 19.99 },
-      basicProductSchema(),
-      "format_a",
-    );
+    const r = transformToCif({ name: "Widget", price: 19.99 }, basicProductSchema(), "format_a");
     expect(r.ok).toBe(true);
   });
 });
 
 describe("edge cases not covered by Rust suite", () => {
   it("errors when 'cif_schema' is missing", () => {
-    const r = toCif(
-      {},
-      { transformations: { f: {} } } as JsonValue,
-      "f",
-    );
+    const r = toCif({}, { transformations: { f: {} } } as JsonValue, "f");
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toContain("'cif_schema' not defined");

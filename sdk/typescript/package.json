@@ -1,6 +1,6 @@
 {
   "name": "diff-fusion-ts",
-  "version": "0.1.0-alpha.0",
+  "version": "0.3.0",
   "description": "TypeScript SDK for diff-fusion: Rust WASM kernel with native TS orchestration and adapters.",
   "license": "MIT",
   "type": "module",
@@ -35,7 +35,10 @@
     "test:watch": "vitest",
     "lint": "biome check src tests",
     "format": "biome format --write src tests",
-    "gen:wire-schemas": "tsx scripts/gen-wire-schemas.ts"
+    "gen:wire-schemas": "tsx scripts/gen-wire-schemas.ts",
+    "bench:kernel": "tsx tests/bench/kernel.ts",
+    "bench:e2e": "tsx tests/bench/e2e.ts",
+    "bench:profile": "tsx tests/bench/profile.ts"
   },
   "dependencies": {
     "@noble/hashes": "^1.4.0",
@@ -43,10 +46,19 @@
     "picocolors": "^1.1.1",
     "zod": "^4.4.3"
   },
+  "peerDependencies": {
+    "ion-js": "^5.2.1"
+  },
+  "peerDependenciesMeta": {
+    "ion-js": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/node": "^20.14.0",
     "fast-check": "^3.22.0",
+    "ion-js": "^5.2.1",
     "tsx": "^4.21.0",
     "typescript": "^5.6.3",
     "vitest": "^4.1.10"

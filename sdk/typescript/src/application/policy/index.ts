@@ -6,17 +6,15 @@
  * context, they return a `MergeOutcome`. They never throw, never write,
  * never observe the clock.
  *
- * `resolve()` dispatches each `FieldChange` to the policy declared for its
+ * `resolve()` dispatches each `FieldChange` to the policy that applies to its
  * path. Unresolved paths (no policy, or policy returns `Conflict`) accumulate
  * in `Resolution.conflicts` for the escalation queue.
  */
 
+import type { Changelog, FieldChange } from "../../domain/diff/threeWay.js";
+import { prefixEnds } from "../../domain/jsonPath.js";
 import type { JsonValue } from "../../domain/types.js";
-import type {
-  Changelog,
-  FieldChange,
-} from "../../domain/diff/threeWay.js";
-import { mergeOutcomeSchema, type MergeOutcome } from "../../generated/mergeOutcome.js";
+import { type MergeOutcome, mergeOutcomeSchema } from "../../generated/mergeOutcome.js";
 
 // Re-export the canonical Changelog shape from the domain layer so individual
 // policy modules have a single import surface.
@@ -33,10 +31,13 @@ export type {
 export class MergeContext {
   readonly system_a: string;
   readonly system_b: string;
+  /** The entity has no stored state, so there are no agreed rows. */
+  readonly firstSync: boolean;
 
-  constructor(systemA: string, systemB: string) {
+  constructor(systemA: string, systemB: string, firstSync = false) {
     this.system_a = systemA;
     this.system_b = systemB;
+    this.firstSync = firstSync;
   }
 }
 
@@ -53,6 +54,12 @@ export interface MergePolicy {
 
   /** Apply this policy to a single change. */
   merge(change: FieldChange, ctx: MergeContext): MergeOutcome;
+
+  /**
+   * Whether this policy merges a first sync by its own rule. A conflict of
+   * such a policy on a first sync blocks the whole entity. Default: false.
+   */
+  firstSyncAware?(): boolean;
 
   /**
    * Validate this policy's config against the CIF schema definition for the
@@ -72,10 +79,7 @@ export interface MergePolicy {
  * Values kept as the Rust variant names (PascalCase) so JSON logs are
  * interchangeable.
  */
-export type ConflictClass =
-  | "NoPolicy"
-  | "PolicyConflict"
-  | "InvariantViolation";
+export type ConflictClass = "NoPolicy" | "PolicyConflict" | "InvariantViolation";
 
 /** A conflict that survived resolution and must go to the escalation queue. */
 export interface UnresolvedConflict {
@@ -94,10 +98,7 @@ export class Resolution {
   readonly resolved: Map<string, JsonValue>;
   readonly conflicts: UnresolvedConflict[];
 
-  constructor(
-    resolved: Map<string, JsonValue> = new Map(),
-    conflicts: UnresolvedConflict[] = [],
-  ) {
+  constructor(resolved: Map<string, JsonValue> = new Map(), conflicts: UnresolvedConflict[] = []) {
     this.resolved = resolved;
     this.conflicts = conflicts;
   }
@@ -110,16 +111,33 @@ export class Resolution {
 /**
  * Map from canonical field path to the policy that governs it.
  *
- * An optional default policy catches paths not explicitly declared — if not
- * set, unregistered paths become `Conflict` with class `NoPolicy` and
- * escalate.
+ * An entry applies to its own path: `supplier` does not cover
+ * `supplier.name`, but the wildcard entry `supplier.*` covers `supplier` and
+ * every path inside it. Lookup takes the exact entry, else the wildcard entry
+ * with the longest prefix, else the default; a path with none of these
+ * becomes a conflict with class `NoPolicy` and escalates.
  */
 export class PolicyMap {
   private readonly byPath = new Map<string, MergePolicy>();
+  private readonly byPrefix = new Map<string, MergePolicy>();
+  private prefixLengths: number[] = [];
   private default_?: MergePolicy;
 
   with(path: string, policy: MergePolicy): this {
-    this.byPath.set(path, policy);
+    const dot = path.endsWith(".*") ? path.length - 2 : path.endsWith(".\\*") ? path.length - 3 : 0;
+    if (dot <= 0 || ![...prefixEnds(path)].includes(dot)) {
+      this.byPath.set(path, policy);
+      return this;
+    }
+    const prefix = path.slice(0, dot);
+    if (path.endsWith(".*")) {
+      this.byPrefix.set(prefix, policy);
+      this.prefixLengths = [...new Set([...this.prefixLengths, prefix.length])].sort(
+        (x, y) => y - x,
+      );
+    } else {
+      this.byPath.set(`${prefix}.*`, policy);
+    }
     return this;
   }
 
@@ -129,11 +147,37 @@ export class PolicyMap {
   }
 
   /**
-   * Look up the policy for a path. Exact match first, then the default.
-   * Returns `undefined` when neither is registered.
+   * Look up the policy for a path: the exact entry, else the wildcard entry
+   * with the longest prefix, else the default. Returns `undefined` when none
+   * applies.
    */
   lookup(path: string): MergePolicy | undefined {
-    return this.byPath.get(path) ?? this.default_;
+    return this.byPath.get(path) ?? this.lookupWildcard(path) ?? this.default_;
+  }
+
+  private lookupWildcard(path: string): MergePolicy | undefined {
+    for (const length of this.prefixLengths) {
+      if (length !== path.length && path[length] !== ".") continue;
+      const found = this.byPrefix.get(path.slice(0, length));
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  /** Whether a `firstSyncAware` policy governs `path` or a path inside it. */
+  firstSyncAwareWithin(path: string): boolean {
+    return (
+      this.lookup(path)?.firstSyncAware?.() === true ||
+      this.entries().some(([at, p]) => at.startsWith(`${path}.`) && p.firstSyncAware?.() === true)
+    );
+  }
+
+  private entries(): Array<[string, MergePolicy]> {
+    const wildcards = [...this.byPrefix].map(([prefix, p]): [string, MergePolicy] => [
+      `${prefix}.*`,
+      p,
+    ]);
+    return [...this.byPath, ...wildcards];
   }
 
   /**
@@ -142,16 +186,28 @@ export class PolicyMap {
    * list of problems with each entry prefixed by its path. An empty array
    * means everything lines up.
    */
+  /**
+   * Paths whose policy can write to both sides (any policy but `owned_by`),
+   * sorted, with the policy name. The default policy is listed as `"*"`.
+   * Mirrors Rust `shared_fields`.
+   */
+  sharedFields(): Array<[path: string, policy: string]> {
+    const out: Array<[string, string]> = this.entries()
+      .filter(([, p]) => p.name() !== "owned_by")
+      .map(([path, p]): [string, string] => [path, p.name()])
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+    if (this.default_ !== undefined && this.default_.name() !== "owned_by") {
+      out.push(["*", this.default_.name()]);
+    }
+    return out;
+  }
+
   validateAgainstSchema(schema: JsonValue): string[] {
     const errors: string[] = [];
-    const cifSchema = isPlainObject(schema)
-      ? (schema["cif_schema"] ?? null)
-      : null;
-    for (const [path, policy] of this.byPath) {
+    const cifSchema = isPlainObject(schema) ? (schema.cif_schema ?? null) : null;
+    for (const [path, policy] of this.entries()) {
       const fieldSchema: JsonValue =
-        isPlainObject(cifSchema) && path in cifSchema
-          ? (cifSchema[path] as JsonValue)
-          : null;
+        isPlainObject(cifSchema) && path in cifSchema ? (cifSchema[path] as JsonValue) : null;
       if (policy.validateAgainstSchema) {
         for (const e of policy.validateAgainstSchema(fieldSchema)) {
           errors.push(`${path}: ${e}`);
@@ -171,11 +227,7 @@ export class PolicyMap {
  * the policy in all cases so overrides like `OwnedBy` (which can veto a
  * non-owner's change) work uniformly.
  */
-export function resolve(
-  changelog: Changelog,
-  policies: PolicyMap,
-  ctx: MergeContext,
-): Resolution {
+export function resolve(changelog: Changelog, policies: PolicyMap, ctx: MergeContext): Resolution {
   const resolved = new Map<string, JsonValue>();
   const conflicts: UnresolvedConflict[] = [];
 
@@ -206,9 +258,7 @@ export function resolve(
         break;
       default: {
         const _exhaustive: never = outcome;
-        throw new Error(
-          `unreachable MergeOutcome: ${JSON.stringify(_exhaustive)}`,
-        );
+        throw new Error(`unreachable MergeOutcome: ${JSON.stringify(_exhaustive)}`);
       }
     }
   }
@@ -216,13 +266,8 @@ export function resolve(
   return new Resolution(resolved, conflicts);
 }
 
-function isPlainObject(
-  value: JsonValue | null | undefined,
-): value is { [k: string]: JsonValue } {
+function isPlainObject(value: JsonValue | null | undefined): value is { [k: string]: JsonValue } {
   return (
-    value !== null &&
-    value !== undefined &&
-    typeof value === "object" &&
-    !Array.isArray(value)
+    value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value)
   );
 }

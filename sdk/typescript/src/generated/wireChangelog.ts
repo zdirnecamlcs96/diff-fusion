@@ -7,6 +7,8 @@ export const changeSourceSchema = z.enum(["a", "b", "both"]);
 export type ChangeSource = z.infer<typeof changeSourceSchema>;
 
 export const wireFieldChangeSchema = z.object({
+  base_from_a: jsonValueSchema.optional(),
+  base_from_b: jsonValueSchema.optional(),
   new_from_a: jsonValueSchema.optional(),
   new_from_b: jsonValueSchema.optional(),
   old_value: jsonValueSchema,

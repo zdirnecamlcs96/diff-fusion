@@ -1,0 +1,69 @@
+{
+  "name": "1.1-lost-response",
+  "plan": "1.1",
+  "description": "The push to B lands but B reports a timeout. The next cycle must not count B's new value as a user change.",
+  "orchestrator": "cycle",
+  "entityType": "purchase_order",
+  "policies": {
+    "fields": {
+      "qty": {
+        "kind": "additive"
+      }
+    }
+  },
+  "seed": [
+    {
+      "id": "PO-1",
+      "a": {
+        "qty": 12
+      },
+      "b": {
+        "qty": 13
+      },
+      "state": {
+        "qty": 10
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "timeoutUpserts",
+      "side": "b",
+      "ids": [
+        "PO-1"
+      ]
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Error"
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "NoOp"
+    }
+  ],
+  "final": {
+    "PO-1": {
+      "a": {
+        "qty": 15
+      },
+      "b": {
+        "qty": 15
+      },
+      "agreed": {
+        "qty": 15
+      },
+      "settled": true
+    }
+  }
+}

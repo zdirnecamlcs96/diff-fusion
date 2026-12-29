@@ -2,13 +2,27 @@ name: Test
 
 on:
   push:
+    branches: [main, dev]
   pull_request:
+  workflow_call:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that every SDK has the same version
+        run: node scripts/check-versions.mjs
+
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -19,31 +33,37 @@ jobs:
         working-directory: core
         run: cargo test
 
+      # The optional Ion store formats (their tests only).
+      - name: cargo test --features ion (Ion store tests)
+        working-directory: core
+        run: cargo test --features ion --test ion_store_tests
+
   ts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
           cache: npm
           cache-dependency-path: sdk/typescript/package-lock.json
 
-      - name: npm test
+      - name: lint and npm test
         working-directory: sdk/typescript
         run: |
           npm ci
+          npm run lint
           npm test
 
   go:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.25.0"
+          go-version: "1.27.0"
           cache-dependency-path: sdk/golang/go.sum
 
       - name: go test
@@ -58,7 +78,7 @@ jobs:
   wasm-freshness:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -78,9 +98,9 @@ jobs:
           ./scripts/build-wasm.sh
           ./scripts/build-wasm-wasip1.sh
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
           cache: npm
           cache-dependency-path: sdk/typescript/package-lock.json
       - name: npm test against rebuilt wasm
@@ -89,9 +109,9 @@ jobs:
           npm ci
           npm test
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.25.0"
+          go-version: "1.27.0"
           cache-dependency-path: sdk/golang/go.sum
       - name: go test against rebuilt wasm
         working-directory: sdk/golang

@@ -8,4 +8,4 @@
 
 pub mod three_way;
 
-pub use three_way::{ChangeSource, Changelog, FieldChange, three_way_diff};
+pub use three_way::{ChangeSource, Changelog, FieldChange, three_way_diff, three_way_diff_split};

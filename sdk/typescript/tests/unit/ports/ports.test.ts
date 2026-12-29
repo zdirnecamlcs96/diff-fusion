@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { UnresolvedConflict } from "../../../src/application/policy/index.js";
+import type { JsonValue } from "../../../src/domain/types.js";
 import {
-  AncestorEntry,
   AncestorKey,
-  AncestorStoreError,
   type AncestorStore,
+  AncestorStoreError,
+  SyncState,
 } from "../../../src/ports/ancestor.js";
 import {
   EscalationError,
@@ -11,8 +13,6 @@ import {
   type EscalationQueue,
 } from "../../../src/ports/escalation.js";
 import { ExternalRef, type SystemPort } from "../../../src/ports/system.js";
-import type { JsonValue } from "../../../src/domain/types.js";
-import type { UnresolvedConflict } from "../../../src/application/policy/index.js";
 
 // The Rust unit tests for ports are mostly struct-construction smoke checks.
 // Ports in TS are interface-only, so the real guarantee is "tsc passes", which
@@ -27,10 +27,16 @@ describe("ports/ancestor", () => {
     expect(k.canonicalId).toBe("PO-42");
   });
 
-  it("AncestorEntry holds canonical + timestamp", () => {
-    const canonical: JsonValue = { x: 1 };
-    const e = new AncestorEntry(canonical, 12345);
-    expect(e.canonical).toBe(canonical);
+  it("new SyncState is settled on agreed (pre-0.2 migration shape)", () => {
+    const agreed: JsonValue = { x: 1 };
+    const e = new SyncState(agreed, 12345);
+    expect(e.agreed).toBe(agreed);
+    expect(e.baseA).toBe(agreed);
+    expect(e.baseB).toBe(agreed);
+    expect(e.pendingA).toEqual([]);
+    expect(e.pendingB).toEqual([]);
+    expect(e.seq).toBe(0);
+    expect(e.isSettled()).toBe(true);
     expect(e.updatedAtMs).toBe(12345);
   });
 
@@ -46,36 +52,39 @@ describe("ports/ancestor", () => {
       async get() {
         return undefined;
       },
-      async put() {},
+      async compareAndPut() {},
     };
-    await expect(
-      store.get(new AncestorKey("T", "id")),
-    ).resolves.toBeUndefined();
+    await expect(store.get(new AncestorKey("T", "id"))).resolves.toBeUndefined();
   });
 });
 
 describe("ports/escalation", () => {
-  it("EscalationItem retains conflicts + metadata", () => {
-    const conflicts: UnresolvedConflict[] = [];
-    const item = new EscalationItem("Order", "ORD-1", conflicts, 42);
+  it("EscalationItem retains the conflict + metadata", () => {
+    const conflict: UnresolvedConflict = {
+      path: "qty",
+      reason: "divergent",
+      class: "PolicyConflict",
+      change: { path: "qty", oldValue: 1, newFromA: 2, newFromB: 3, source: "both" },
+    };
+    const item = new EscalationItem("Order", "ORD-1", conflict, 42);
     expect(item.entityType).toBe("Order");
     expect(item.canonicalId).toBe("ORD-1");
-    expect(item.conflicts).toBe(conflicts);
+    expect(item.conflict).toBe(conflict);
+    expect(item.key()).toEqual({ entityType: "Order", canonicalId: "ORD-1", path: "qty" });
+    expect(item.resolution).toBeUndefined();
     expect(item.createdAtMs).toBe(42);
   });
 
   it("EscalationError formats its message", () => {
     const err = new EscalationError("out of capacity");
-    expect(err.message).toBe(
-      "escalation queue backend failure: out of capacity",
-    );
+    expect(err.message).toBe("escalation queue backend failure: out of capacity");
     expect(err.name).toBe("EscalationError");
   });
 
   it("EscalationQueue interface is implementable with async methods", async () => {
     const items: EscalationItem[] = [];
     const queue: EscalationQueue = {
-      async push(i) {
+      async upsert(i) {
         items.push(i);
       },
       async len() {
@@ -84,9 +93,20 @@ describe("ports/escalation", () => {
       async isEmpty() {
         return items.length === 0;
       },
+      async openFor() {
+        return items;
+      },
+      async resolve() {},
+      async remove() {},
     };
     expect(await queue.isEmpty()).toBe(true);
-    await queue.push(new EscalationItem("T", "id", [], 0));
+    const conflict: UnresolvedConflict = {
+      path: "x",
+      reason: "r",
+      class: "NoPolicy",
+      change: { path: "x", oldValue: null, newFromA: 1, newFromB: 2, source: "both" },
+    };
+    await queue.upsert(new EscalationItem("T", "id", conflict, 0));
     expect(await queue.len()).toBe(1);
     expect(await queue.isEmpty()).toBe(false);
   });
@@ -113,7 +133,7 @@ describe("ports/system", () => {
         return undefined;
       },
       async upsert(_entityType, _canonicalId, _canonical, _expectVersion, _key) {
-        return new ExternalRef("mock", "ext-1", "v1");
+        return { extRef: new ExternalRef("mock", "ext-1", "v1") };
       },
     };
 
@@ -123,13 +143,15 @@ describe("ports/system", () => {
     const fetched = await port.fetch("T", ext);
     expect(fetched.canonical).toEqual({ hello: "world" });
 
-    const upserted = await port.upsert(
-      "T",
-      "id",
-      { x: 1 } as JsonValue,
-      undefined,
-      new Uint8Array(32),
-    );
+    const upserted = (
+      await port.upsert(
+        "T",
+        "id",
+        { kind: "Full", value: { x: 1 } as JsonValue },
+        undefined,
+        new Uint8Array(32),
+      )
+    ).extRef;
     expect(upserted.externalId).toBe("ext-1");
   });
 });

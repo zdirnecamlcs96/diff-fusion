@@ -60,7 +60,8 @@ let engine = SyncEngine::builder(erp.clone(), inv.clone())
         ])),
     )
     .seed_ancestor(ENTITY, PO_ID, starting.clone())
-    .build();
+    .build()
+    .unwrap();
 ```
 
 Why each policy fits the field it's attached to (see [Concepts]({{ site.baseurl }}/concepts) for the merge policy tier vocabulary):
@@ -91,7 +92,7 @@ This is the dry-run mode: safe to call as often as you like, useful for validati
 
 ## Sync, and read the outcome
 
-`SyncEngine::sync` runs the real cycle — merge, push to whichever side(s) are stale, then advance the ancestor last (only after pushes confirm). It returns a `CycleOutcome`:
+`SyncEngine::sync` runs the real cycle — merge, commit the decision to the sync state, then push to whichever side(s) are stale. A side's base moves only once that side is known to hold the value, so a failed push is retried without merging a change twice. It returns a `CycleOutcome`:
 
 ```rust
 let outcome = engine.sync(ENTITY, PO_ID).await.unwrap();
@@ -110,6 +111,12 @@ match &outcome {
 ```
 
 For this example, resolution is clean on all three fields, so `outcome` is `Synced { pushed_to: [...] }` — the merged document lands on whichever side(s) hadn't already converged to it, using each adapter's `expect_version` and a fresh idempotency key per push.
+
+## First sync and missing fields
+
+The example seeds an ancestor. Without one, the first cycle is a first sync: side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them. A `set_by_key` array keeps the rows that only one side holds (with the default `on_added_in_a` / `on_added_in_b` of `Include`). A first cycle that ends without a conflict stores a state, also when it changes nothing.
+
+A patch does not write `null` for a field the side does not hold. A system that does not store `null` therefore settles instead of being written on every cycle, and a cycle can end as `Synced` with an empty `pushed_to`.
 
 ## Replay is a no-op
 
@@ -166,7 +173,7 @@ Note `CycleOutcome` is a discriminated union with a `kind` tag on the TS side (`
 
 ## Fields with no policy
 
-If a field changes and no policy was registered for its path, the orchestrator does not guess. It routes the change straight to the escalation queue as an `UnresolvedConflict` tagged with `ConflictClass::NoPolicy` (`core/src/application/policy/mod.rs`):
+If the diff reports a change at a path, no policy applies to that path (no exact entry, no wildcard entry such as `supplier.*` that covers it, and no default) and no reviewer's choice is recorded for it, `Orchestrator` does not guess. It routes the change straight to the escalation queue as an `UnresolvedConflict` tagged with `ConflictClass::NoPolicy` (`core/src/application/policy/mod.rs`):
 
 ```rust
 let Some(policy) = policies.lookup(&change.path) else {
@@ -179,5 +186,7 @@ let Some(policy) = policies.lookup(&change.path) else {
     continue;
 };
 ```
+
+A change inside an object can be reported at the object itself; the lookup then uses the path of the object. See [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
 
 `ConflictClass` has two other members for the same queue: `PolicyConflict` (a declared policy ran and explicitly rejected the change — e.g. `StateMachine` seeing an illegal transition) and `InvariantViolation` (a Tier-2 invariant rejected an otherwise-resolved value). Keeping these as distinct tags lets a caller give `NoPolicy` items a different disposition (probably: "someone forgot to configure this field") than a genuine `PolicyConflict` that needs a human decision.

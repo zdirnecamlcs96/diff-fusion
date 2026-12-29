@@ -16,36 +16,36 @@ import type { JsonValue } from "../../../src/domain/types.js";
 describe("idempotencyKey — ported Rust tests", () => {
   it("deterministic_for_same_inputs", () => {
     const p: JsonValue = { qty: 5, sku: "A1" };
-    const k1 = idempotencyKey("PO-1", "upsert", p);
-    const k2 = idempotencyKey("PO-1", "upsert", p);
+    const k1 = idempotencyKey("PO-1", "sys_b", "upsert", undefined, p);
+    const k2 = idempotencyKey("PO-1", "sys_b", "upsert", undefined, p);
     expect(k1).toEqual(k2);
   });
 
   it("key_order_in_payload_does_not_matter", () => {
     const p1: JsonValue = { a: 1, b: 2 };
     const p2: JsonValue = { b: 2, a: 1 };
-    expect(idempotencyKey("ID", "upsert", p1)).toEqual(
-      idempotencyKey("ID", "upsert", p2),
+    expect(idempotencyKey("ID", "sys_b", "upsert", undefined, p1)).toEqual(
+      idempotencyKey("ID", "sys_b", "upsert", undefined, p2),
     );
   });
 
   it("different_canonical_id_changes_key", () => {
     const p: JsonValue = { x: 1 };
-    expect(idempotencyKey("PO-1", "upsert", p)).not.toEqual(
-      idempotencyKey("PO-2", "upsert", p),
+    expect(idempotencyKey("PO-1", "sys_b", "upsert", undefined, p)).not.toEqual(
+      idempotencyKey("PO-2", "sys_b", "upsert", undefined, p),
     );
   });
 
   it("different_operation_changes_key", () => {
     const p: JsonValue = { x: 1 };
-    expect(idempotencyKey("PO-1", "upsert", p)).not.toEqual(
-      idempotencyKey("PO-1", "delete", p),
+    expect(idempotencyKey("PO-1", "sys_b", "upsert", undefined, p)).not.toEqual(
+      idempotencyKey("PO-1", "sys_b", "delete", undefined, p),
     );
   });
 
   it("different_payload_changes_key", () => {
-    expect(idempotencyKey("PO-1", "upsert", { x: 1 })).not.toEqual(
-      idempotencyKey("PO-1", "upsert", { x: 2 }),
+    expect(idempotencyKey("PO-1", "sys_b", "upsert", undefined, { x: 1 })).not.toEqual(
+      idempotencyKey("PO-1", "sys_b", "upsert", undefined, { x: 2 }),
     );
   });
 
@@ -53,13 +53,46 @@ describe("idempotencyKey — ported Rust tests", () => {
     // Without length-prefixing, ("a", "bc", ...) and ("ab", "c", ...)
     // could hash the same if fields were simply concatenated.
     const p: JsonValue = null;
-    expect(idempotencyKey("a", "bc", p)).not.toEqual(idempotencyKey("ab", "c", p));
+    expect(idempotencyKey("a", "sys_b", "bc", undefined, p)).not.toEqual(
+      idempotencyKey("ab", "sys_b", "c", undefined, p),
+    );
   });
 
   it("hex_form_is_64_chars_lowercase", () => {
-    const h = idempotencyKeyHex("PO-1", "upsert", {});
+    const h = idempotencyKeyHex("PO-1", "sys_b", "upsert", undefined, {});
     expect(h.length).toBe(64);
     expect(/^[0-9a-f]{64}$/.test(h)).toBe(true);
+  });
+});
+
+describe("idempotencyKey (target + expected version)", () => {
+  it("x_y_x_flip_yields_three_distinct_keys", () => {
+    const x: JsonValue = { status: "open" };
+    const y: JsonValue = { status: "closed" };
+    const k1 = idempotencyKeyHex("PO-1", "sys_b", "upsert", "1", x);
+    const k2 = idempotencyKeyHex("PO-1", "sys_b", "upsert", "2", y);
+    const k3 = idempotencyKeyHex("PO-1", "sys_b", "upsert", "3", x);
+    expect(new Set([k1, k2, k3]).size).toBe(3);
+  });
+
+  it("retry_with_same_version_yields_same_key", () => {
+    const p: JsonValue = { qty: 5 };
+    expect(idempotencyKey("PO-1", "sys_b", "upsert", "7", p)).toEqual(
+      idempotencyKey("PO-1", "sys_b", "upsert", "7", p),
+    );
+  });
+
+  it("different_target_system_changes_key", () => {
+    const p: JsonValue = { qty: 5 };
+    expect(idempotencyKey("PO-1", "sys_a", "upsert", undefined, p)).not.toEqual(
+      idempotencyKey("PO-1", "sys_b", "upsert", undefined, p),
+    );
+  });
+
+  it("absent_and_empty_expected_version_differ", () => {
+    expect(idempotencyKey("PO-1", "sys_b", "upsert", undefined, {})).not.toEqual(
+      idempotencyKey("PO-1", "sys_b", "upsert", "", {}),
+    );
   });
 });
 
@@ -77,9 +110,9 @@ describe("canonicalStringify", () => {
   });
 
   it("recurses into nested objects and arrays", () => {
-    expect(
-      canonicalStringify({ z: [{ b: 2, a: 1 }], y: { d: 4, c: 3 } }),
-    ).toBe('{"y":{"c":3,"d":4},"z":[{"a":1,"b":2}]}');
+    expect(canonicalStringify({ z: [{ b: 2, a: 1 }], y: { d: 4, c: 3 } })).toBe(
+      '{"y":{"c":3,"d":4},"z":[{"a":1,"b":2}]}',
+    );
   });
 
   it("emits null, booleans, and empty structures identically to Rust", () => {
@@ -119,7 +152,7 @@ describe("property tests", () => {
   // Deep-clone helper that shuffles object key insertion order without altering
   // semantic value — used to prove canonicalStringify is permutation-invariant.
   function permuteKeys(v: JsonValue, rng: () => number): JsonValue {
-    if (v === null || typeof v !== "number" && typeof v !== "object") {
+    if (v === null || (typeof v !== "number" && typeof v !== "object")) {
       return v;
     }
     if (Array.isArray(v)) {
@@ -167,8 +200,8 @@ describe("property tests", () => {
         fc.string({ minLength: 1, maxLength: 10 }),
         jsonValue,
         (id, op, payload) => {
-          const k1 = idempotencyKey(id, op, payload);
-          const k2 = idempotencyKey(id, op, payload);
+          const k1 = idempotencyKey(id, "sys_b", op, undefined, payload);
+          const k2 = idempotencyKey(id, "sys_b", op, undefined, payload);
           expect(k1).toEqual(k2);
         },
       ),
@@ -193,8 +226,8 @@ describe("property tests", () => {
             return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
           };
           const permuted = permuteKeys(payload, rng);
-          expect(idempotencyKey(id, op, permuted)).toEqual(
-            idempotencyKey(id, op, payload),
+          expect(idempotencyKey(id, "sys_b", op, undefined, permuted)).toEqual(
+            idempotencyKey(id, "sys_b", op, undefined, payload),
           );
         },
       ),
@@ -214,16 +247,15 @@ describe("property tests", () => {
 
 type Vector = {
   canonicalId: string;
+  targetSystem: string;
   operation: string;
+  expectVersion: string | null;
   payload: JsonValue;
   canonicalPayloadJson: string;
   expectedHex: string;
 };
 
-const fixtureUrl = new URL(
-  "../../../../../spec/vectors/idempotency-vectors.json",
-  import.meta.url,
-);
+const fixtureUrl = new URL("../../../../../spec/vectors/idempotency-vectors.json", import.meta.url);
 const vectors = JSON.parse(readFileSync(fileURLToPath(fixtureUrl), "utf8")) as Vector[];
 
 describe("cross-language vectors", () => {
@@ -234,10 +266,16 @@ describe("cross-language vectors", () => {
   });
 
   for (const [i, vec] of vectors.entries()) {
-    it(`vector #${i} [${vec.canonicalId} / ${vec.operation}] matches Rust hex`, () => {
-      expect(idempotencyKeyHex(vec.canonicalId, vec.operation, vec.payload)).toBe(
-        vec.expectedHex,
-      );
+    it(`vector #${i} [${vec.canonicalId} → ${vec.targetSystem} / ${vec.operation}] matches Rust hex`, () => {
+      expect(
+        idempotencyKeyHex(
+          vec.canonicalId,
+          vec.targetSystem,
+          vec.operation,
+          vec.expectVersion ?? undefined,
+          vec.payload,
+        ),
+      ).toBe(vec.expectedHex);
     });
 
     it(`vector #${i} canonical payload JSON matches Rust serialisation`, () => {

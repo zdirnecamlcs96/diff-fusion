@@ -10,18 +10,12 @@ This package is a behaviour-equivalent port of the [Rust diff-fusion crate](../.
 
 ## Status
 
-**Alpha.** API surface is stable within a layer but may shift across minor versions until 1.0. Not yet published to npm; install from the git repo (see below).
+Not published to npm; install from the GitHub release (see below). Before 1.0, a minor version can change the API; see `CHANGELOG.md` for migration notes.
 
 ## Install
 
 ```bash
-npm install diff-fusion
-```
-
-While pre-publish, pin from git:
-
-```bash
-npm install github:zdirnecamlcs96/diff-fusion
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only, NodeNext module resolution. Your `tsconfig.json` should use `"module": "NodeNext"` (or bundler equivalent) — the package ships ESM with `.js` import specifiers.
@@ -36,7 +30,7 @@ Start at Tier 0 when you just need "what changed". Move to Tier 1 when you need 
 ## Quick start — Tier 0 (`DiffFusion`)
 
 ```ts
-import { DiffFusion } from "diff-fusion";
+import { DiffFusion } from "diff-fusion-ts";
 
 const schema = {
   cif_schema: {
@@ -80,14 +74,15 @@ npx tsx examples/facadeUsage.ts
 
 ## Quick start — Tier 1 (`SyncEngine`)
 
-> **Alpha caveat.** The package root currently re-exports only the two facade surfaces (`DiffFusion`, `SyncEngine`, their builders, and their result types). Policies and adapters live in the repo but aren't on the public barrel yet — plan Phase 10 will expand the exports. For now, clone the repo and import via relative paths, as the shipped `examples/` do. The snippet below uses the eventual published shape so it stays correct across the barrel expansion.
-
 ```ts
 import {
+  Additive,
+  OwnedBy,
+  StateMachine,
+  StateTransition,
   SyncEngine,
-  // Published once the barrel expands:
-  //   Additive, OwnedBy, StateMachine, StateTransition, TestMemoryAdapter
-} from "diff-fusion";
+  TestMemoryAdapter,
+} from "diff-fusion-ts";
 
 const erp = new TestMemoryAdapter("erp");
 const inv = new TestMemoryAdapter("inv");
@@ -113,8 +108,8 @@ const engine = SyncEngine.builder(erp, inv)
 // Shadow run — compute the merge without writing.
 const preview = await engine.preview("purchase_order", "PO-42");
 
-// Real cycle — push the merged value to whichever side is stale, then
-// advance the ancestor last.
+// Real cycle — commit the decision, then push the merged value to
+// whichever side is stale.
 const outcome = await engine.sync("purchase_order", "PO-42");
 switch (outcome.kind) {
   case "NoOp":     /* nothing to do */ break;
@@ -173,6 +168,17 @@ benchmark gates passed (git history preserves them). A handful of modules
 are deliberately *not* kernel-backed — see [`CLAUDE.md`](./CLAUDE.md) for
 the current list and why.
 
+## Benchmarks
+
+`npm run bench:kernel` and `npm run bench:e2e` write
+`bench-results/typescript/<scenario>.json` (kernel-small,
+kernel-wide, kernel-lines, decide-batch, e2e-steady, e2e-burst, e2e-flaky).
+The Rust runner (`cargo run --release --example bench_batch`) writes
+`bench-results/rust/`. The latest numbers are the `bench-results` artifact
+of the newest [Bench workflow run](https://github.com/zdirnecamlcs96/diff-fusion/actions/workflows/bench.yml), not
+this file. The workflow fails a PR when API calls per record rise,
+duplicates are created, or records do not converge after run 2.
+
 ## Core concepts
 
 **CIF (Common Intermediate Format).** The canonical JSON shape both sides are transformed into. Integrating *n* systems needs *n* transformers (one per system to CIF), not *n(n-1)/2* pairwise ones. CIF also cleanly decouples the merge engine from source-system quirks.
@@ -192,28 +198,69 @@ the current list and why.
 
 You can also declare policies as JSON via `MergePolicyRef` and build them with `build(ref)`.
 
+A policy path `supplier.*` is a wildcard entry: it applies to `supplier` and to every path inside it. Lookup takes the exact entry, else the wildcard entry with the longest prefix, else the default.
+
+`SetByKey` reports a missing or duplicate row identity as a conflict, and with `Union` merges a row that both sides changed field by field. On a first sync (no stored state) the orchestrators set `firstSync`: side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them, and the array keeps the rows of both sides (with the default `on_added_in_a` / `on_added_in_b` of `Include`).
+
+A patch does not write `null` for a field the side does not hold.
+
 **Escalation queue.** Anything a policy can't decide (or that a policy explicitly rejects) routes to a queue with full provenance: the path, the reason, the change, and a `class` tag (`NoPolicy` / `PolicyConflict` / `InvariantViolation`) so your UI can branch disposition per category.
 
-**Ancestor store.** Durable record of "last known reconciled state", keyed by `(entityType, canonicalId)`. The cycle advances it **last**, after the push succeeds, so a crash between push and ancestor-commit means a retry re-does the same safe merge instead of losing history.
+**Sync state.** Durable record per `(entityType, canonicalId)`: `agreed` (last merged decision), `baseA`/`baseB` (each side's value already reflected in `agreed`) and the pending writes per side. The cycle commits the decision before pushing; a side's base moves only once that side is known to hold the value (confirmed push, or the next cycle's echo check via `SystemPort.wasApplied`, falling back to a best-effort value comparison). A failed or lost push is therefore retried without merging any change twice. Pre-0.2 ancestor files are read as settled states; `FilesystemAncestorStore.migrateLegacyFiles()` rewrites them. Stores write with `compareAndPut(key, expectedSeq, state)`, so two cycles on one entity cannot both commit (the loser throws `StaleWrite` before pushing); the filesystem store's lock file makes it single-host only. Check a custom store with `assertAncestorStoreContract`. `upsert` resolves to `{ extRef, confirmed? }`: return the saved record as `confirmed` when the API gives it, or implement `normalize(value)` to predict it, so a system that reformats values (trim, round) is not seen as changing them. `upsert` receives `{ kind: "Patch", changes: [[path, value], ...] }` with only the changed paths (apply it with `applyUpsertPayload`), or `{ kind: "Full", value }` when the adapter sets `wantsFullDocument()`.
 
-**Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, operation, canonical-JSON payload)`. Retries produce the same key, so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
+Declare `capabilities(): { conditionalWrites: "Strong" | "Weak" | "None" }` on each adapter (default `"None"`). A shared field (any policy but `OwnedBy`) needs `"Strong"` on both sides, or `new Orchestrator(..., { allowBestEffortSharedFields: true })` (`SyncEngine.builder(...).allowBestEffortSharedFields()`); otherwise construction throws `CapabilityError`. A read-before-write check in an adapter is `"Weak"`: best effort.
+
+Bulk-capable adapters implement `BatchSystemPort` (`listChangedSince`, `fetchMany`, `findManyByCanonicalId`, `upsertMany`, `maxBatchSize`). Per-item results are `{ ok: true, value } | { ok: false, error }`, in input order. `new Batched(port)` adds one-call-per-record defaults to any `SystemPort`. Check an implementation with `assertBatchPortContract`.
+
+Unresolved conflicts go to the `EscalationQueue`, one item per path, deduplicated by `valuesHash`. `orchestrator.withConflictMode("BlockField")` syncs clean fields while a conflict is open (default `"BlockEntity"`). `orchestrator.resolveEscalation(item.key(), value)` applies a reviewer's choice on the next cycle.
+
+**Idempotency keys.** Every push carries a deterministic 32-byte BLAKE3 key derived from `(canonicalId, targetSystem, operation, expectVersion, canonical-JSON payload)`. Retries of one write produce the same key, and every new write gets a new key because the expected version moves (so an X → Y → X flip is never dropped as a duplicate), so adapters that honour it get de-duped at the source. The key is **byte-identical to the Rust implementation** — a cross-runtime retry replays safely.
+
+## Batch runs
+
+`BatchOrchestrator` (`src/application/batchOrchestrator.ts`) syncs many records per run, with a lease per entity type, chunked `upsertMany`, rate limiting and retries:
+
+```ts
+const report = await new BatchOrchestrator({
+  sideA, sideB,            // BatchSystemPort (wrap a SystemPort in `Batched`)
+  store,                   // InMemoryAncestorStore or FilesystemAncestorStore
+  policies: { fields: { qty: { kind: "additive" } } },
+  rateLimits: { erp: { requestsPerSecond: 10, burst: 10 } },
+}).runBatch("purchase_order", { kind: "ChangedSince" });
+// { lease, seen, noop, synced, escalated, failed, apiCalls: { a, b }, durationMs }
+```
+
+Records on one side only are created on the other and linked (no duplicates if the adapter stores the canonical id in a unique external-id field). Deletes follow `deletePolicy` (`"Escalate"` by default; `"Propagate"`, `"Ignore"`). `dependsOn` orders creates parent-first. See `docs/concepts.md` "Batch runs".
+
+A record blocked by a conflict is counted in `escalated` and read again on every `ChangedSince` run until the conflict is gone. It is not written to the escalation queue.
+
+## Ion store format (optional)
+
+`FilesystemAncestorStore` can write Amazon Ion. Install the optional peer dependency `ion-js`, then:
+
+```ts
+const store = await FilesystemAncestorStore.open(dir, {
+  format: "IonBinary",                       // or "IonText"; default "Json"
+  cifSchemas: { invoice: schema.cif_schema }, // decimal/datetime fields → Ion decimal/timestamp
+});
+await store.convertFiles(); // rewrite existing files in this format
+```
+
+Reads accept JSON and Ion files alike. Files written by the Rust store (`--features ion`) read back the same here, and the other way round.
 
 ## API reference (key exports)
 
-From `diff-fusion`:
+From `diff-fusion-ts`:
 
 - **Tier 0 facade**: `DiffFusion`, `Conflict`, `ConflictReport`, `CompareResult`.
 - **Tier 1 facade**: `SyncEngine`, `SyncEngineBuilder`, `SyncOutcome`, `FacadeConflict`, `FacadePreview`.
 
-Deeper layers — import from sub-paths. Only reach for these when the facades don't cover your case:
-
-- **Policies**: `src/application/policy/{additive,append,ownedBy,stateMachine,escapeHatch,structural,declaration,invariants}.ts`.
-- **Ports**: `src/ports/{system,ancestor,escalation}.ts` — interfaces each adapter implements.
-- **Adapters**: `src/adapters/{testMemory,inMemoryAncestor,inMemoryEscalation,filesystemAncestor}.ts`.
-- **Orchestrator**: `src/application/orchestrator.ts` — the 7-step cycle the `SyncEngine` facade wraps.
-- **Transform / compare primitives**: `src/application/transform.ts`, `src/domain/compare.ts`.
-- **Domain types**: `src/domain/types.ts` (`JsonValue`, `CifFieldDefinition`, `cifFieldDefinition`, `SchemaFields`, `toJsonSchema`, `validateSchema`).
-- **Idempotency**: `src/domain/idempotency.ts` (`idempotencyKey`, `idempotencyKeyHex`, `canonicalStringify`).
+- **Policies**: `Additive`, `Append`, `OwnedBy`, `StateMachine`, `SetByKey`, `LastWriteWins`, `PolicyMap`, `InvariantSet`, `build`, `parsePolicyDocument`.
+- **Orchestrators**: `Orchestrator`, `BatchOrchestrator`.
+- **Ports**: `SystemPort`, `BatchSystemPort`, `Batched`, `AncestorStore`, `EscalationQueue`, `RateLimiter`, `ExternalRef`, `SyncError`, and the types they use.
+- **Contract checks for your own adapter or store**: `assertSystemPortContract`, `assertBatchPortContract`, `assertAncestorStoreContract`, `assertBatchStoreContract`, `assertLinkStoreContract`.
+- **Bundled adapters**: `FilesystemAncestorStore`, `InMemoryAncestorStore`, `InMemoryEscalationQueue`, `TestMemoryAdapter`.
+- **Idempotency**: `idempotencyKey`, `idempotencyKeyHex`.
 
 ## Examples
 
@@ -237,12 +284,12 @@ npx diff-fusion diff path/to/a.json path/to/b.json \
   --format-b format_b
 ```
 
-Matches the Rust CLI's subcommand shape. Run `npx diff-fusion --help` for the full option list.
+The `diff` subcommand matches the Rust CLI's. Run `npx diff-fusion --help` for the full option list.
 
 ## Development
 
 ```bash
-cd ts
+cd sdk/typescript
 npm install
 npm test            # vitest run (unit + integration + contract)
 npm run typecheck   # tsc --noEmit
@@ -256,14 +303,14 @@ Port-local conventions live in [`CLAUDE.md`](./CLAUDE.md) — `.js` import speci
 
 The TS port commits to byte-identical output with Rust for:
 
-- `idempotencyKeyHex(canonicalId, operation, payload)` — the BLAKE3 digest of a length-prefixed, canonical-JSON framing.
+- `idempotencyKeyHex(canonicalId, targetSystem, operation, expectVersion, payload)` — the BLAKE3 digest of a length-prefixed, canonical-JSON framing.
 - `threeWayDiff` and `mergeField` — delegate to the same Rust-compiled WASM kernel every runtime shares, now checked against golden vectors on both success and error output, not just asserted by construction.
 - Filesystem ancestor filenames — the on-disk layout produced by `adapters/filesystemAncestor.ts`.
 
 Shared golden vectors live in `../../spec/vectors/` (`idempotency-vectors.json` for idempotency keys and canonical JSON, `kernel-vectors.json` for three-way diff and merge-field resolution), generated from the Rust side and round-tripped by the TS tests. If you need strict cross-runtime replay safety (queue a retry in Rust, finish it in TS or vice versa), these are the contract surfaces to trust.
 
-See also the [Rust crate README](../README.md) for the original design notes.
+See also the [Rust crate README](../../README.md) for the original design notes.
 
 ## License
 
-MIT — see [LICENSE](../LICENSE).
+MIT — see [LICENSE](../../LICENSE).

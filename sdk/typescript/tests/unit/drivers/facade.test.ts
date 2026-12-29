@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DiffFusion } from "../../../src/drivers/facade.js";
 import type { JsonValue } from "../../../src/domain/types.js";
+import { DiffFusion } from "../../../src/drivers/facade.js";
 
 function testSchema(): JsonValue {
   return {
@@ -40,8 +40,8 @@ describe("DiffFusion — ported Rust tests", () => {
     if (!result.ok) return;
 
     const cif = result.value as { [k: string]: JsonValue };
-    expect(cif["product_name"]).toBe("Widget");
-    expect(cif["price"]).toBe(19.99);
+    expect(cif.product_name).toBe("Widget");
+    expect(cif.price).toBe(19.99);
   });
 
   it("test_facade_compare", () => {
@@ -59,12 +59,7 @@ describe("DiffFusion — ported Rust tests", () => {
     const sourceA: JsonValue = { name: "Widget", price: 19.99 };
     const sourceB: JsonValue = { name: "Widget", price: 24.99 };
 
-    const result = diffFusion.transformAndCompare(
-      sourceA,
-      "format_a",
-      sourceB,
-      "format_a",
-    );
+    const result = diffFusion.transformAndCompare(sourceA, "format_a", sourceB, "format_a");
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -136,9 +131,7 @@ describe("DiffFusion — TS-side behaviour", () => {
     const r = df.validateCif({ product_name: "Widget" });
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.errors.some((e) => e.includes("Missing required field: price"))).toBe(
-      true,
-    );
+    expect(r.errors.some((e) => e.includes("Missing required field: price"))).toBe(true);
   });
 
   it("validateCif reports type mismatches with the declared type", () => {

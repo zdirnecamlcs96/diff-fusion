@@ -128,8 +128,8 @@ async function update(
   if (current === undefined) {
     throw new Error(`seeded entity ${ENTITY}/${PO_ID} not found`);
   }
-  const ik = idempotencyKey(PO_ID, "upsert", newValue);
-  await port.upsert(ENTITY, PO_ID, newValue, current.version, ik);
+  const ik = idempotencyKey(PO_ID, port.systemType(), "upsert", current.version, newValue);
+  await port.upsert(ENTITY, PO_ID, { kind: "Full", value: newValue }, current.version, ik);
 }
 
 async function printSide(

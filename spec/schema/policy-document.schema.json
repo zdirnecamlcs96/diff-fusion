@@ -6,7 +6,7 @@
   "type": "object",
   "properties": {
     "default": {
-      "description": "Fallback policy for paths without an explicit entry in `fields`.",
+      "description": "Fallback policy for paths that no entry in `fields` applies to.",
       "anyOf": [
         {
           "$ref": "#/definitions/MergePolicyRef"
@@ -17,7 +17,7 @@
       ]
     },
     "fields": {
-      "description": "Per-field policy declarations, keyed by canonical field path.",
+      "description": "Per-field policy declarations, keyed by canonical field path. A key `<path>.*` (`supplier.*`) is a wildcard entry for `<path>` and every path inside it, when `<path>` is not empty and that dot is not escaped.",
       "default": {},
       "type": "object",
       "additionalProperties": {
@@ -256,7 +256,7 @@
           ]
         },
         {
-          "description": "Shallow-union the two elements' fields. A-side wins on direct field clashes unless `prefer_a_on_field_conflict` is set to false.",
+          "description": "Merge the two elements' fields against the agreed row's. A-side wins a field both changed unless `prefer_a_on_field_conflict` is false.",
           "type": "string",
           "enum": [
             "Union"
@@ -306,7 +306,7 @@
           }
         },
         "nested": {
-          "description": "Per-field nested policies. A field named here is recursively merged as its own keyed array rather than shallow-overlaid.",
+          "description": "Per-field nested policies. A field named here is recursively merged as its own keyed array rather than merged as one value.",
           "default": {},
           "type": "object",
           "additionalProperties": {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "../../../../src/domain/types.js";
+import { buildPolicyDocument } from "../../../../src/application/policy/declaration.js";
 import {
   type ChangeSource,
   type ConflictClass,
@@ -12,6 +12,8 @@ import {
   type UnresolvedConflict,
   resolve,
 } from "../../../../src/application/policy/index.js";
+import { OwnedBy } from "../../../../src/application/policy/ownedBy.js";
+import type { JsonValue } from "../../../../src/domain/types.js";
 
 // Helper constructors to keep tests readable.
 function change(
@@ -84,6 +86,121 @@ describe("PolicyMap lookup", () => {
   });
 });
 
+describe("PolicyMap wildcard entries", () => {
+  const wild = new AlwaysResolveToA();
+  const other = new AlwaysConflict();
+  const def = new AlwaysResolveToA();
+
+  it("covers its prefix and every path inside it", () => {
+    const map = new PolicyMap().with("supplier.*", wild);
+    for (const path of ["supplier", "supplier.name", "supplier.extra.code"]) {
+      expect(map.lookup(path), path).toBe(wild);
+    }
+    for (const path of ["suppliers", "supplier2.name", "other"]) {
+      expect(map.lookup(path), path).toBeUndefined();
+    }
+    map.withDefault(def);
+    for (const path of ["suppliers", "supplier2.name", "other"]) {
+      expect(map.lookup(path), path).toBe(def);
+    }
+    expect(map.lookup("supplier.name")).toBe(wild);
+  });
+
+  it("does not let an entry without a wildcard reach inside", () => {
+    const map = new PolicyMap().with("supplier", other);
+    expect(map.lookup("supplier")).toBe(other);
+    expect(map.lookup("supplier.name")).toBeUndefined();
+  });
+
+  it("prefers the exact entry over a wildcard", () => {
+    const map = new PolicyMap().with("supplier.*", wild).with("supplier.name", other);
+    expect(map.lookup("supplier.name")).toBe(other);
+    expect(map.lookup("supplier.tax")).toBe(wild);
+  });
+
+  it("prefers the longest wildcard prefix", () => {
+    const map = new PolicyMap().with("supplier.address.*", other).with("supplier.*", wild);
+    expect(map.lookup("supplier.address.city")).toBe(other);
+    expect(map.lookup("supplier.address")).toBe(other);
+    expect(map.lookup("supplier.tax")).toBe(wild);
+  });
+
+  it("treats `*` alone as an exact entry", () => {
+    const map = new PolicyMap().with("*", wild);
+    expect(map.lookup("*")).toBe(wild);
+    expect(map.lookup("supplier.name")).toBeUndefined();
+    expect(map.lookup("supplier")).toBeUndefined();
+  });
+
+  it("treats `\\*` as an exact entry for a field named `*`", () => {
+    const map = new PolicyMap().with("supplier.\\*", wild);
+    expect(map.lookup("supplier.*")).toBe(wild);
+    expect(map.lookup("supplier.name")).toBeUndefined();
+    expect(map.lookup("supplier")).toBeUndefined();
+  });
+
+  it("reads escaped dots as part of a key", () => {
+    const map = new PolicyMap().with("a\\.b.*", wild);
+    expect(map.lookup("a\\.b.c")).toBe(wild);
+    expect(map.lookup("a\\.b")).toBe(wild);
+    expect(map.lookup("a.b")).toBeUndefined();
+
+    const exact = new PolicyMap().with("x\\.*", other);
+    expect(exact.lookup("x\\.*")).toBe(other);
+    expect(exact.lookup("x\\.*.y")).toBeUndefined();
+    expect(exact.lookup("x\\.y")).toBeUndefined();
+    expect(exact.lookup("x")).toBeUndefined();
+  });
+
+  it("treats `.*` as an exact entry", () => {
+    const map = new PolicyMap().with(".*", wild);
+    expect(map.lookup(".*")).toBe(wild);
+    expect(map.lookup("")).toBeUndefined();
+    expect(map.lookup(".name")).toBeUndefined();
+  });
+
+  it("applies to document keys", () => {
+    const map = buildPolicyDocument({
+      fields: { "supplier.*": { kind: "owned_by", system: "sys_a" } },
+    });
+    expect(map.lookup("supplier.name")?.name()).toBe("owned_by");
+  });
+
+  it("is listed by sharedFields() as `<prefix>.*` unless owned_by", () => {
+    const map = new PolicyMap()
+      .with("zeta", other)
+      .with("middle.*", wild)
+      .with("owned.*", new OwnedBy("sys_a"))
+      .with("alpha", other)
+      .withDefault(def);
+    expect(map.sharedFields()).toEqual([
+      ["alpha", "always_conflict"],
+      ["middle.*", "always_a"],
+      ["zeta", "always_conflict"],
+      ["*", "always_a"],
+    ]);
+  });
+
+  it("is validated against the schema under `<prefix>.*`", () => {
+    class Rejects extends AlwaysResolveToA {
+      validateAgainstSchema(fieldSchema: JsonValue): string[] {
+        return [JSON.stringify(fieldSchema)];
+      }
+    }
+    const map = new PolicyMap().with("supplier.*", new Rejects());
+    expect(map.validateAgainstSchema({ cif_schema: { supplier: {} } })).toEqual([
+      "supplier.*: null",
+    ]);
+  });
+
+  it("matches a path of 40,000 segments", () => {
+    const map = new PolicyMap().with("a.*", wild);
+    const rest = ".b".repeat(39_999);
+    expect(map.lookup(`a${rest}`)).toBe(wild);
+    expect(map.lookup(`c${rest}`)).toBeUndefined();
+  });
+});
+
 describe("resolve()", () => {
   const ctx = new MergeContext("sys_a", "sys_b");
 
@@ -99,10 +216,7 @@ describe("resolve()", () => {
 
   it("default_policy_catches_unregistered", () => {
     const log = {
-      changes: [
-        change("x", 1, 10, undefined, "a"),
-        change("y", 2, 20, undefined, "a"),
-      ],
+      changes: [change("x", 1, 10, undefined, "a"), change("y", 2, 20, undefined, "a")],
     };
     const policies = new PolicyMap().withDefault(new AlwaysResolveToA());
     const r = resolve(log, policies, ctx);
@@ -115,10 +229,7 @@ describe("resolve()", () => {
 
   it("explicit_policy_overrides_default", () => {
     const log = {
-      changes: [
-        change("x", 1, 10, undefined, "a"),
-        change("y", 2, 20, undefined, "a"),
-      ],
+      changes: [change("x", 1, 10, undefined, "a"), change("y", 2, 20, undefined, "a")],
     };
     const policies = new PolicyMap()
       .withDefault(new AlwaysResolveToA())
@@ -222,11 +333,7 @@ describe("MergeOutcome discriminated union", () => {
 
 describe("ConflictClass values", () => {
   it("lists all three categories", () => {
-    const classes: ConflictClass[] = [
-      "NoPolicy",
-      "PolicyConflict",
-      "InvariantViolation",
-    ];
+    const classes: ConflictClass[] = ["NoPolicy", "PolicyConflict", "InvariantViolation"];
     expect(classes).toHaveLength(3);
   });
 });

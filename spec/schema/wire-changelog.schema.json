@@ -33,6 +33,8 @@
         "source"
       ],
       "properties": {
+        "base_from_a": true,
+        "base_from_b": true,
         "new_from_a": true,
         "new_from_b": true,
         "old_value": true,

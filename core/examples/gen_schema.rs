@@ -65,5 +65,9 @@ fn main() {
     )
     .unwrap();
 
+    let (decide_in, decide_out) = diff_fusion::drivers::wire::decide_batch_schemas();
+    fs::write(format!("{dir}/decide-batch-input.schema.json"), to_marked_json(&decide_in)).unwrap();
+    fs::write(format!("{dir}/decide-batch-output.schema.json"), to_marked_json(&decide_out)).unwrap();
+
     println!("wrote spec/schema/");
 }

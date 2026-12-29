@@ -11,23 +11,15 @@
  * in-domain convention in this codebase (see §5 of TS_PORT_PLAN.md).
  */
 
-import { kernelTransformToCif } from "../kernel.js";
 import type { JsonValue } from "../domain/types.js";
+import { kernelTransformToCif } from "../kernel.js";
 
-export type TransformResult =
-  | { ok: true; value: JsonValue }
-  | { ok: false; error: string };
+export type TransformResult = { ok: true; value: JsonValue } | { ok: false; error: string };
 
-export type TransformStringResult =
-  | { ok: true; value: string }
-  | { ok: false; error: string };
+export type TransformStringResult = { ok: true; value: string } | { ok: false; error: string };
 
 /** Transform a JSON document to CIF using `schema.transformations[formatId]`. */
-export function toCif(
-  source: JsonValue,
-  schema: JsonValue,
-  formatId: string,
-): TransformResult {
+export function toCif(source: JsonValue, schema: JsonValue, formatId: string): TransformResult {
   return kernelTransformToCif(source, schema, formatId);
 }
 

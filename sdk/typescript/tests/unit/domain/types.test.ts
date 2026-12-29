@@ -50,14 +50,7 @@ describe("CifType", () => {
   });
 
   it("all six variants parse", () => {
-    const variants: CifType[] = [
-      "string",
-      "number",
-      "boolean",
-      "object",
-      "array",
-      "null",
-    ];
+    const variants: CifType[] = ["string", "number", "boolean", "object", "array", "null"];
     for (const v of variants) {
       expect(cifTypeFromString(v)).toBe(v);
     }
@@ -79,10 +72,7 @@ describe("CifFieldDefinition", () => {
   });
 
   it("with description (test_field_definition_with_description)", () => {
-    const field = cifFieldDefinition("string")
-      .required()
-      .withDescription("Product name")
-      .build();
+    const field = cifFieldDefinition("string").required().withDescription("Product name").build();
     expect(field.description).toBe("Product name");
   });
 
@@ -115,10 +105,7 @@ describe("CifFieldDefinition", () => {
   });
 
   it("rejects required + default combination", () => {
-    const field = cifFieldDefinition("string")
-      .required()
-      .withDefault("x")
-      .build();
+    const field = cifFieldDefinition("string").required().withDefault("x").build();
     const result = validateFieldDefinition(field);
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -170,9 +157,7 @@ describe("CifFieldDefinition", () => {
 
 describe("FieldTransformation", () => {
   it("constructs with notes (test_field_transformation)", () => {
-    const t = fieldTransformation("name", "string")
-      .withNotes("Maps product name")
-      .build();
+    const t = fieldTransformation("name", "string").withNotes("Maps product name").build();
     expect(t.source_path).toBe("name");
     expect(t.type).toBe("string");
     expect(t.notes).toBe("Maps product name");
@@ -189,13 +174,7 @@ describe("FieldTransformation", () => {
 describe("Schema helpers", () => {
   it("to_json_schema + validate + field-type check (test_cif_schema_trait)", () => {
     const fields: ReadonlyArray<readonly [string, CifFieldDefinition]> = [
-      [
-        "email",
-        cifFieldDefinition("string")
-          .required()
-          .withDescription("User email")
-          .build(),
-      ],
+      ["email", cifFieldDefinition("string").required().withDescription("User email").build()],
       ["age", cifFieldDefinition("number").optional().withDefault(0).build()],
     ];
 
@@ -298,9 +277,7 @@ describe("JSON wire format parity with Rust serde", () => {
       "merge",
     ] as const;
     for (const s of strategies) {
-      const field = cifFieldDefinition("number")
-        .withConflictStrategy(s)
-        .build();
+      const field = cifFieldDefinition("number").withConflictStrategy(s).build();
       expect(field.conflict_strategy).toBe(s);
     }
   });

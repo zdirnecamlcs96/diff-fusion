@@ -5,6 +5,7 @@
 //! [`crate::adapters`].
 
 pub mod ancestor;
+pub mod batch_system;
 pub mod conformance;
 pub mod escalation;
 pub mod observer;

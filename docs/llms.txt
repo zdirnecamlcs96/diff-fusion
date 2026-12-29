@@ -1,0 +1,53 @@
+# diff-fusion
+
+> diff-fusion is a library for two-way reconciliation between authoritative systems. It maps each system's JSON to a common intermediate format (CIF), computes a three-way diff against stored sync state, resolves each field with a merge policy, pushes changes back and escalates unresolved conflicts. The kernel is written in Rust and delivered to TypeScript and Go as WebAssembly. Rust and TypeScript ship the full library; Go ships the kernel only.
+
+## Start here
+
+- [README](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/README.md): Overview, Rust installation, the detection-only facade, the schema format and the CLI.
+- [Getting started](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/getting-started.md): Install commands for Rust, TypeScript and Go, a first diff and a first reconciliation.
+
+## Concepts
+
+- [Concepts](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/concepts.md): Vocabulary, three-way diff, sync state, merge policies, idempotency, cycle ordering, batch runs and escalation.
+- [Architecture](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/ARCHITECTURE.md): Layer stack, module map, data flow, extension points, invariants and multi-system scaling.
+
+## Guides
+
+- [Two-way sync walkthrough](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/guides/two-way-sync.md): Two adapters, per-field policies, preview, sync and replay.
+- [Writing an adapter](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/guides/writing-an-adapter.md): The role of SystemPort, optimistic concurrency, idempotency and the other ports.
+- [SystemPort source](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/core/src/ports/system.rs): The current Rust trait signatures. Use these when implementing an adapter.
+
+## SDKs
+
+- [SDK overview](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/sdks/index.md): What each language delivery contains and how to install it.
+- [Rust](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/sdks/rust.md): Installation, layer map and the DiffFusion and SyncEngine method signatures.
+- [TypeScript](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/sdk/typescript/README.md): Installation, both facades, the kernel, policies, batch runs, exports, examples and the CLI.
+- [TypeScript package](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/sdks/typescript.md): Install, the vendored WebAssembly kernel, the root exports and `set_by_key` declarations.
+- [Go](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/sdk/golang/README.md): Installation, the four-step kernel pipeline and SchemaFromStruct.
+- [Go exported functions](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/sdks/go.md): Kernel function signatures, the JSON bytes contract and usage limits.
+- [Go examples](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/sdk/golang/examples/README.md): Application-layer jobs built on the kernel and a SchemaFromStruct example.
+
+## Reference
+
+- [Cross-language spec](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/reference/spec.md): How JSON Schemas and golden vectors keep the three runtimes in agreement.
+- [Schema: wire changelog](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/schema/wire-changelog.schema.json): Wire shape of a three-way diff result.
+- [Schema: policy config](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/schema/policy-config.schema.json): Declaration of one field's merge policy.
+- [Schema: policy document](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/schema/policy-document.schema.json): The field policies for one entity type.
+- [Schema: merge outcome](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/schema/merge-outcome.schema.json): Result of merging one field.
+- [Schema: batch decision input](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/schema/decide-batch-input.schema.json): Input records for a batch decision.
+- [Schema: batch decision output](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/schema/decide-batch-output.schema.json): Output records of a batch decision.
+- [Vectors: kernel](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/vectors/kernel-vectors.json): Diff, merge, resolve, compare and transform cases.
+- [Vectors: policy](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/vectors/policy-vectors.json): Policies resolved against diverged per-side bases.
+- [Vectors: batch decision](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/vectors/decide-batch-vectors.json): Batch decision cases.
+- [Vectors: idempotency](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/vectors/idempotency-vectors.json): Canonical JSON and idempotency key cases.
+- [Vectors: filesystem filenames](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/vectors/filesystem-filenames.json): File paths used by the filesystem store.
+- [TLA+ models](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/tla/README.md): TLC-checked models, their results and the design rules they found.
+- [Shared scenarios](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/spec/scenarios/README.md): Scenario file format run by the Rust and TypeScript orchestrators.
+
+## Optional
+
+- [Performance](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/docs/performance.md): Batch run measurements, batched merge cost and memory use.
+- [Changelog](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/CHANGELOG.md): Changes and migration notes per version.
+- [Roadmap](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/ROADMAP.md): Scope, out-of-scope items and status.
+- [Contributing](https://raw.githubusercontent.com/zdirnecamlcs96/diff-fusion/main/CONTRIBUTING.md): Code style, testing, commits and releases.

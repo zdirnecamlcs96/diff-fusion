@@ -10,8 +10,8 @@
  * fuzz-verified equivalent to the retired native body (kernel-v2 Phase 1).
  */
 
-import type { JsonValue } from "./types.js";
 import { kernelCompareJson } from "../kernel.js";
+import type { JsonValue } from "./types.js";
 
 export type ComparePath = string;
 export type CompareChange = readonly [ComparePath, readonly [JsonValue, JsonValue]];

@@ -1,10 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Additive } from "../../../../src/application/policy/additive.js";
-import {
-  MergeContext,
-  type FieldChange,
-} from "../../../../src/application/policy/index.js";
+import { type FieldChange, MergeContext } from "../../../../src/application/policy/index.js";
 
 function ctx(): MergeContext {
   return new MergeContext("a", "b");

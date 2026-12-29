@@ -21,6 +21,12 @@ var wantExports = []string{
 	"df_compare_json",
 	"df_transform_to_cif",
 	"df_idempotency_key_hex",
+	"df_merge_batch",
+	"df_fuse",
+	"df_transform_from_cif",
+	"df_resolve",
+	"df_three_way_diff_split",
+	"df_decide_batch",
 }
 
 // TestKernelExportParity fails the moment the Rust kernel's df_* export

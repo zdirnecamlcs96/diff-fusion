@@ -20,23 +20,18 @@
  *
  * # Nested line items
  *
- * Matched elements whose `onBothChanged === "Union"` get a shallow field
- * union by default. For any field named in `nested`, a sub-`SetByKey`
- * recursively merges that field as its own keyed array, preserving
- * per-line detail (e.g. `deliveryFulfillment[*].items[]` inside a matched
- * fulfillment).
+ * Matched elements whose `onBothChanged === "Union"` get a shallow
+ * field-by-field merge against the agreed row by default. For any field
+ * named in `nested`, a sub-`SetByKey` recursively merges that field as its
+ * own keyed array, preserving per-line detail (e.g.
+ * `deliveryFulfillment[*].items[]` inside a matched fulfillment).
  */
 
-import { kernelMergeField } from "../../kernel.js";
 import type { JsonValue } from "../../domain/types.js";
 import type { SetByKeyRef } from "../../generated/policyConfig.js";
+import { kernelMergeField } from "../../kernel.js";
 import type { MergePolicyRef } from "./declaration.js";
-import type {
-  FieldChange,
-  MergeContext,
-  MergeOutcome,
-  MergePolicy,
-} from "./index.js";
+import type { FieldChange, MergeContext, MergeOutcome, MergePolicy } from "./index.js";
 
 /** Whether side-only additions flow through to the merged array. */
 export type OnAdded = "Include" | "Exclude";
@@ -83,7 +78,7 @@ export class SetByKey implements MergePolicy {
   /**
    * Per-field nested policies. When a matched pair is unioned, any field
    * name present here is recursively merged as its own keyed array rather
-   * than shallow-overlaid.
+   * than merged as one value.
    */
   nested = new Map<string, SetByKey>();
 
@@ -95,6 +90,10 @@ export class SetByKey implements MergePolicy {
 
   name(): string {
     return "set_by_key";
+  }
+
+  firstSyncAware(): boolean {
+    return true;
   }
 
   /**
@@ -128,24 +127,18 @@ export class SetByKey implements MergePolicy {
     // Null / missing field schema — can't verify anchors. Surface so the
     // user either declares it or accepts the risk.
     if (fieldSchema === null) {
-      return [
-        "no CIF schema declared for this field; cannot verify anchor wiring",
-      ];
+      return ["no CIF schema declared for this field; cannot verify anchor wiring"];
     }
     if (!isPlainObject(fieldSchema)) {
       return ["field schema must be an object"];
     }
     const ty = typeof fieldSchema.type === "string" ? fieldSchema.type : undefined;
     if (ty !== "array") {
-      return [
-        `field declared as type=${JSON.stringify(ty)}, but set_by_key requires type='array'`,
-      ];
+      return [`field declared as type=${JSON.stringify(ty)}, but set_by_key requires type='array'`];
     }
     const element = fieldSchema.element;
     if (element === undefined) {
-      return [
-        "array field has no 'element' schema; declare one to verify anchor wiring",
-      ];
+      return ["array field has no 'element' schema; declare one to verify anchor wiring"];
     }
     return this.validateAgainstElementSchema(element);
   }
@@ -165,13 +158,10 @@ export class SetByKey implements MergePolicy {
 
     const checkAnchor = (label: string, field: string, expected: "a" | "b"): void => {
       const f = elementSchema[field];
-      const role =
-        isPlainObject(f) && typeof f.anchor === "string" ? f.anchor : undefined;
+      const role = isPlainObject(f) && typeof f.anchor === "string" ? f.anchor : undefined;
       if (role === expected) return;
       if (role === undefined) {
-        errors.push(
-          `${label} '${field}' is not declared as an anchor field in the element schema`,
-        );
+        errors.push(`${label} '${field}' is not declared as an anchor field in the element schema`);
       } else {
         errors.push(
           `${label} '${field}' is declared with anchor='${role}', expected '${expected}'`,
@@ -183,18 +173,14 @@ export class SetByKey implements MergePolicy {
 
     for (const idField of this.identity) {
       if (!(idField in elementSchema)) {
-        errors.push(
-          `identity field '${idField}' not declared in element schema`,
-        );
+        errors.push(`identity field '${idField}' not declared in element schema`);
       }
     }
 
     for (const [nestedField, nestedPolicy] of this.nested) {
       const f = elementSchema[nestedField];
       if (f === undefined) {
-        errors.push(
-          `nested field '${nestedField}' not declared in element schema`,
-        );
+        errors.push(`nested field '${nestedField}' not declared in element schema`);
         continue;
       }
       if (!isPlainObject(f)) {
@@ -212,9 +198,7 @@ export class SetByKey implements MergePolicy {
       }
       const inner = f.element;
       if (inner === undefined) {
-        errors.push(
-          `nested field '${nestedField}' has no 'element' schema declared`,
-        );
+        errors.push(`nested field '${nestedField}' has no 'element' schema declared`);
         continue;
       }
       for (const e of nestedPolicy.validateAgainstElementSchema(inner)) {
@@ -256,13 +240,8 @@ function toNestedRef(nested: ReadonlyMap<string, SetByKey>): Record<string, SetB
   return out;
 }
 
-function isPlainObject(
-  value: JsonValue | undefined,
-): value is { [k: string]: JsonValue } {
+function isPlainObject(value: JsonValue | undefined): value is { [k: string]: JsonValue } {
   return (
-    value !== null &&
-    value !== undefined &&
-    typeof value === "object" &&
-    !Array.isArray(value)
+    value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value)
   );
 }

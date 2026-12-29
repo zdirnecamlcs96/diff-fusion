@@ -1,12 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MergeContext, type MergeOutcome } from "../../../../src/application/policy/index.js";
+import { OwnedBy } from "../../../../src/application/policy/ownedBy.js";
 import { threeWayDiff } from "../../../../src/domain/diff/threeWay.js";
 import type { JsonValue } from "../../../../src/domain/types.js";
-import {
-  MergeContext,
-  type MergeOutcome,
-} from "../../../../src/application/policy/index.js";
-import { OwnedBy } from "../../../../src/application/policy/ownedBy.js";
 
 function ctx(): MergeContext {
   return new MergeContext("sys_a", "sys_b");

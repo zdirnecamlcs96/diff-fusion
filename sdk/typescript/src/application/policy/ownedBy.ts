@@ -8,12 +8,7 @@
 
 import { kernelMergeField } from "../../kernel.js";
 import type { MergePolicyRef } from "./declaration.js";
-import type {
-  FieldChange,
-  MergeContext,
-  MergeOutcome,
-  MergePolicy,
-} from "./index.js";
+import type { FieldChange, MergeContext, MergeOutcome, MergePolicy } from "./index.js";
 
 /**
  * Owner is declared by system label — must match `ctx.system_a` or

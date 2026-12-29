@@ -1,0 +1,90 @@
+{
+  "name": "1.1-append-partial-failure",
+  "plan": "1.1",
+  "description": "Append: ancestor [x], A adds a1, B adds b1. Same failure and retry. Each item appears exactly once.",
+  "orchestrator": "cycle",
+  "entityType": "purchase_order",
+  "policies": {
+    "fields": {
+      "notes": {
+        "kind": "append"
+      }
+    }
+  },
+  "seed": [
+    {
+      "id": "PO-1",
+      "a": {
+        "notes": [
+          "x",
+          "a1"
+        ]
+      },
+      "b": {
+        "notes": [
+          "x",
+          "b1"
+        ]
+      },
+      "state": {
+        "notes": [
+          "x"
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "failUpserts",
+      "side": "b",
+      "ids": [
+        "PO-1"
+      ]
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Error"
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Synced"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "NoOp"
+    }
+  ],
+  "final": {
+    "PO-1": {
+      "a": {
+        "notes": [
+          "x",
+          "a1",
+          "b1"
+        ]
+      },
+      "b": {
+        "notes": [
+          "x",
+          "a1",
+          "b1"
+        ]
+      },
+      "agreed": {
+        "notes": [
+          "x",
+          "a1",
+          "b1"
+        ]
+      },
+      "settled": true
+    }
+  }
+}

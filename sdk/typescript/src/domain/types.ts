@@ -5,13 +5,7 @@ import { z } from "zod";
  * side: objects are string-keyed maps, arrays are ordered, numbers are finite
  * f64. Use `unknown`-narrowed callers, never `any`.
  */
-export type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | JsonValue[]
-  | { [k: string]: JsonValue };
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
 
 /**
  * Runtime mirror of {@link JsonValue}. The `z.ZodType<JsonValue>` annotation
@@ -44,13 +38,7 @@ export type AnchorRole = "a" | "b";
  * (matches Rust `#[serde(rename_all = "lowercase")]`), so the string-literal
  * union doubles as both the runtime tag and the JSON encoding.
  */
-export type CifType =
-  | "string"
-  | "number"
-  | "boolean"
-  | "object"
-  | "array"
-  | "null";
+export type CifType = "string" | "number" | "boolean" | "object" | "array" | "null";
 
 export const CIF_TYPES: readonly CifType[] = [
   "string",
@@ -64,9 +52,7 @@ export const CIF_TYPES: readonly CifType[] = [
 /** Parse a `CifType` from a string. Returns `undefined` for unknown inputs. */
 export function cifTypeFromString(s: string): CifType | undefined {
   const lower = s.toLowerCase();
-  return (CIF_TYPES as readonly string[]).includes(lower)
-    ? (lower as CifType)
-    : undefined;
+  return (CIF_TYPES as readonly string[]).includes(lower) ? (lower as CifType) : undefined;
 }
 
 /** Identity on the wire — kept for parity with Rust `Display`. */
@@ -190,24 +176,16 @@ export class CifFieldDefinitionBuilder {
 }
 
 /** Shorthand factory matching the Rust `CifFieldDefinition::new(...)` entry point. */
-export function cifFieldDefinition(
-  fieldType: string,
-): CifFieldDefinitionBuilder {
+export function cifFieldDefinition(fieldType: string): CifFieldDefinitionBuilder {
   return new CifFieldDefinitionBuilder(fieldType);
 }
 
-export type ValidationResult =
-  | { ok: true }
-  | { ok: false; error: string };
+export type ValidationResult = { ok: true } | { ok: false; error: string };
 
-export type SchemaValidationResult =
-  | { ok: true }
-  | { ok: false; errors: string[] };
+export type SchemaValidationResult = { ok: true } | { ok: false; errors: string[] };
 
 /** Structural validation for a single field definition. */
-export function validateFieldDefinition(
-  field: CifFieldDefinition,
-): ValidationResult {
+export function validateFieldDefinition(field: CifFieldDefinition): ValidationResult {
   if (cifTypeFromString(field.type) === undefined) {
     return { ok: false, error: `Unsupported type: ${field.type}` };
   }
@@ -274,10 +252,7 @@ export function toJsonSchema(fields: SchemaFields): JsonValue {
 }
 
 /** Validate a JSON value against a declared field list. */
-export function validateSchema(
-  fields: SchemaFields,
-  value: JsonValue,
-): SchemaValidationResult {
+export function validateSchema(fields: SchemaFields, value: JsonValue): SchemaValidationResult {
   const errors: string[] = [];
   if (!isPlainObject(value)) {
     errors.push("Value must be an object");
@@ -302,10 +277,7 @@ export function validateSchema(
 }
 
 /** Check that a JSON value matches an expected type name. */
-export function validateFieldType(
-  value: JsonValue,
-  expectedType: string,
-): ValidationResult {
+export function validateFieldType(value: JsonValue, expectedType: string): ValidationResult {
   const actual = jsonValueKind(value);
   if (actual === expectedType) {
     return { ok: true };
@@ -325,12 +297,8 @@ function jsonValueKind(value: JsonValue): CifType {
   return "object";
 }
 
-function isPlainObject(
-  value: JsonValue,
-): value is { [k: string]: JsonValue } {
-  return (
-    value !== null && typeof value === "object" && !Array.isArray(value)
-  );
+function isPlainObject(value: JsonValue): value is { [k: string]: JsonValue } {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function stripUndefined<T extends object>(obj: T): T {

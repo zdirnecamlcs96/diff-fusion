@@ -1,0 +1,78 @@
+{
+  "name": "1.1-edit-between-failure-and-retry",
+  "plan": "1.1",
+  "description": "A user edits B between the failed push and the retry. Every change is merged exactly once: 10 + 2 + 4 = 16.",
+  "orchestrator": "cycle",
+  "entityType": "purchase_order",
+  "policies": {
+    "fields": {
+      "qty": {
+        "kind": "additive"
+      }
+    }
+  },
+  "seed": [
+    {
+      "id": "PO-1",
+      "a": {
+        "qty": 12
+      },
+      "b": {
+        "qty": 13
+      },
+      "state": {
+        "qty": 10
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "failUpserts",
+      "side": "b",
+      "ids": [
+        "PO-1"
+      ]
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Error"
+    },
+    {
+      "op": "clearFailures",
+      "side": "b"
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "PO-1",
+      "set": {
+        "qty": 14
+      }
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Synced"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "NoOp"
+    }
+  ],
+  "final": {
+    "PO-1": {
+      "a": {
+        "qty": 16
+      },
+      "b": {
+        "qty": 16
+      },
+      "agreed": {
+        "qty": 16
+      },
+      "settled": true
+    }
+  }
+}

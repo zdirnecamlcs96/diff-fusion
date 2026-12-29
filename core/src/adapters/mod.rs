@@ -8,6 +8,8 @@
 
 pub mod filesystem_ancestor;
 pub mod in_memory_ancestor;
+#[cfg(feature = "ion")]
+pub mod ion_codec;
 pub mod in_memory_escalation;
 pub mod in_memory_policy_store;
 pub mod test_memory;

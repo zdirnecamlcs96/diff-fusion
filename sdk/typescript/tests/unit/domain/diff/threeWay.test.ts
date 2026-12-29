@@ -1,9 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import {
-  changelogIsEmpty,
-  threeWayDiff,
-} from "../../../../src/domain/diff/threeWay.js";
+import { changelogIsEmpty, threeWayDiff } from "../../../../src/domain/diff/threeWay.js";
 
 describe("threeWayDiff", () => {
   it("identical inputs produce an empty changelog", () => {
@@ -99,62 +96,48 @@ describe("threeWayDiff", () => {
 
     it("A-only moves produce only source='a'", () => {
       fc.assert(
-        fc.property(
-          fc.integer(),
-          fc.integer(),
-          (ancVal, aVal) => {
-            fc.pre(ancVal !== aVal);
-            const anc = { n: ancVal };
-            const a = { n: aVal };
-            const b = { n: ancVal };
-            const log = threeWayDiff(anc, a, b);
-            return log.changes.every((c) => c.source === "a");
-          },
-        ),
+        fc.property(fc.integer(), fc.integer(), (ancVal, aVal) => {
+          fc.pre(ancVal !== aVal);
+          const anc = { n: ancVal };
+          const a = { n: aVal };
+          const b = { n: ancVal };
+          const log = threeWayDiff(anc, a, b);
+          return log.changes.every((c) => c.source === "a");
+        }),
       );
     });
 
     it("B-only moves produce only source='b'", () => {
       fc.assert(
-        fc.property(
-          fc.integer(),
-          fc.integer(),
-          (ancVal, bVal) => {
-            fc.pre(ancVal !== bVal);
-            const anc = { n: ancVal };
-            const a = { n: ancVal };
-            const b = { n: bVal };
-            const log = threeWayDiff(anc, a, b);
-            return log.changes.every((c) => c.source === "b");
-          },
-        ),
+        fc.property(fc.integer(), fc.integer(), (ancVal, bVal) => {
+          fc.pre(ancVal !== bVal);
+          const anc = { n: ancVal };
+          const a = { n: ancVal };
+          const b = { n: bVal };
+          const log = threeWayDiff(anc, a, b);
+          return log.changes.every((c) => c.source === "b");
+        }),
       );
     });
 
     it("swapping A and B inverts source (both unchanged)", () => {
       fc.assert(
-        fc.property(
-          fc.integer(),
-          fc.integer(),
-          fc.integer(),
-          (ancVal, aVal, bVal) => {
-            const anc = { n: ancVal };
-            const a = { n: aVal };
-            const b = { n: bVal };
-            const forward = threeWayDiff(anc, a, b);
-            const swapped = threeWayDiff(anc, b, a);
-            if (forward.changes.length !== swapped.changes.length) return false;
-            for (let i = 0; i < forward.changes.length; i++) {
-              const f = forward.changes[i]!;
-              const s = swapped.changes[i]!;
-              if (f.path !== s.path) return false;
-              const expected =
-                f.source === "a" ? "b" : f.source === "b" ? "a" : "both";
-              if (s.source !== expected) return false;
-            }
-            return true;
-          },
-        ),
+        fc.property(fc.integer(), fc.integer(), fc.integer(), (ancVal, aVal, bVal) => {
+          const anc = { n: ancVal };
+          const a = { n: aVal };
+          const b = { n: bVal };
+          const forward = threeWayDiff(anc, a, b);
+          const swapped = threeWayDiff(anc, b, a);
+          if (forward.changes.length !== swapped.changes.length) return false;
+          for (let i = 0; i < forward.changes.length; i++) {
+            const f = forward.changes[i]!;
+            const s = swapped.changes[i]!;
+            if (f.path !== s.path) return false;
+            const expected = f.source === "a" ? "b" : f.source === "b" ? "a" : "both";
+            if (s.source !== expected) return false;
+          }
+          return true;
+        }),
       );
     });
   });

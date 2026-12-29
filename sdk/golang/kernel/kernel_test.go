@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -12,8 +13,10 @@ type vector struct {
 	CanonicalID          string          `json:"canonicalId"`
 	CanonicalPayloadJSON string          `json:"canonicalPayloadJson"`
 	ExpectedHex          string          `json:"expectedHex"`
+	ExpectVersion        *string         `json:"expectVersion"`
 	Operation            string          `json:"operation"`
 	Payload              json.RawMessage `json:"payload"`
+	TargetSystem         string          `json:"targetSystem"`
 }
 
 func newKernel(t *testing.T) (*Kernel, context.Context) {
@@ -27,7 +30,7 @@ func newKernel(t *testing.T) (*Kernel, context.Context) {
 	return k, ctx
 }
 
-// The P4 gate: all 82 golden vectors, read straight from spec/vectors/
+// The P4 gate: all 86 golden vectors, read straight from spec/vectors/
 // (monorepo relative path — the Rust generator is the sole producer).
 func TestGoldenIdempotencyVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../spec/vectors/idempotency-vectors.json")
@@ -38,19 +41,19 @@ func TestGoldenIdempotencyVectors(t *testing.T) {
 	if err := json.Unmarshal(raw, &vs); err != nil {
 		t.Fatalf("parse vectors: %v", err)
 	}
-	if len(vs) != 82 {
-		t.Fatalf("expected 82 vectors, got %d", len(vs))
+	if len(vs) != 86 {
+		t.Fatalf("expected 86 vectors, got %d", len(vs))
 	}
 	k, ctx := newKernel(t)
 	for i, v := range vs {
-		canon, err := k.CanonicalJSON(ctx, v.Payload)
+		canon, err := k.canonicalJSON(ctx, v.Payload)
 		if err != nil {
-			t.Fatalf("vector %d CanonicalJSON: %v", i, err)
+			t.Fatalf("vector %d canonicalJSON: %v", i, err)
 		}
 		if string(canon) != v.CanonicalPayloadJSON {
 			t.Errorf("vector %d canonical: got %s want %s", i, canon, v.CanonicalPayloadJSON)
 		}
-		hex, err := k.IdempotencyKeyHex(ctx, v.CanonicalID, v.Operation, v.Payload)
+		hex, err := k.IdempotencyKeyHex(ctx, v.CanonicalID, v.TargetSystem, v.Operation, v.ExpectVersion, v.Payload)
 		if err != nil {
 			t.Fatalf("vector %d IdempotencyKeyHex: %v", i, err)
 		}
@@ -82,7 +85,7 @@ func TestDiffNullClearIsPresentNullAndUntouchedSideOmitted(t *testing.T) {
 
 func TestMergeFieldAdditiveResolves(t *testing.T) {
 	k, ctx := newKernel(t)
-	out, err := k.MergeField(ctx,
+	out, err := k.mergeField(ctx,
 		[]byte(`{"path":"qty","old_value":1,"new_from_a":3,"new_from_b":4,"source":"both"}`),
 		[]byte(`{"kind":"additive"}`),
 		[]byte(`{"system_a":"x","system_b":"y"}`))
@@ -103,7 +106,7 @@ func TestMergeFieldAdditiveResolves(t *testing.T) {
 
 func TestInconsistentSourceIsError(t *testing.T) {
 	k, ctx := newKernel(t)
-	_, err := k.MergeField(ctx,
+	_, err := k.mergeField(ctx,
 		[]byte(`{"path":"qty","old_value":1,"new_from_a":3,"source":"both"}`),
 		[]byte(`{"kind":"additive"}`),
 		[]byte(`{"system_a":"x","system_b":"y"}`))
@@ -116,5 +119,46 @@ func TestBadJSONIsError(t *testing.T) {
 	k, ctx := newKernel(t)
 	if _, err := k.ThreeWayDiff(ctx, []byte(`{`), []byte(`{}`), []byte(`{}`)); err == nil {
 		t.Error("want error for invalid JSON")
+	}
+}
+
+func TestKernelRejectedInputIsTypedError(t *testing.T) {
+	k, ctx := newKernel(t)
+	type line struct {
+		ID  string `json:"id,omitempty" cif:"id,required"`
+		Qty int    `json:"qty" cif:"qty"`
+	}
+	type order struct {
+		Lines []line `json:"lines" cif:"lines"`
+	}
+	schema, err := SchemaFromStruct(new(order), "erp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, source, message string }{
+		{"invalid JSON", `{`, "invalid source JSON: EOF while parsing an object at line 1 column 1"},
+		{"missing element id", `{"lines":[{"qty":1}]}`, "required element field 'lines.id' missing at source_path 'id'"},
+	} {
+		_, err := k.TransformToCIF(ctx, []byte(tc.source), schema, "erp")
+		var kernelErr *Error
+		if !errors.As(err, &kernelErr) {
+			t.Errorf("%s: want *Error, got %T %v", tc.name, err, err)
+			continue
+		}
+		if err.Error() != tc.message || kernelErr.Op != "df_transform_to_cif" {
+			t.Errorf("%s: got op %q message %q", tc.name, kernelErr.Op, err)
+		}
+	}
+}
+
+func TestClosedKernelErrorIsNotKernelError(t *testing.T) {
+	k, ctx := newKernel(t)
+	if err := k.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, err := k.ThreeWayDiff(ctx, []byte(`{}`), []byte(`{}`), []byte(`{}`))
+	var kernelErr *Error
+	if err == nil || errors.As(err, &kernelErr) {
+		t.Errorf("want a runtime error that is not *Error, got %T %v", err, err)
 	}
 }
