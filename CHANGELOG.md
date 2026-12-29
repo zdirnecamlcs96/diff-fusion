@@ -1,6 +1,27 @@
 # Changelog
 
-## 0.3.0-rc.4
+## 0.3.0
+
+First stable release of the 0.3 line: batch sync, one owner for a whole
+object, keyed arrays that keep the edits of both sides, a Go kernel that is
+safe to share between goroutines, and an optional Ion store format.
+
+**Before you upgrade,** read Breaking, Migration (Rust) and Changed. Fixes
+to `set_by_key`, to replaced objects and to first syncs also change merge
+results: see Fixed.
+
+### Breaking
+
+- **`SyncError` gains `RateLimited { retry_after_ms }` and `Unsupported`**,
+  and derives `Clone` (TS: kinds `"RateLimited"` with
+  `retryAfterMs`, and `"Unsupported"`).
+
+  *Migrate:* exhaustive `match`es on `SyncError` add the two arms.
+  `RateLimited` means "wait `retry_after_ms`, else back off".
+- **A policy key `<path>.*` is a wildcard entry.** Before, it was an exact
+  entry for a field named `*`.
+
+  *Migrate:* write `<path>.\*` for a field named `*`. (#7)
 
 ### Migration (Rust)
 
@@ -14,6 +35,58 @@
 
 ### Added
 
+- **Rust batch orchestrator.**
+  `application::batch_orchestrator::BatchOrchestrator::run_batch`, with
+  `BatchClock`, `RateLimiter` / `TokenBucketRateLimiter`, `RetryPolicy`,
+  `DeletePolicy`, `with_depends_on` and a `BatchReport`. `AncestorStore`
+  gains `get_many`, `compare_and_put_many`, leases, checkpoints and links
+  (default methods), implemented by both bundled stores and checked by
+  `assert_batch_store_contract` / `assert_link_store_contract`.
+  `BatchSystemPort::delete_many` (default: unsupported).
+  `TestMemoryAdapter::{timeout_upserts_for, clear_injected_failures,
+  delete_record}`.
+- **Shared scenarios.** `spec/scenarios/*.json` (partial failures,
+  concurrent cycles, batch failures, e2e-flaky at small scale), run by `core/tests/scenario_tests.rs`
+  and `tests/integration/scenarios.test.ts`.
+- **Create, link and delete in batch runs.** Link table on the
+  store (`getLinks`, `compareAndPutLinks`; filesystem: `__links/`),
+  checked by `assertLinkStoreContract`. `FetchedRecord.deleted`, optional
+  `BatchSystemPort.deleteMany`, `DeletePolicy` (`Escalate` default,
+  `Propagate`, `Ignore`) and `dependsOn` in `BatchOrchestratorConfig`.
+  `TestMemoryAdapter.deleteRecord` and `timeoutUpsertsFor`. TLA+:
+  `spec/tla/CreateLink.tla`.
+- **Batch orchestrator, TypeScript.**
+  `BatchOrchestrator.runBatch(entityType, ChangedSince | Ids)` returns a
+  `BatchReport`. New `RateLimiter` port with a default
+  `TokenBucketRateLimiter`. Retries use exponential backoff with jitter.
+  Optional `AncestorStore` methods: `getMany`, `compareAndPutMany(entries,
+  fence?)`, `acquireLease` / `renewLease` / `releaseLease` (fencing
+  tokens, as in `spec/tla/BatchLease.tla`) and `getCheckpoint` /
+  `putCheckpoint`. Both bundled stores implement them, checked by the new
+  `assertBatchStoreContract`. The filesystem store keeps leases in
+  `__leases/` and checkpoints in `__checkpoints/`.
+  `TestMemoryAdapter.clearInjectedFailures()`.
+- **`decide_batch`.** New pure
+  `application::decide::{decide, decide_batch}` (in `application`, not
+  `domain`, because it uses the policy resolver). Wire
+  entry `decide_batch` / wasip1 `df_decide_batch`, TS `kernelDecideBatch`
+  / `kernelDecideBatchRaw`, Go `Kernel.DecideBatch`. Schemas are
+  `spec/schema/decide-batch-{input,output}.schema.json` (one record
+  each; the wire format is an array), with generated TS zod types.
+  Vectors: `spec/vectors/decide-batch-vectors.json`
+  (`core/examples/gen_decide_batch_vectors.rs`).
+- **`BatchSystemPort`.** New `ports::batch_system`
+  (TS `ports/batchSystem`): `list_changed_since`, `fetch_many`,
+  `find_many_by_canonical_id`, `upsert_many`, `max_batch_size`, with
+  default implementations and the `Batched(port)` wrapper.
+  `Page::has_more` lets a caller tell
+  "more pages" from "resume cursor for the next run".
+  `TestMemoryAdapter` implements it natively with `with_max_batch_size`,
+  `with_latency_ms`, `with_rate_limit` (virtual clock: `clock_ms`,
+  `advance_clock`), `fail_upserts_for` and `api_calls`. Its single-record
+  calls also count as API calls and pass the rate limit.
+  `assert_batch_port_contract` / `assertBatchPortContract` check the batch
+  rules.
 - **Wildcard policy entries.** A key `<path>.*` in `fields` applies to
   `<path>` and to every path inside it, at any depth. Lookup order: the exact
   entry, else the wildcard entry with the longest prefix, else `default`.
@@ -35,7 +108,6 @@
 - Docs: how to read a rejected edit from the `DecideBatch` output
   (`docs/sdks/go.md`), and that a field inside a `set_by_key` row has no owner
   of its own (`docs/concepts.md`). (#12)
-
 - **One version for every SDK.** A version tag releases Rust, TypeScript and Go
   together, and CI fails when their versions differ. The TypeScript package is
   attached to each GitHub release.
@@ -57,9 +129,6 @@
 - **Performance page.** `docs/performance.md` compares one-at-a-time and
   batch syncs and breaks `decideBatch` down by stage. `npm run
   bench:profile` and `examples/profile_decide.rs` reproduce it.
-
-### Added
-
 - **Benchmarks.** Criterion kernel benches
   (`core/benches/kernel.rs`), Go `testing.B` benches, and end-to-end
   runners in Rust (`examples/bench_batch.rs`) and TS (`npm run
@@ -78,16 +147,11 @@
   `docs/performance.md`. `BatchOrchestrator` now runs
   split diff + resolve per record. `decide_batch` stays exported, and its
   vectors pass in Rust, TS and Go. `tests/bench/kernel.ts` re-measures it
-  into `bench-results/decide-batch.json`.
-
+  into `bench-results/typescript/decide-batch.json`.
 - `decide_batch` no longer copies each parsed record twice: about 25% less
   kernel time.
 - Rust batch runs use 34–46% less peak memory in the benchmarks.
 - `npm run lint` passes and runs in CI.
-- **A policy key `<path>.*` is a wildcard entry.** Before, it was an exact
-  entry for a field named `*`.
-
-  *Migrate:* write `<path>.\*` for a field named `*`. (#7)
 - **A first cycle stores a state** when it ends without a conflict, also when
   it changes nothing. Its outcome is still `NoOp`. Of two first cycles of one
   idle entity at the same time, one now ends with `StaleWrite`. (#11)
@@ -139,9 +203,11 @@
   else by identity; a matched pair becomes one row with A's fields and B's
   fields laid over them. A first sync can therefore write rows to side A
   too. (#11)
-- Docs: the adapter guide and the TypeScript SDK page match the code. (#8)
+- Docs: the README files, guides, SDK pages, `ARCHITECTURE.md`, `ROADMAP.md`
+  and `CONTRIBUTING.md` match the code. The Rust samples handle the `Result`
+  of `build()`, and the sync cycle is described in its real order: commit the
+  decision, then push. (#8, #15)
 - The rebuilt wasm is in the TypeScript and Go SDKs.
-
 - `migrateLegacyFiles` / `migrate_legacy_files` skip the `__leases`,
   `__checkpoints` and `__links` directories. In TS the migration
   failed once a batch run had written a lease. Entity types whose
@@ -150,75 +216,6 @@
   range, nesting beyond the recursion limit) its own `invalid record` error.
   Before, one such record failed the whole call. The rebuilt wasm is in the
   TypeScript and Go SDKs. (#3)
-
-Batch sync, benchmarks and the optional Ion store format.
-
-### Breaking
-
-- **`SyncError` gains `RateLimited { retry_after_ms }` and `Unsupported`**,
-  and derives `Clone` (TS: kinds `"RateLimited"` with
-  `retryAfterMs`, and `"Unsupported"`).
-
-  *Migrate:* exhaustive `match`es on `SyncError` add the two arms.
-  `RateLimited` means "wait `retry_after_ms`, else back off".
-
-### Added
-
-- **Rust batch orchestrator.**
-  `application::batch_orchestrator::BatchOrchestrator::run_batch`, with
-  `BatchClock`, `RateLimiter` / `TokenBucketRateLimiter`, `RetryPolicy`,
-  `DeletePolicy`, `with_depends_on` and a `BatchReport`. `AncestorStore`
-  gains `get_many`, `compare_and_put_many`, leases, checkpoints and links
-  (default methods), implemented by both bundled stores and checked by
-  `assert_batch_store_contract` / `assert_link_store_contract`.
-  `BatchSystemPort::delete_many` (default: unsupported).
-  `TestMemoryAdapter::{timeout_upserts_for, clear_injected_failures,
-  delete_record}`.
-- **Shared scenarios.** `spec/scenarios/*.json` (partial failures,
-  concurrent cycles, batch failures, e2e-flaky at small scale), run by `core/tests/scenario_tests.rs`
-  and `tests/integration/scenarios.test.ts`.
-
-- **Create, link and delete in batch runs.** Link table on the
-  store (`getLinks`, `compareAndPutLinks`; filesystem: `__links/`),
-  checked by `assertLinkStoreContract`. `FetchedRecord.deleted`, optional
-  `BatchSystemPort.deleteMany`, `DeletePolicy` (`Escalate` default,
-  `Propagate`, `Ignore`) and `dependsOn` in `BatchOrchestratorConfig`.
-  `TestMemoryAdapter.deleteRecord` and `timeoutUpsertsFor`. TLA+:
-  `spec/tla/CreateLink.tla`.
-- **Batch orchestrator, TypeScript.**
-  `BatchOrchestrator.runBatch(entityType, ChangedSince | Ids)` returns a
-  `BatchReport`. New `RateLimiter` port with a default
-  `TokenBucketRateLimiter`. Retries use exponential backoff with jitter.
-  Optional `AncestorStore` methods: `getMany`, `compareAndPutMany(entries,
-  fence?)`, `acquireLease` / `renewLease` / `releaseLease` (fencing
-  tokens, as in `spec/tla/BatchLease.tla`) and `getCheckpoint` /
-  `putCheckpoint`. Both bundled stores implement them, checked by the new
-  `assertBatchStoreContract`. The filesystem store keeps leases in
-  `__leases/` and checkpoints in `__checkpoints/`.
-  `TestMemoryAdapter.clearInjectedFailures()`.
-
-- **`decide_batch`.** New pure
-  `application::decide::{decide, decide_batch}` (in `application`, not
-  `domain`, because it uses the policy resolver). Wire
-  entry `decide_batch` / wasip1 `df_decide_batch`, TS `kernelDecideBatch`
-  / `kernelDecideBatchRaw`, Go `Kernel.DecideBatch`. Schemas are
-  `spec/schema/decide-batch-{input,output}.schema.json` (one record
-  each; the wire format is an array), with generated TS zod types.
-  Vectors: `spec/vectors/decide-batch-vectors.json`
-  (`core/examples/gen_decide_batch_vectors.rs`).
-
-- **`BatchSystemPort`.** New `ports::batch_system`
-  (TS `ports/batchSystem`): `list_changed_since`, `fetch_many`,
-  `find_many_by_canonical_id`, `upsert_many`, `max_batch_size`, with
-  default implementations and the `Batched(port)` wrapper.
-  `Page::has_more` lets a caller tell
-  "more pages" from "resume cursor for the next run".
-  `TestMemoryAdapter` implements it natively with `with_max_batch_size`,
-  `with_latency_ms`, `with_rate_limit` (virtual clock: `clock_ms`,
-  `advance_clock`), `fail_upserts_for` and `api_calls`. Its single-record
-  calls also count as API calls and pass the rate limit.
-  `assert_batch_port_contract` / `assertBatchPortContract` check the batch
-  rules.
 
 ## 0.2.0
 

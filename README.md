@@ -34,7 +34,7 @@ System B ─▶ Canonical ─┘          │
                                   ▼
                               Resolve per-field policies
                                   │
-                                  ├── clean: push stale side(s), commit ancestor LAST
+                                  ├── clean: commit the decision, then push stale side(s)
                                   └── conflicts: route to escalation queue
 ```
 
@@ -50,6 +50,11 @@ System B ─▶ Canonical ─┘          │
 - ✅ `SyncEngine` facade — one builder, no `Arc<dyn …>` ceremony; full layered module tree (`domain / application / ports / adapters / drivers`)
 - ✅ The detection-only facade (`DiffFusion`) stays available as a Tier-0 entry point
 - ✅ Passive `Observer` hook (`ports::observer`) + `diff_fusion_observe::HttpObserver` companion crate — stream pipeline events from your own program to any HTTP capture endpoint. See `examples/observe_demo.rs`.
+- ✅ Wildcard policy entries: `supplier.*` applies to `supplier` and every path inside it
+- ✅ First sync of an entity keeps the rows of both sides in a keyed (`set_by_key`) array
+- ✅ Keyed-array rows are checked: a missing or duplicate identity is a conflict; `Union` merges a row field by field
+- ✅ A patch does not write `null` for a field the side does not hold
+- ✅ Batch runs (`BatchOrchestrator`): a record blocked by a conflict is retried on every changed-since run until the conflict is gone
 
 **What it's *not*:** a workflow engine, a real-time event bus, a generic
 ETL tool, or a CRDT. See `ROADMAP.md` for the out-of-scope list and why.
@@ -96,7 +101,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.4" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0" }
 serde_json = "1.0"
 ```
 
@@ -214,9 +219,11 @@ That's it! No need to understand transformers, comparators, or internal function
 
 ### 3. Run the comparison
 
+Save the three files in `core/`.
+
 ```bash
-cargo run -- diff tests/fixtures/a.json tests/fixtures/b.json \
-  --schema tests/fixtures/schema.json \
+cargo run -- diff a.json b.json \
+  --schema schema.json \
   --format-a format_a \
   --format-b format_b
 ```
@@ -311,12 +318,12 @@ Automatically converts between:
 
 - String ↔ Number (`"5"` becomes `5`)
 - String ↔ Boolean (`"true"` becomes `true`)
-- Number ↔ Boolean (`0` becomes `false`)
+- Number → Boolean (`0` becomes `false`)
 
 ## CLI Options
 
 ```bash
-diff_fusion diff <file_a> <file_b> --schema <schema> [OPTIONS]
+diff-fusion diff <file_a> <file_b> --schema <schema> [OPTIONS]
 
 OPTIONS:
     --schema <schema>         Schema file (required)
@@ -324,32 +331,16 @@ OPTIONS:
     --format-b <format_b>     Format ID for file B [default: format_b]
 ```
 
+`diff-fusion store-convert <dir> --to json|ion-text|ion-binary` rewrites the files of a filesystem store in another format. The Ion formats need the `ion` feature.
+
 ## Examples
-
-### CLI Examples
-
-Sample data files are in `tests/fixtures/`:
-
-```bash
-# Basic comparison with different formats
-cargo run -- diff tests/fixtures/a.json tests/fixtures/b.json \
-  --schema tests/fixtures/schema.json \
-  --format-a format_a \
-  --format-b format_b
-
-# Nested vs flat structures
-cargo run -- diff tests/fixtures/nested_a.json tests/fixtures/nested_b.json \
-  --schema tests/fixtures/nested_schema.json \
-  --format-a nested_format \
-  --format-b flat_format
-```
 
 ### Library Examples
 
-See `examples/rust_library_usage.rs` for how to use diff-fusion as a library:
+See `examples/facade_usage.rs` for how to use diff-fusion as a library:
 
 ```bash
-cargo run --example rust_library_usage
+cargo run --example facade_usage
 ```
 
 ## License

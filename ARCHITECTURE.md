@@ -3,9 +3,7 @@
 > This document describes the Rust crate. File paths are relative to
 > `core/` (e.g. `src/domain/…` means `core/src/domain/…`).
 
-This document is the map. For *why* the design is shaped this way, read
-`App.md`. For *how to work inside the code*, read `New claude.md`. This
-file tells you where things live and how they fit together.
+This file tells you where things live and how they fit together.
 
 ---
 
@@ -37,13 +35,13 @@ flowchart TB
     D1[error<br/>SyncError categories]
     D2[idempotency<br/>blake3 key function]
     D3[diff<br/>two-way + three-way]
-    D4[types / cif_trait<br/>CIF shapes]
+    D4[json_path<br/>dotted paths]
   end
 
   subgraph L2["Layer ii · Application (use cases)"]
     direction LR
     A1[policy<br/>MergePolicy, PolicyMap, resolve]
-    A2[presets<br/>named philosophy builders]
+    A2[batch_orchestrator<br/>many records per run]
     A3[orchestrator<br/>the 7-step cycle]
     A4[transform<br/>schema-driven CIF mapping]
   end
@@ -99,8 +97,7 @@ src/
 │  ├─ diff/
 │  │  ├─ mod.rs
 │  │  └─ three_way.rs   Changelog with per-field source: A|B|Both
-│  ├─ types.rs          CIF types, field definitions, schema trait
-│  └─ cif_trait.rs      Legacy CIF schema trait
+│  └─ json_path.rs      Dotted path escaping
 │
 ├─ application/         Use cases; depends on domain + ports
 │  ├─ orchestrator.rs   Orchestrator, run_cycle_at, run_shadow
@@ -114,18 +111,25 @@ src/
 │  │  ├─ invariants.rs  Tier 2 · post-merge predicates
 │  │  ├─ structural.rs  Tier 3 · SetByKey collection merges
 │  │  └─ declaration.rs Serde-ready policy declarations
-│  ├─ presets.rs        one_way_from / prefer_system / …
+│  ├─ batch_orchestrator.rs  Batch runs
+│  ├─ decide.rs         Per-record and batch decisions
+│  ├─ capture.rs        Snapshot for observers
 │  └─ transform.rs      Schema-driven JSON → CIF
 │
 ├─ ports/               Abstract interfaces at the boundary
 │  ├─ system.rs         SystemPort, ExternalRef, Capabilities
 │  ├─ ancestor.rs       AncestorStore trait + SyncState / Pending types
-│  └─ escalation.rs     EscalationQueue trait + item type
+│  ├─ escalation.rs     EscalationQueue trait + item type
+│  ├─ batch_system.rs   BatchSystemPort trait
+│  ├─ conformance.rs    Contract checks for port implementations
+│  ├─ observer.rs       Observer trait + Capture payload
+│  └─ policy_store.rs   PolicyStore trait
 │
 ├─ adapters/            Concrete port implementations
 │  ├─ test_memory.rs          Reference SystemPort for tests
 │  ├─ in_memory_ancestor.rs   InMemoryAncestorStore
 │  ├─ in_memory_escalation.rs InMemoryEscalationQueue
+│  ├─ in_memory_policy_store.rs InMemoryPolicyStore
 │  ├─ filesystem_ancestor.rs  FilesystemAncestorStore (durable; JSON, or Ion via `Format`)
 │  └─ ion_codec.rs            JSON ↔ Ion, typed by a CIF schema (feature `ion`)
 │
@@ -133,7 +137,9 @@ src/
 │  ├─ sync_engine.rs    SyncEngine facade (Tier-1 API)
 │  ├─ facade.rs         DiffFusion (Tier-0 detection-only API)
 │  ├─ cli.rs            Clap argument parsing
-│  └─ wasm.rs           WASM kernel boundary driver
+│  ├─ wasm.rs           WASM kernel boundary driver
+│  ├─ wasip1.rs         wasip1 kernel boundary driver
+│  └─ wire.rs           JSON wire functions shared by both
 │
 ├─ lib.rs               Module tree + crate-root re-exports
 └─ main.rs              Binary entry point
@@ -173,7 +179,7 @@ tests/integration/
 └─ filesystem_ancestor_tests.rs  Durable ancestor store (atomic writes, hashed paths)
 ```
 
-The full suite (lib unit tests + 8 integration files + doctests) must
+The full suite (lib unit tests, the files in `tests/`, and doctests) must
 report **0 failed, 0 ignored**. An ignored test is dead code — either fix
 it or delete it.
 
@@ -189,8 +195,8 @@ flowchart LR
   Drivers["drivers/<br/>sync_engine · facade · cli"]
   Adapters["adapters/<br/>test_memory · in_memory_ancestor · in_memory_escalation"]
   Ports["ports/<br/>system · ancestor · escalation"]
-  App["application/<br/>policy · orchestrator · presets · transform"]
-  Domain["domain/<br/>error · idempotency · diff · types · cif_trait"]
+  App["application/<br/>policy · orchestrator · batch_orchestrator · decide · transform"]
+  Domain["domain/<br/>error · idempotency · diff · compare · json_path"]
 
   Drivers --> App
   Drivers --> Adapters
@@ -212,7 +218,7 @@ flowchart LR
 
 **The forbidden arrow:** any line from the domain or application rings
 into an adapter module. If you see `use crate::adapters::…` inside
-`src/orchestrator.rs` or `src/policy/…`, that is a bug — the port
+`src/application/orchestrator.rs` or `src/application/policy/…`, that is a bug — the port
 abstraction exists precisely so the caller does not need that import.
 
 **Current audit:** no forbidden imports. `orchestrator` reaches the
@@ -223,8 +229,7 @@ and the `SystemPort` trait bound.
 
 ## § 04 — Data flow · the sync cycle
 
-One pass of `Orchestrator::run_cycle_at`. Numbered steps follow
-App.md § 05.
+One pass of `Orchestrator::run_cycle_at`.
 
 ```mermaid
 flowchart TB
@@ -256,7 +261,7 @@ flowchart TB
   end
 
   S3 --> C2{Conflicts?}
-  C2 -->|yes| ESC[escalation.push<br/>→ Escalated]
+  C2 -->|yes| ESC[escalation.upsert<br/>→ Escalated]
   ESC --> StopNoWrite([return — state UNCHANGED])
 
   C2 -->|no| S5
@@ -501,15 +506,14 @@ flowchart TB
 **The discipline** — if you reach for Tier 4 (custom resolver) for more
 than 5% of fields, stop and ask whether a new Tier 1 strategy should be
 promoted. If a policy needs conditional logic, ask whether the canonical
-model should be restructured so the rule becomes trivial
-(see App.md § 04 — "the deeper rule").
+model should be restructured so the rule becomes trivial.
 
 **Growth guardrail** — `application/policy/` is already about a third
 of the kernel by line count. A new merge-policy tier means: a new file
 under `application/policy/`, golden vectors in `spec/vectors/`, and a
 conformance vector-count bump in all three runtimes (Rust, TS, Go). If
-any single policy file grows past ~700 lines (the current ceiling,
-held by `structural.rs`), split it into a submodule directory instead
+any single policy file grows past ~700 lines (`structural.rs`, at about 950,
+is already past it), split it into a submodule directory instead
 of letting it keep growing.
 
 ---
@@ -545,9 +549,9 @@ Three common "how do I add ___?" answers.
 
 1. If a single field needs it → implement `MergePolicy` inline next to
    the schema (Tier 4). No new module.
-2. If three or more fields need it → add `src/policy/my_strategy.rs` as
+2. If three or more fields need it → add `src/application/policy/my_strategy.rs` as
    a Tier 1 strategy. Re-export from `policy/mod.rs`.
-3. Add a `MergePolicyRef` variant in `policy/declaration.rs` so the
+3. Add a `MergePolicyRef` variant in `application/policy/declaration.rs` so the
    strategy can be declared in schema JSON.
 4. Property-based tests for any declared properties (commutativity,
    idempotency).
@@ -555,11 +559,8 @@ Three common "how do I add ___?" answers.
 ### Add a persistent ancestor store or escalation queue
 
 1. Create `src/adapters/my_store.rs` (adapters, not ports — the trait
-   stays in `src/ancestor.rs`).
+   stays in `src/ports/`).
 2. Implement `AncestorStore` or `EscalationQueue`.
-3. Once persistent impls exist, move the in-memory impls from
-   `ancestor.rs` / `escalation.rs` into `adapters/in_memory_stores.rs`
-   so only the trait lives at the port level.
 
 ### Capture a snapshot for analysis
 
@@ -599,7 +600,7 @@ and the `TLA+` CI job must pass.
 
 1. **The canonical core never imports from an adapter.** `orchestrator`,
    `policy`, `diff`, `idempotency`, `port`, `ancestor`, `escalation` do
-   not contain the substring `crate::adapters` anywhere.
+   not import from `crate::adapters` outside tests.
 2. **Nothing above the port layer branches on system identity.** A
    comparison like `if system_type == "netsuite"` outside
    `adapters/netsuite/` is an architectural leak — the caller should be
@@ -642,7 +643,7 @@ preserve-both — the Dropbox/Synology pattern):
 code using `SyncEngine` can route conflicts without reaching into
 internal types.
 
-[conflict]: application/policy/struct.UnresolvedConflict.html
+[conflict]: core/src/application/policy/mod.rs
 
 ### Partial failure
 
@@ -724,7 +725,7 @@ systems in a single merge step. Concretely: the core types assume two new
 sides and one ancestor.
 
 ```rust
-MergeContext { system_a, system_b }                    // two labels
+MergeContext { system_a, system_b, first_sync }        // two labels
 FieldChange  { old_value, new_from_a, new_from_b }     // two new values
 SetByKey     { a_anchor, b_anchor,
                on_added_in_a, on_added_in_b,
@@ -753,9 +754,9 @@ infra that already provides serialisation guarantees.
   `hash(canonical_id + target_system + op + expect_version + payload)` — so
   infrastructure can dedupe
   replays without the library knowing how.
-- **Ancestor-last commit order**: compute → push to stale sides → wait for
-  confirmations → commit ancestor. Any reordering breaks cycle coherence;
-  see § 09 invariant #4.
+- **Decision-first commit order**: compute → commit the decision with
+  pending writes → push to stale sides → move each base on confirmation.
+  See § 09 invariant #4.
 - **Port traits** (`SystemPort`, `AncestorStore`, `EscalationQueue`) that
   expose exactly the surface infrastructure needs to serialise correctly.
 
@@ -771,7 +772,7 @@ infra that already provides serialisation guarantees.
 
 ### 11.4 The one concurrency rule the library does enforce
 
-`AncestorStore::put` **must be a serialisation point**: two successful
+`AncestorStore::compare_and_put` **must be a serialisation point**: two successful
 puts against the same `(entity_type, canonical_id)` with the same
 "expected previous" version must not both win. The *implementation* (CAS,
 lock, transaction, conditional write — whichever the backing store
@@ -799,5 +800,5 @@ retry loop inside `domain/` or `application/`.
 
 ---
 
-*Read `App.md` for the prior-art design, `ROADMAP.md` for scope, and
-`New claude.md` for the rules of the road when working in the code.*
+*Read `ROADMAP.md` for scope and `CONTRIBUTING.md` for the rules of the road
+when working in the code.*

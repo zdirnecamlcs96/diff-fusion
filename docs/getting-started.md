@@ -8,7 +8,7 @@ nav_order: 2
 
 ## Install
 
-Nothing is published to crates.io or npm yet. Every SDK has the same version:
+diff-fusion is not published to crates.io or npm. Every SDK has the same version:
 Rust and Go install from the version's git tag, TypeScript from the package
 attached to its GitHub release.
 
@@ -16,14 +16,14 @@ attached to its GitHub release.
 
 ```toml
 [dependencies]
-diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0-rc.4" }
+diff_fusion = { git = "https://github.com/zdirnecamlcs96/diff-fusion.git", tag = "v0.3.0" }
 serde_json = "1.0"
 ```
 
 ### TypeScript
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.4/diff-fusion-ts-0.3.0-rc.4.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
 ```
 
 Requires Node ≥ 20, ESM-only, `"module": "NodeNext"` (or bundler
@@ -32,7 +32,7 @@ equivalent) in `tsconfig.json`.
 ### Go
 
 ```bash
-go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.4
+go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0
 ```
 
 This pulls the kernel package only — see
@@ -106,7 +106,8 @@ b.seed("e", "1", json!({"q": 12}));
 let engine = SyncEngine::builder(a, b)
     .policy("q", Box::new(Additive))
     .seed_ancestor("e", "1", json!({"q": 10}))
-    .build();
+    .build()
+    .unwrap();
 
 let out = engine.sync("e", "1").await.unwrap();
 assert!(matches!(out, CycleOutcome::Synced { .. }));
@@ -119,9 +120,11 @@ field — here, `Additive` accumulates both sides' deltas on `"q"`.
 store for a fresh entity (in real use, the store fills in from prior
 cycles). `.build()` assembles the orchestrator.
 
+An entity with no stored state is a first sync: side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them. A `set_by_key` array keeps the rows of both sides (with the default `on_added_in_a` / `on_added_in_b` of `Include`). See [Sync state]({{ site.baseurl }}/concepts#sync-state).
+
 `.sync(entity_type, canonical_id).await` runs one full cycle — pull both
-sides, diff against the ancestor, resolve policies, push stale sides,
-commit the ancestor — and returns a `CycleOutcome`: `Synced { pushed_to }`
+sides, diff against the stored sync state, resolve policies, commit the
+decision, push stale sides — and returns a `CycleOutcome`: `Synced { pushed_to }`
 on success, `NoOp` if nothing changed, or an escalation if a conflict
 couldn't be resolved.
 

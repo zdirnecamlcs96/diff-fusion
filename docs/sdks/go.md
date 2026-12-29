@@ -12,7 +12,7 @@ Kernel delivery only: a `wasm32-wasip1` build of the Rust kernel, run by [wazero
 ## Install
 
 ```bash
-go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0-rc.4
+go get github.com/zdirnecamlcs96/diff-fusion/sdk/golang/kernel@v0.3.0
 ```
 
 ```go
@@ -61,9 +61,11 @@ The `set_by_key` policy declaration in the policy document carries the full conf
 - `PreferB`: keep B's row.
 - `Union`: merge the two rows field by field, see [Merge policies]({{ site.baseurl }}/concepts#merge-policies).
 
+A row without a value for every `identity` field, or two rows with one identity, are a conflict.
+
 ## First sync
 
-When an entity has no stored state, pass one side's document (A) as the ancestor and as both bases, and set `"first_sync": true` in the `ctx` JSON. A `set_by_key` array then keeps the rows of both sides. An empty ancestor `{}` with the flag gives the same rows. Without the flag, a row that only A holds reads as removed by B and is deleted. Do not set the flag once you store an agreed document for the entity. See [Sync state]({{ site.baseurl }}/concepts#sync-state).
+When an entity has no stored state, pass one side's document (A) as the ancestor and as both bases, and set `"first_sync": true` in the `ctx` JSON. A `set_by_key` array then keeps the rows of both sides (with the default `on_added_in_a` / `on_added_in_b` of `Include`). An empty ancestor `{}` with the flag gives the same rows. Without the flag, a row that only A holds reads as removed by B and is deleted. Do not set the flag once you store an agreed document for the entity. See [Sync state]({{ site.baseurl }}/concepts#sync-state).
 
 ## Rejected edits
 
@@ -79,6 +81,8 @@ An edit by a side that does not own the field loses without a conflict. The outp
 ```
 
 `changelog.changes` holds the value each side wrote (`new_from_a`, `new_from_b`), `resolved` holds the value that won at the same path, and `push_a` / `push_b` hold the write that sets the losing side back. An entry whose side value differs from the `resolved` value is a rejected edit.
+
+`push_a` / `push_b` do not list a `null` write for a field that side does not hold.
 
 ## Errors
 

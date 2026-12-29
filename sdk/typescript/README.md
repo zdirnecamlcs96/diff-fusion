@@ -10,12 +10,12 @@ This package is a behaviour-equivalent port of the [Rust diff-fusion crate](../.
 
 ## Status
 
-**Alpha.** API surface is stable within a layer but may shift across minor versions until 1.0. Not yet published to npm; install from the GitHub release (see below).
+Not published to npm; install from the GitHub release (see below). Before 1.0, a minor version can change the API; see `CHANGELOG.md` for migration notes.
 
 ## Install
 
 ```bash
-npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0-rc.4/diff-fusion-ts-0.3.0-rc.4.tgz
+npm install https://github.com/zdirnecamlcs96/diff-fusion/releases/download/v0.3.0/diff-fusion-ts-0.3.0.tgz
 ```
 
 **Requirements:** Node ≥ 20, ESM-only, NodeNext module resolution. Your `tsconfig.json` should use `"module": "NodeNext"` (or bundler equivalent) — the package ships ESM with `.js` import specifiers.
@@ -108,8 +108,8 @@ const engine = SyncEngine.builder(erp, inv)
 // Shadow run — compute the merge without writing.
 const preview = await engine.preview("purchase_order", "PO-42");
 
-// Real cycle — push the merged value to whichever side is stale, then
-// advance the ancestor last.
+// Real cycle — commit the decision, then push the merged value to
+// whichever side is stale.
 const outcome = await engine.sync("purchase_order", "PO-42");
 switch (outcome.kind) {
   case "NoOp":     /* nothing to do */ break;
@@ -175,7 +175,7 @@ the current list and why.
 kernel-wide, kernel-lines, decide-batch, e2e-steady, e2e-burst, e2e-flaky).
 The Rust runner (`cargo run --release --example bench_batch`) writes
 `bench-results/rust/`. The latest numbers are the `bench-results` artifact
-of the newest [Bench workflow run](../../actions/workflows/bench.yml), not
+of the newest [Bench workflow run](https://github.com/zdirnecamlcs96/diff-fusion/actions/workflows/bench.yml), not
 this file. The workflow fails a PR when API calls per record rise,
 duplicates are created, or records do not converge after run 2.
 
@@ -198,6 +198,12 @@ duplicates are created, or records do not converge after run 2.
 
 You can also declare policies as JSON via `MergePolicyRef` and build them with `build(ref)`.
 
+A policy path `supplier.*` is a wildcard entry: it applies to `supplier` and to every path inside it. Lookup takes the exact entry, else the wildcard entry with the longest prefix, else the default.
+
+`SetByKey` reports a missing or duplicate row identity as a conflict, and with `Union` merges a row that both sides changed field by field. On a first sync (no stored state) the orchestrators set `firstSync`: side A's document is the baseline, so values that differ on B are read as B's changes and the policies decide them, and the array keeps the rows of both sides (with the default `on_added_in_a` / `on_added_in_b` of `Include`).
+
+A patch does not write `null` for a field the side does not hold.
+
 **Escalation queue.** Anything a policy can't decide (or that a policy explicitly rejects) routes to a queue with full provenance: the path, the reason, the change, and a `class` tag (`NoPolicy` / `PolicyConflict` / `InvariantViolation`) so your UI can branch disposition per category.
 
 **Sync state.** Durable record per `(entityType, canonicalId)`: `agreed` (last merged decision), `baseA`/`baseB` (each side's value already reflected in `agreed`) and the pending writes per side. The cycle commits the decision before pushing; a side's base moves only once that side is known to hold the value (confirmed push, or the next cycle's echo check via `SystemPort.wasApplied`, falling back to a best-effort value comparison). A failed or lost push is therefore retried without merging any change twice. Pre-0.2 ancestor files are read as settled states; `FilesystemAncestorStore.migrateLegacyFiles()` rewrites them. Stores write with `compareAndPut(key, expectedSeq, state)`, so two cycles on one entity cannot both commit (the loser throws `StaleWrite` before pushing); the filesystem store's lock file makes it single-host only. Check a custom store with `assertAncestorStoreContract`. `upsert` resolves to `{ extRef, confirmed? }`: return the saved record as `confirmed` when the API gives it, or implement `normalize(value)` to predict it, so a system that reformats values (trim, round) is not seen as changing them. `upsert` receives `{ kind: "Patch", changes: [[path, value], ...] }` with only the changed paths (apply it with `applyUpsertPayload`), or `{ kind: "Full", value }` when the adapter sets `wantsFullDocument()`.
@@ -205,8 +211,6 @@ You can also declare policies as JSON via `MergePolicyRef` and build them with `
 Declare `capabilities(): { conditionalWrites: "Strong" | "Weak" | "None" }` on each adapter (default `"None"`). A shared field (any policy but `OwnedBy`) needs `"Strong"` on both sides, or `new Orchestrator(..., { allowBestEffortSharedFields: true })` (`SyncEngine.builder(...).allowBestEffortSharedFields()`); otherwise construction throws `CapabilityError`. A read-before-write check in an adapter is `"Weak"`: best effort.
 
 Bulk-capable adapters implement `BatchSystemPort` (`listChangedSince`, `fetchMany`, `findManyByCanonicalId`, `upsertMany`, `maxBatchSize`). Per-item results are `{ ok: true, value } | { ok: false, error }`, in input order. `new Batched(port)` adds one-call-per-record defaults to any `SystemPort`. Check an implementation with `assertBatchPortContract`.
-
-`kernelDecideBatch(items, policyDoc, ctx)` decides many records in one wasm call: positional outputs with `agreed_new`, `push_a`, `push_b`, and a per-record `error` for malformed input.
 
 Unresolved conflicts go to the `EscalationQueue`, one item per path, deduplicated by `valuesHash`. `orchestrator.withConflictMode("BlockField")` syncs clean fields while a conflict is open (default `"BlockEntity"`). `orchestrator.resolveEscalation(item.key(), value)` applies a reviewer's choice on the next cycle.
 
@@ -227,6 +231,8 @@ const report = await new BatchOrchestrator({
 ```
 
 Records on one side only are created on the other and linked (no duplicates if the adapter stores the canonical id in a unique external-id field). Deletes follow `deletePolicy` (`"Escalate"` by default; `"Propagate"`, `"Ignore"`). `dependsOn` orders creates parent-first. See `docs/concepts.md` "Batch runs".
+
+A record blocked by a conflict is counted in `escalated` and read again on every `ChangedSince` run until the conflict is gone. It is not written to the escalation queue.
 
 ## Ion store format (optional)
 
@@ -278,12 +284,12 @@ npx diff-fusion diff path/to/a.json path/to/b.json \
   --format-b format_b
 ```
 
-Matches the Rust CLI's subcommand shape. Run `npx diff-fusion --help` for the full option list.
+The `diff` subcommand matches the Rust CLI's. Run `npx diff-fusion --help` for the full option list.
 
 ## Development
 
 ```bash
-cd ts
+cd sdk/typescript
 npm install
 npm test            # vitest run (unit + integration + contract)
 npm run typecheck   # tsc --noEmit
@@ -303,8 +309,8 @@ The TS port commits to byte-identical output with Rust for:
 
 Shared golden vectors live in `../../spec/vectors/` (`idempotency-vectors.json` for idempotency keys and canonical JSON, `kernel-vectors.json` for three-way diff and merge-field resolution), generated from the Rust side and round-tripped by the TS tests. If you need strict cross-runtime replay safety (queue a retry in Rust, finish it in TS or vice versa), these are the contract surfaces to trust.
 
-See also the [Rust crate README](../README.md) for the original design notes.
+See also the [Rust crate README](../../README.md) for the original design notes.
 
 ## License
 
-MIT — see [LICENSE](../LICENSE).
+MIT — see [LICENSE](../../LICENSE).

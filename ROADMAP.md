@@ -44,8 +44,8 @@ Concretely, diff-fusion provides:
    schema.
 4. **Optimistic concurrency on push** — every upsert asserts the previous
    version. Mismatch → `StaleWrite` → restart the cycle.
-5. **Deterministic idempotency keys** — `hash(canonical_id + op + payload)`.
-   Retries collapse to no-ops.
+5. **Deterministic idempotency keys** — `hash(canonical_id +
+   target_system + op + expect_version + payload)`. Retries collapse to no-ops.
 6. **Escalation queue** — unresolvable conflicts route to human review with
    full provenance. They do not silently resolve.
 7. **Shadow mode** — pull-and-diff without pushing, for new-adapter
@@ -79,14 +79,16 @@ These are enforced in code and in review:
    skew, batch windows) — research converges on this, going back to Saito &
    Shapiro 2005 and the CRDT work that followed. Prefer `OwnedBy`,
    `Additive`, or `StateMachine` first.
-2. **The ancestor update is the last step of a cycle.** Ordering:
-   resolve → push to stale sides → wait for confirmations → *then* commit
-   the new ancestor. Advancing the ancestor before pushes confirm is how
-   silent drift starts.
+2. **A side's base moves only when that side is known to hold the value.**
+   Ordering: resolve → commit the decision with a pending write per stale
+   side → push → move each base on a confirmed push. Moving a base before
+   the push confirms is how silent drift starts.
 3. **Every push carries an idempotency key** derived purely from inputs.
    Non-deterministic keys (timestamps, random IDs) cause duplicate records.
-4. **Every push uses optimistic concurrency.** Adapters for systems
-   without native OCC fake it via read-before-write.
+4. **Every push uses optimistic concurrency.** An adapter
+   declares whether its conditional writes are `Strong`, `Weak`
+   (read-before-write, best effort) or `None`; shared fields need `Strong`
+   unless the caller allows best effort.
 5. **Webhook payloads are parsed only after signature verification.**
 
 ---
@@ -100,7 +102,6 @@ with a Go consumer likely after that — maintaining N full hand-ports doesn't
 scale for a solo, non-Rust-primary maintainer, and the kernel's semantics
 are mostly frozen once integrated. Full design and rationale:
 [`docs/superpowers/specs/2026-07-23-diff-fusion-reframe-design.md`](docs/superpowers/specs/2026-07-23-diff-fusion-reframe-design.md).
-Implementation plan for the phases below: [`docs/superpowers/plans/2026-07-23-p0-p2-wasm-kernel.md`](docs/superpowers/plans/2026-07-23-p0-p2-wasm-kernel.md).
 
 ```
 ┌─ application layer (per host, never ported) ────────────────┐
@@ -145,16 +146,16 @@ and still is.
 | Layer | Module | Status |
 | ----- | ------ | ------ |
 | Two-way diff | `compare` | ✅ shipped |
-| Canonical transformation | `transform`, `cif_trait` | ✅ shipped |
+| Canonical transformation | `application::transform` | ✅ shipped |
 | Three-way diff with provenance | `diff::three_way` | ✅ shipped (kernel SSOT; WASM-delivered to TS) |
-| Ancestor store (trait + in-memory) | `ancestor` | ✅ shipped |
+| Ancestor store (trait + in-memory) | `ports::ancestor` + `adapters::in_memory_ancestor` | ✅ shipped |
 | Idempotency keys | `idempotency` | ✅ shipped (kernel SSOT; WASM-delivered to TS) |
 | Error categories | `error` | ✅ shipped |
 | Tier 1 policies | `policy::{owned_by, additive, append, state_machine}` | ✅ shipped |
 | Escape hatch (LWW w/ reason) | `policy::escape_hatch` | ✅ shipped |
 | Tier 2 invariants | `policy::invariants` | ✅ shipped |
 | Tier 3 structural merges | `policy::structural` | ✅ shipped |
-| Port trait + capabilities | `port` | ✅ shipped |
+| Port trait + capabilities | `ports::system` | ✅ shipped |
 | In-memory reference adapter | `adapters::test_memory` | ✅ shipped |
 | Shared contract test suite | `tests/integration/contract_tests.rs` | ✅ shipped |
 | Escalation queue | `ports::escalation` + `adapters::in_memory_escalation` | ✅ shipped |
@@ -166,24 +167,28 @@ and still is.
 | Filesystem ancestor store | `adapters::filesystem_ancestor` | ✅ shipped |
 | Layered directory structure (domain / application / ports / adapters / drivers) | `core/src/` tree | ✅ shipped |
 | WASM kernel driver (`three_way_diff`, `merge_field`, `canonical_json`, `idempotency_key_hex`) | `drivers::wasm` | ✅ shipped |
-| Golden vector conformance (`spec/vectors/`, 121 vectors: 82 idempotency + 39 kernel) + boundary JSON Schema (`spec/schema/`) | `core/examples/gen_*` | ✅ shipped |
+| Golden vector conformance (`spec/vectors/`: idempotency, kernel, policy, batch decision, filenames) + boundary JSON Schema (`spec/schema/`) | `core/examples/gen_*` | ✅ shipped |
 | wasip1 kernel driver (Go delivery via wazero) | `drivers::wasip1` + `sdk/golang/kernel` | ✅ shipped |
 | Kernel-vector conformance for `three_way_diff`/`merge_field` (`spec/vectors/kernel-vectors.json`, byte-exact incl. error strings) — closes the coverage gap that previously left 2 of 4 kernel functions unverified across runtimes | `core/tests/kernel_vectors_tests.rs` + TS/Go equivalents | ✅ shipped |
 | CI test workflow (Rust/TS/Go suites, plus a wasm-freshness job that rebuilds the committed `.wasm` artifacts and re-runs the suites against them) | `.github/workflows/test.yml` | ✅ shipped |
+| Batch orchestrator (Rust and TypeScript) with create, link, delete and retry of blocked records | `application::batch_orchestrator` | ✅ shipped |
+| Batch decisions (`decide_batch`) | `application::decide` | ✅ shipped |
+| Wildcard policy entries, first-sync merge of keyed arrays | `application::policy` | ✅ shipped |
+| Optional Amazon Ion store format | `adapters::ion_codec` | ✅ shipped |
 
 ### Verified by tests
 
 - Property: three-way diff of `(anc, anc, anc)` is empty; swapping A and B
   inverts `source` without changing the set of entries.
 - Property: `Additive` is commutative under A/B swap.
-- End-to-end: ancestor advances only after both pushes confirm; a seeded
+- End-to-end: a side's base moves only after its push confirms; a seeded
   conflict lands in the escalation queue and neither side is mutated.
 - Contract suite: an adapter is "done" when it passes every test in
   `run_contract_suite`. No judgement calls.
 - Cross-runtime: the WASM kernel swap kept the pre-existing 519-test
   TypeScript suite green unchanged (Gate 1), plus golden vectors and a
-  one-time differential fuzz of the Rust kernel against the (still
-  present, pending deletion) native TS kernel. The fuzz caught three
+  one-time differential fuzz of the Rust kernel against the native TS
+  kernel (since deleted). The fuzz caught three
   native-only canonicalization bugs the kernel didn't have — `__proto__`
   key drop, UTF-16-vs-code-point key sort, and integer-like-key
   enumeration order — now pinned as vectors (`U-PROTO-KEY`,
@@ -224,7 +229,7 @@ Go, zero cgo). Full design and rationale:
 
 The Go orchestrator loop remains deferred until a real Go consumer exists —
 same as the rest of the app layer waits per host. This ships kernel
-delivery only: `sdk/golang/kernel` wraps the four kernel functions, nothing else.
+delivery only: `sdk/golang/kernel` wraps the kernel functions, nothing else.
 
 *Gate:* passed 2026-07-26 — 82 golden vectors green under `go test`
 (`sdk/golang/kernel/kernel_test.go`).
@@ -259,9 +264,8 @@ spans per cycle, and structured logging. Deferred until deployed.
 
 ### Webhook ingestion path
 
-The port trait declares `parse_webhook` / `verify_webhook` methods but
-they're not yet part of the orchestrator's triggered flow. Needs a real
-webhook source to design against.
+`SystemPort` has no webhook methods yet. Needs a real webhook source to
+design against.
 
 ---
 
@@ -271,8 +275,8 @@ webhook source to design against.
 
 | Before | Now | Reason |
 | ------ | --- | ------ |
-| `diff-fusion-ts` was a hand-written full port of the Rust crate | `diff-fusion-ts` delegates three-way diff, idempotency, and built-in policy resolution to the Rust kernel via WASM; native TS bodies survive as `native*` functions pending a human-gated deletion | Zero-drift reuse beats re-implementation once kernel semantics are mostly frozen; three real canonicalization bugs (see above) had already crept into the native port unnoticed |
-| No formal conformance contract across runtimes | `spec/vectors/` (82 vectors) + `spec/schema/` (3 boundary schemas) are the shared contract; every delivery target must pass the same vectors, no judgement calls | A target with red vectors is broken, full stop — the same discipline the contract test suite already applied to adapters |
+| `diff-fusion-ts` was a hand-written full port of the Rust crate | `diff-fusion-ts` delegates three-way diff, idempotency, and built-in policy resolution to the Rust kernel via WASM; the native TS bodies are deleted | Zero-drift reuse beats re-implementation once kernel semantics are mostly frozen; three real canonicalization bugs (see above) had already crept into the native port unnoticed |
+| No formal conformance contract across runtimes | `spec/vectors/` + `spec/schema/` are the shared contract; every delivery target must pass the same vectors, no judgement calls | A target with red vectors is broken, full stop — the same discipline the contract test suite already applied to adapters |
 | Full-library multi-language port was the implicit plan | Kernel scope is pure functions only (diff, resolve, canonical JSON, idempotency key); orchestrator/adapters/ports stay native per host | The actual goal is one Node integration plus a likely Go consumer, not a general multi-language library product |
 
 Two native TS modules are deliberately *not* kernel-backed — `invariants.ts`
@@ -288,11 +292,11 @@ here too; both are now kernel-backed.)
 | ------ | --- | ------ |
 | "NOT a sync engine" | Two-way sync is in scope | The stated goal all along; the v0.1 scope was the current state, not the target |
 | `ConflictStrategy` enum with `LastWriteWins` as a peer strategy | `policy::escape_hatch::LastWriteWins` with mandatory `reason`; Tier 1 strategies are `OwnedBy`, `Additive`, `Append`, `StateMachine`, `SetByKey` | LWW-by-default is a known anti-pattern at scale (Saito & Shapiro; CRDT motivation) — it's an escape hatch, not a first choice |
-| Source-of-truth was a free-text metadata field | `policy::owned_by::OwnedBy` is a first-class strategy with runtime enforcement | Declarative ownership resolves ~80% of conflicts before they arise (App.md § 03) |
+| Source-of-truth was a free-text metadata field | `policy::owned_by::OwnedBy` is a first-class strategy with runtime enforcement | Declarative ownership resolves ~80% of conflicts before they arise |
 | No ancestor, no three-way diff | Three-way diff against a stored ancestor | Without an ancestor, "A changed" and "both changed" are indistinguishable and silent overwrites become possible |
 | No per-push idempotency or OCC | Both required at the port level | Direct fix for the duplicate-record and silent-overwrite classes of bug |
 
-The existing `DiffFusion` facade (from `core/src/facade.rs`) is unchanged.
+The existing `DiffFusion` facade (from `core/src/drivers/facade.rs`) is unchanged.
 Users doing detection-only can ignore the rest of the library.
 
 ---
@@ -312,5 +316,3 @@ The design is not novel; it synthesizes well-researched components.
   for file synchronizers; also a diff-first decomposition.
 - Shapiro, M. et al. *Conflict-Free Replicated Data Types* (INRIA 2011)
   — the motivation for policy-based merges over timestamp-based ones.
-
-See `App.md` § 06 for the full provenance matrix.
