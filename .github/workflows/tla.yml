@@ -38,7 +38,9 @@ jobs:
             BlockedRecord BlockedRecord_Forget \
             Ownership Ownership_NoWildcard Ownership_NoFold \
             ElementMerge ElementMerge_Layered ElementMerge_AbsentRemoves \
-            FirstCycle FirstCycle_OnChange)
+            FirstCycle FirstCycle_OnChange \
+            RowMatch RowMatch_KeyTaken RowMatch_OneRef \
+            RowMatch_SharedRef RowMatch_SameLine)
 
       - name: Upload TLC output
         if: always()

@@ -1,0 +1,233 @@
+{
+  "name": "keyed-array-renumbered-rows",
+  "plan": "RowMatch",
+  "description": "B inserts a row on top, so every line number moves down by one: the new row reaches A. Then B splits a row and both halves keep its ref: a conflict, and no row is lost. A ref of its own for the new half solves it.",
+  "orchestrator": "cycle",
+  "entityType": "purchase_order",
+  "policies": {
+    "fields": {
+      "lines": {
+        "kind": "set_by_key",
+        "identity": [
+          "line"
+        ],
+        "a_anchor": "a_ref",
+        "b_anchor": "b_ref"
+      }
+    }
+  },
+  "seed": [
+    {
+      "id": "PO-1",
+      "a": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 2,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          }
+        ]
+      },
+      "b": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R3",
+            "name": "roti canai"
+          },
+          {
+            "line": 2,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 3,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          }
+        ]
+      },
+      "state": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 2,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Synced"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "NoOp"
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "PO-1",
+      "set": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R3",
+            "name": "roti canai"
+          },
+          {
+            "line": 2,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 3,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          },
+          {
+            "line": 4,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          }
+        ]
+      }
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Escalated"
+    },
+    {
+      "op": "edit",
+      "side": "b",
+      "id": "PO-1",
+      "set": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R3",
+            "name": "roti canai"
+          },
+          {
+            "line": 2,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 3,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          },
+          {
+            "line": 4,
+            "b_ref": "R4",
+            "name": "teh tarik"
+          }
+        ]
+      }
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "Synced"
+    },
+    {
+      "op": "cycle",
+      "id": "PO-1",
+      "expect": "NoOp"
+    }
+  ],
+  "final": {
+    "PO-1": {
+      "a": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R3",
+            "name": "roti canai"
+          },
+          {
+            "line": 2,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 3,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          },
+          {
+            "line": 4,
+            "b_ref": "R4",
+            "name": "teh tarik"
+          }
+        ]
+      },
+      "b": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R3",
+            "name": "roti canai"
+          },
+          {
+            "line": 2,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 3,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          },
+          {
+            "line": 4,
+            "b_ref": "R4",
+            "name": "teh tarik"
+          }
+        ]
+      },
+      "agreed": {
+        "lines": [
+          {
+            "line": 1,
+            "b_ref": "R3",
+            "name": "roti canai"
+          },
+          {
+            "line": 2,
+            "b_ref": "R1",
+            "name": "nasi lemak"
+          },
+          {
+            "line": 3,
+            "b_ref": "R2",
+            "name": "teh tarik"
+          },
+          {
+            "line": 4,
+            "b_ref": "R4",
+            "name": "teh tarik"
+          }
+        ]
+      },
+      "settled": true
+    }
+  }
+}

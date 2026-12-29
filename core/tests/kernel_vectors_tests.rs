@@ -54,7 +54,7 @@ fn three_way_diff_vectors_match() {
 fn merge_field_vectors_match() {
     let v = vectors();
     let cases = v["mergeField"].as_array().expect("mergeField must be an array");
-    assert_eq!(cases.len(), 29, "mergeField vector count changed — update this and the TS/Go counts");
+    assert_eq!(cases.len(), 33, "mergeField vector count changed — update this and the TS/Go counts");
 
     for case in cases {
         let name = case["name"].as_str().unwrap();

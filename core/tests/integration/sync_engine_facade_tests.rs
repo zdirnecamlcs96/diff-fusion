@@ -190,6 +190,38 @@ async fn set_by_key_merges_additions_from_both_sides() {
 }
 
 #[tokio::test]
+async fn set_by_key_keeps_a_row_inserted_above_anchored_rows() {
+    let pos = TestMemoryAdapter::new("pos");
+    let erp = TestMemoryAdapter::new("erp");
+
+    let agreed = json!({"lines": [
+        {"line": 1, "b_ref": "R1", "name": "nasi lemak"},
+        {"line": 2, "b_ref": "R2", "name": "teh tarik"},
+    ]});
+    let renumbered = json!({"lines": [
+        {"line": 1, "b_ref": "R3", "name": "roti canai"},
+        {"line": 2, "b_ref": "R1", "name": "nasi lemak"},
+        {"line": 3, "b_ref": "R2", "name": "teh tarik"},
+    ]});
+    pos.seed(ENTITY, ID, agreed.clone());
+    erp.seed(ENTITY, ID, renumbered.clone());
+
+    let engine = SyncEngine::builder(pos.clone(), erp.clone())
+        .policy("lines", Box::new(SetByKey::new(vec!["line".to_string()], "a_ref", "b_ref")))
+        .seed_ancestor(ENTITY, ID, agreed)
+        .build().unwrap();
+
+    let outcome = engine.sync(ENTITY, ID).await.unwrap();
+    assert!(matches!(outcome, CycleOutcome::Synced { .. }), "{outcome:?}");
+
+    for (port, label) in [(&pos, "pos"), (&erp, "erp")] {
+        let ext = port.find_by_canonical_id(ENTITY, ID).await.unwrap().unwrap();
+        let (val, _) = port.fetch(ENTITY, &ext).await.unwrap();
+        assert_eq!(val, renumbered, "{label}");
+    }
+}
+
+#[tokio::test]
 async fn set_by_key_escalates_when_same_element_diverges() {
     // Both sides modified line 'X' to different values. Cycle must
     // escalate and NOT push or advance ancestor.

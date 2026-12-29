@@ -167,6 +167,43 @@ describe("set_by_key_merges_additions_from_both_sides", () => {
   });
 });
 
+describe("set_by_key_keeps_a_row_inserted_above_anchored_rows", () => {
+  it("a renumbering insert reaches A and removes nothing from B", async () => {
+    const pos = new TestMemoryAdapter("pos");
+    const erp = new TestMemoryAdapter("erp");
+
+    const agreed: JsonValue = {
+      lines: [
+        { line: 1, b_ref: "R1", name: "nasi lemak" },
+        { line: 2, b_ref: "R2", name: "teh tarik" },
+      ],
+    };
+    const renumbered: JsonValue = {
+      lines: [
+        { line: 1, b_ref: "R3", name: "roti canai" },
+        { line: 2, b_ref: "R1", name: "nasi lemak" },
+        { line: 3, b_ref: "R2", name: "teh tarik" },
+      ],
+    };
+    pos.seed(ENTITY, ID, agreed);
+    erp.seed(ENTITY, ID, renumbered);
+
+    const engine = SyncEngine.builder(pos, erp)
+      .policy("lines", new SetByKey(["line"], "a_ref", "b_ref"))
+      .seedAncestor(ENTITY, ID, agreed)
+      .build();
+
+    const outcome = await engine.sync(ENTITY, ID);
+    expect(outcome.kind).toBe("Synced");
+
+    for (const port of [pos, erp]) {
+      const ext = (await port.findByCanonicalId(ENTITY, ID))!;
+      const { canonical } = await port.fetch(ENTITY, ext);
+      expect(canonical).toEqual(renumbered);
+    }
+  });
+});
+
 describe("set_by_key_escalates_when_same_element_diverges", () => {
   it("divergent edits on the same element escalate and freeze state", async () => {
     const erp = new TestMemoryAdapter("erp");

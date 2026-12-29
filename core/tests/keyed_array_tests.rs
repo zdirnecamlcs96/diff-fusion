@@ -229,3 +229,38 @@ fn another_number_notation_does_not_block_a_removal() {
         assert_rows(&out, json!([{"sku": "y", "q": 2}]));
     }
 }
+
+#[test]
+fn a_new_row_on_the_identity_of_a_moved_row_is_kept() {
+    let agreed = json!([{"sku": "1", "bid": "R1"}, {"sku": "2", "bid": "R2"}]);
+    let b = json!([{"sku": "1", "bid": "R3"}, {"sku": "2", "bid": "R1"}, {"sku": "3", "bid": "R2"}]);
+    let out = decide(agreed.clone(), agreed, b.clone(), keyed());
+    assert_rows(&out, b);
+}
+
+#[test]
+fn two_rows_with_the_anchor_of_one_agreed_row_are_a_conflict() {
+    let agreed = json!([{"sku": "1", "aid": "R1", "bid": "R1"}]);
+    let split = json!([{"sku": "1", "aid": "R1", "bid": "R1"}, {"sku": "2", "aid": "R1", "bid": "R1"}]);
+    for (a, b) in [(&agreed, &split), (&split, &agreed)] {
+        let out = decide(agreed.clone(), a.clone(), b.clone(), keyed());
+        assert_conflict(&out, "duplicate element key '1'");
+    }
+}
+
+#[test]
+fn a_row_moved_onto_the_identity_of_a_new_row_is_a_conflict() {
+    let agreed = json!([{"sku": "1", "bid": "R1"}]);
+    let a = json!([{"sku": "1", "bid": "R1"}, {"sku": "2"}]);
+    let b = json!([{"sku": "2", "bid": "R1"}]);
+    let out = decide(agreed, a, b, keyed());
+    assert_conflict(&out, "duplicate element key '2'");
+}
+
+#[test]
+fn agreed_rows_that_share_an_anchor_match_by_identity() {
+    let agreed = json!([{"sku": "1", "bid": ""}, {"sku": "2", "bid": ""}]);
+    let b = json!([{"sku": "1", "bid": ""}, {"sku": "2", "bid": "", "q": 1}, {"sku": "3", "bid": ""}]);
+    let out = decide(agreed.clone(), agreed, b.clone(), keyed());
+    assert_rows(&out, b);
+}
